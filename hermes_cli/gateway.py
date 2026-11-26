@@ -3058,6 +3058,7 @@ def _systemd_command(argv: list[str]) -> str:
 def _prepare_service_launcher(*, system: bool = False, run_as_user: str | None = None) -> None:
     """Publish the source command before a service definition references it."""
     from hermes_cli._launchers import ENTRY_POINTS, ensure_install_launchers, publishes_service_launcher
+    from hermes_cli.venv_sync import _is_sealed
     from hermes_constants import set_hermes_home_override, reset_hermes_home_override
 
     root, home = PROJECT_ROOT, get_hermes_home()
@@ -3067,6 +3068,8 @@ def _prepare_service_launcher(*, system: bool = False, run_as_user: str | None =
         root = Path(_remap_path_for_user(str(root), home_dir))
         home = Path(_hermes_home_for_target_user(home_dir))
         owner = (uid, username)
+    if _is_sealed(root):
+        return  # Sealed tree (Nix, bundled desktop, ...) ships its own launchers; never write into it.
     token = set_hermes_home_override(home)
     try:
         # Publication gate: ask what stage_launcher will bind, so an inherited
