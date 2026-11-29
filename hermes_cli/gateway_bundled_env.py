@@ -23,19 +23,41 @@ BUNDLED_RESOURCE_ENV_VARS = (
     "HERMES_TUI_DIR",
 )
 
+# systemd also bakes the daemon-side install pointers the wrapper exports. Skill sources stay out:
+# NixOS ships them read-only under /nix/store, and agent-created skills always live in HERMES_HOME.
+SYSTEMD_INSTALL_ENV_VARS = (
+    "HERMES_BUNDLED_LOCALES",
+    "HERMES_BUNDLED_PLUGINS",
+    "HERMES_OPTIONAL_MCPS",
+    "HERMES_INSTALL_ROOT",
+    "HERMES_PYTHON",
+    "HERMES_NODE",
+    "HERMES_BIN",
+    "HERMES_REVISION",
+    "HERMES_TUI_DIR",
+    "HERMES_WEB_DIST",
+    "HERMES_WEBAPP_DIST",
+)
 
-def bundled_resource_env_pairs(prior: dict[str, str] | None = None) -> list[tuple[str, str]]:
+# Only these systemd values are filesystem paths; a --system unit remaps the caller's home.
+_SYSTEMD_PATH_ENV_VARS = frozenset(name for name in SYSTEMD_INSTALL_ENV_VARS if name != "HERMES_REVISION")
+
+
+def bundled_resource_env_pairs(
+    prior: dict[str, str] | None = None, *, names: tuple[str, ...] = BUNDLED_RESOURCE_ENV_VARS,
+) -> list[tuple[str, str]]:
     """``(name, value)`` per pointer to bake: the live wrapper env wins, else the on-disk unit's value.
 
     ``generate_*`` runs on every ordinary start, not just install, so without the on-disk fallback a
     later start from a context without the wrapper env (venv python run directly, a GUI launch, a
     supervised restart) would rewrite the unit with the pointers stripped. Empty on a standard pip/uv
-    install with no prior unit, so those units stay byte-identical."""
+    install with no prior unit, so those units stay byte-identical. A newline would break out of a
+    systemd ``Environment=`` line (and the plist XML), so such a value is skipped."""
     prior = prior or {}
     pairs: list[tuple[str, str]] = []
-    for name in BUNDLED_RESOURCE_ENV_VARS:
+    for name in names:
         value = os.environ.get(name, "").strip() or prior.get(name, "").strip()
-        if value:
+        if value and "\n" not in value and "\r" not in value:
             pairs.append((name, value))
     return pairs
 
@@ -47,12 +69,20 @@ def systemd_env_line(name: str, value: str) -> str:
     return f'Environment="{name}={escaped}"\n'
 
 
-def systemd_bundled_env_block(unit_path: Path) -> str:
-    """Extra ``Environment=`` lines for the systemd unit at ``unit_path`` (``""`` when none apply)."""
-    from hermes_cli.gateway import _unit_environment_value
+def systemd_bundled_env_block(unit_path: Path, *, home_dir: str | None = None) -> str:
+    """Extra ``Environment=`` lines for the systemd unit at ``unit_path`` (``""`` when none apply).
 
-    prior = {name: (_unit_environment_value(unit_path, name) or "") for name in BUNDLED_RESOURCE_ENV_VARS}
-    return "".join(systemd_env_line(name, value) for name, value in bundled_resource_env_pairs(prior))
+    ``home_dir`` remaps home-prefixed paths for a ``--system`` unit whose target user differs from
+    the caller. Skill sources are intentionally not baked into systemd units.
+    """
+    from hermes_cli.gateway import _remap_path_for_user, _unit_environment_value
+
+    prior = {name: (_unit_environment_value(unit_path, name) or "") for name in SYSTEMD_INSTALL_ENV_VARS}
+    pairs = bundled_resource_env_pairs(prior, names=SYSTEMD_INSTALL_ENV_VARS)
+    if home_dir:
+        pairs = [(name, _remap_path_for_user(value, home_dir) if name in _SYSTEMD_PATH_ENV_VARS else value)
+                 for name, value in pairs]
+    return "".join(systemd_env_line(name, value) for name, value in pairs)
 
 
 def _prior_launchd_env(plist_path: Path) -> dict[str, str]:
