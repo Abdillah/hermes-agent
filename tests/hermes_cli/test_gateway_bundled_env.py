@@ -46,23 +46,33 @@ class TestBundledResourceEnvPropagation:
         self._clear_bundled_env(monkeypatch)
         unit_path = tmp_path / "hermes-gateway.service"
         monkeypatch.setattr(gateway_cli, "get_systemd_unit_path", lambda system=False: unit_path)
-        monkeypatch.setenv("HERMES_BUNDLED_SKILLS", "/opt/skills")
+        monkeypatch.setenv("HERMES_BUNDLED_PLUGINS", "/opt/plugins")
         unit_path.write_text(gateway_cli.generate_systemd_unit(system=False), encoding="utf-8")
         # Wrapper env gone (a plain shell start): the on-disk pointer must survive regeneration.
-        monkeypatch.delenv("HERMES_BUNDLED_SKILLS")
+        monkeypatch.delenv("HERMES_BUNDLED_PLUGINS")
         regenerated = gateway_cli.generate_systemd_unit(system=False)
-        assert 'Environment="HERMES_BUNDLED_SKILLS=/opt/skills"' in regenerated
+        assert 'Environment="HERMES_BUNDLED_PLUGINS=/opt/plugins"' in regenerated
 
     def test_systemd_wrapper_env_overrides_on_disk_pointer(self, monkeypatch, tmp_path):
         self._clear_bundled_env(monkeypatch)
         unit_path = tmp_path / "hermes-gateway.service"
         monkeypatch.setattr(gateway_cli, "get_systemd_unit_path", lambda system=False: unit_path)
-        monkeypatch.setenv("HERMES_BUNDLED_SKILLS", "/opt/old")
+        monkeypatch.setenv("HERMES_BUNDLED_PLUGINS", "/opt/old")
         unit_path.write_text(gateway_cli.generate_systemd_unit(system=False), encoding="utf-8")
-        monkeypatch.setenv("HERMES_BUNDLED_SKILLS", "/opt/new")
+        monkeypatch.setenv("HERMES_BUNDLED_PLUGINS", "/opt/new")
         regenerated = gateway_cli.generate_systemd_unit(system=False)
-        assert 'Environment="HERMES_BUNDLED_SKILLS=/opt/new"' in regenerated
+        assert 'Environment="HERMES_BUNDLED_PLUGINS=/opt/new"' in regenerated
         assert "/opt/old" not in regenerated
+
+    def test_systemd_unit_omits_skill_pointers(self, monkeypatch, tmp_path):
+        """NixOS keeps skill catalogs read-only; systemd must not bake those pointers."""
+        self._clear_bundled_env(monkeypatch)
+        monkeypatch.setattr(gateway_cli, "get_systemd_unit_path", lambda system=False: tmp_path / "hermes-gateway.service")
+        monkeypatch.setenv("HERMES_BUNDLED_SKILLS", "/opt/skills")
+        monkeypatch.setenv("HERMES_OPTIONAL_SKILLS", "/opt/optional-skills")
+        unit = gateway_cli.generate_systemd_unit(system=False)
+        assert "HERMES_BUNDLED_SKILLS=" not in unit
+        assert "HERMES_OPTIONAL_SKILLS=" not in unit
 
     def test_systemd_unit_carries_hostile_chars_forward_round_trip(self, monkeypatch, tmp_path):
         """A carried-forward pointer holding systemd's quoting metacharacters (``%``/``"``/``\\``)

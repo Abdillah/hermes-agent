@@ -73,6 +73,11 @@ from hermes_cli.gateway_profile_lifecycle import owned_gateway_pid as _owned_gat
 # import would load the REPLACEMENT tree (tests/hermes_cli/test_update_post_swap_imports.py).
 from hermes_cli.gateway_restart_env import restart_watcher_env
 from hermes_cli.gateway_bundled_env import systemd_env_line as _systemd_env_line
+from hermes_cli.gateway_systemd import (
+    build_service_path_dirs as _build_service_path_dirs,
+    service_node_path_dir,
+    stable_service_working_dir as _stable_service_working_dir,
+)
 from hermes_cli.gateway_restart_watcher import watcher_source
 logger = logging.getLogger(__name__)
 
@@ -2945,41 +2950,6 @@ def _hermes_home_for_target_user(target_home_dir: str) -> str:
         return str(current_hermes)  # Completely custom path (not under ~/.hermes) — keep as-is
 
 
-def _build_service_path_dirs(project_root: Path | None = None) -> list[str]:
-    """Build PATH directory list for service units, excluding non-existent dirs."""
-    if project_root is None:
-        project_root = PROJECT_ROOT
-
-    def _is_dir(path: Path) -> bool:
-        try:
-            return path.is_dir()
-        except OSError:
-            return False
-
-    candidates = []
-    # Python and dependency executable paths are selected at boot, not persisted.
-
-    hermes_home = get_hermes_home()
-    extras = (project_root / "node_modules" / ".bin", hermes_home / "node" / "bin", hermes_home / "node_modules" / ".bin")
-    for extra in extras:
-        if _is_dir(extra):
-            candidates.append(str(extra))
-    return candidates
-
-
-def _stable_service_working_dir() -> str:
-    """WorkingDirectory that won't disappear under systemd (HERMES_HOME, else PROJECT_ROOT). cwd is
-    irrelevant to ``-m`` resolution, and a pinned transient checkout rots: systemd fails at CHDIR
-    (status=200) before Python loads, so the unit self-heal never runs and Restart=always crash-loops."""
-    try:
-        home = get_hermes_home()
-        if home and Path(home).is_dir():
-            return str(Path(home).resolve())
-    except Exception:
-        pass
-    return str(PROJECT_ROOT)
-
-
 def _systemd_watchdog_seconds(hermes_home: str | Path | None = None) -> int:
     """Resolve the managed-overlay-aware watchdog setting for a service home."""
     override_token = reset_home_override = None
@@ -3105,8 +3075,10 @@ def generate_systemd_unit(system: bool = False, run_as_user: str | None = None) 
     # TimeoutStopSec must cover the full stop budget (cron drain + cleanup) or systemd SIGKILLs mid-drain.
     restart_timeout = resolve_systemd_timeout_stop_sec(_get_restart_drain_timeout(), _get_cron_drain_timeout())
 
+    service_home_dir: str | None = None
     if system:
         username, group_name, home_dir, uid = _system_service_identity(run_as_user)
+        service_home_dir = home_dir
         hermes_home = _hermes_home_for_target_user(home_dir)
         # Profile arg relative to the TARGET user's ~/.hermes when hermes_home lives under it.
         target_root = Path(home_dir) / ".hermes"
@@ -3144,6 +3116,11 @@ def generate_systemd_unit(system: bool = False, run_as_user: str | None = None) 
         env_lines = _ld_library_path_line(system=False)
         wanted_by = "default.target"
 
+    # The wrapper also puts node on PATH; the unit's own PATH is built from host dirs.
+    node_dir = service_node_path_dir(system=system, home_dir=service_home_dir)
+    if node_dir and node_dir not in path_entries:
+        path_entries.insert(0, node_dir)
+
     watchdog_seconds = _systemd_watchdog_seconds(hermes_home)
     systemd_type, systemd_watchdog_directives = "simple", ""
     if watchdog_seconds > 0:
@@ -3159,7 +3136,8 @@ def generate_systemd_unit(system: bool = False, run_as_user: str | None = None) 
     stop_mark = installation_command(project_root, module="gateway.systemd_stop_mark",
                                 python=python_path, home=hermes_home)
     from hermes_cli.gateway_bundled_env import systemd_bundled_env_block
-    bundled_env_block = systemd_bundled_env_block(get_systemd_unit_path(system=system))  # #85357
+    bundled_env_block = systemd_bundled_env_block(
+        get_systemd_unit_path(system=system), home_dir=service_home_dir)  # #85357
     return f"""[Unit]
 Description={SERVICE_DESCRIPTION}
 After=network-online.target
