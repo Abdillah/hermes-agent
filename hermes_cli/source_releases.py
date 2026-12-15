@@ -19,23 +19,40 @@ _GITHUB_ORIGIN = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", re.IGNORECASE,
 )
+# A genuine network remote (scheme://host/... or SCP-like user@host:path), as opposed to a
+# bare filesystem path. Distinguishes a real non-GitHub fork host (Bitbucket, GitLab,
+# self-hosted) from a path-only origin (dev checkouts, CI, this repo's own test fixtures),
+# which has no host to speak of and keeps mirroring the official repo's tags exactly as
+# before -- only a real foreign host opts a stable checkout out of that mirroring.
+_REMOTE_HOST_ORIGIN = re.compile(r"^(?:(?!file://)[a-z][a-z0-9+.\-]*://|[\w.\-]+@[\w.\-]+:)", re.IGNORECASE)
 _SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _is_non_github_remote(origin: str) -> bool:
+    """True when *origin* is a real remote host that is not github.com."""
+    return bool(_REMOTE_HOST_ORIGIN.match(origin)) and not _GITHUB_ORIGIN.fullmatch(origin)
+
+
+def _origin_url(git_cmd, cwd) -> str:
+    """Raw ``remote.origin.url``, or "" when there is no git / no such remote."""
+    if git_cmd is None:
+        return ""
+    from hermes_cli.source_check import source_git_env
+
+    result = subprocess.run(
+        [*git_cmd, "config", "--get", "remote.origin.url"], cwd=cwd,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        stdin=subprocess.DEVNULL, env=source_git_env(),
+        check=False,
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def source_repository(git_cmd=None, cwd=None) -> str:
     """GitHub forks own their releases; other origins must mirror official tags."""
-    if git_cmd is not None:
-        from hermes_cli.source_check import source_git_env
-
-        result = subprocess.run(
-            [*git_cmd, "config", "--get", "remote.origin.url"], cwd=cwd,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-            stdin=subprocess.DEVNULL, env=source_git_env(),
-            check=False,
-        )
-        match = _GITHUB_ORIGIN.fullmatch(result.stdout.strip())
-        if result.returncode == 0 and match:
-            return match[1]
+    match = _GITHUB_ORIGIN.fullmatch(_origin_url(git_cmd, cwd))
+    if match:
+        return match[1]
     return OFFICIAL_REPOSITORY
 
 
@@ -160,6 +177,12 @@ def _resolve_source_target(channel: str, git_cmd=None, cwd=None, *, repository=N
     validate_name(channel)
     repository = repository or source_repository(git_cmd, cwd)
     if channel == "stable":
+        # A real non-GitHub fork host (Bitbucket, GitLab, self-hosted) has no releases API to
+        # mirror official tags against, so origin's own vX.Y.Z tag namespace IS the publication
+        # record (see _resolve_stable_by_tag). A path-only origin (no host at all -- dev
+        # checkouts, CI, this repo's own test fixtures) keeps the original GitHub-mirroring path.
+        if git_cmd is not None and _is_non_github_remote(_origin_url(git_cmd, cwd)):
+            return _resolve_stable_by_tag(repository, git_cmd, cwd)
         return _resolve_stable(repository, git_cmd, cwd)
     if channel == "main":
         # main IS the git branch. No R2 record is read: none was ever published, and a
@@ -212,6 +235,70 @@ def _resolve_stable(repository: str, git_cmd=None, cwd=None) -> SourceTarget:
         logger.warning("Could not resolve the stable source release: %s", exc)
         raise ValueError(_describe_release_failure(exc)) from exc
     return SourceTarget("stable", "stable", repository, commit=commit, version=str(tag).removeprefix("v"))
+
+
+# A DomaiNesia build revision of a stable release: vX.Y.Z+dnva.N. This is NOT a shared Hermes
+# shape (STABLE_TAG_RE stays the single authority for GitHub releases, canary detection and the
+# install stamp) -- it is private to _resolve_stable_by_tag, the only place that reads a
+# non-GitHub origin's tags directly. N is this fork's own monotonic build counter at that
+# version (same "+suffix.value" shape as the official +canary.<timestamp>). Semver build
+# metadata carries no defined precedence, so ranking it below is this function's own rule.
+_DNVA_TAG_RE = re.compile(r"^v(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\+dnva\.(0|[1-9]\d*)$")
+
+
+def _stable_tag_rank(name: str) -> tuple[int, int, int, int, int] | None:
+    """``(major, minor, patch, is_dnva_build, dnva_n)`` for a tag ``_resolve_stable_by_tag``
+    accepts, else None. A +dnva.N build outranks the bare release it was built from at the same
+    X.Y.Z (``is_dnva_build`` 1 beats 0); among dnva builds at the same X.Y.Z, higher N wins.
+    """
+    if match := _DNVA_TAG_RE.fullmatch(name):
+        major, minor, patch = (int(p) for p in name.split("+", 1)[0][1:].split("."))
+        return (major, minor, patch, 1, int(match[1]))
+    if STABLE_TAG_RE.fullmatch(name):
+        major, minor, patch = (int(p) for p in name[1:].split("."))
+        return (major, minor, patch, 0, 0)
+    return None
+
+
+def _resolve_stable_by_tag(repository: str, git_cmd, cwd) -> SourceTarget:
+    """Stable resolved straight from ``origin``'s own tags: no releases API involved.
+
+    For a non-GitHub origin (Bitbucket, GitLab, a self-hosted server) there is no releases
+    endpoint to ask, so the highest tag ``_stable_tag_rank`` accepts (a bare ``vX.Y.Z``, or this
+    fork's own ``vX.Y.Z+dnva.N`` build) published on ``origin`` IS the publication record. An
+    annotated tag's peeled commit (the ``^{}`` entry) wins over the tag object's own sha, same
+    precedence ``_resolve_release`` gives GitHub tags. Fails closed: a missing/unreachable
+    origin or no matching tag raises rather than guessing.
+    """
+    if git_cmd is None:
+        raise ValueError("stable channel needs git to read origin's tags on a non-GitHub remote")
+    from hermes_cli.source_check import source_git_env
+
+    result = subprocess.run(
+        [*git_cmd, "ls-remote", "--tags", "origin"], cwd=cwd,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=60, stdin=subprocess.DEVNULL, env=source_git_env(), check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"Could not list tags on origin: {result.stderr.strip() or result.returncode}")
+    direct: dict[str, str] = {}
+    peeled: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        if len(parts := line.split()) != 2:
+            continue
+        sha, ref = parts
+        if not ref.startswith("refs/tags/"):
+            continue
+        name = ref[len("refs/tags/"):]
+        if name.endswith("^{}"):
+            peeled[name[:-len("^{}")]] = sha
+        elif _stable_tag_rank(name) is not None:
+            direct[name] = sha
+    if not direct:
+        raise ValueError("No vX.Y.Z (or vX.Y.Z+dnva.N) tag published on origin")
+    latest = max(direct, key=_stable_tag_rank)
+    return SourceTarget("stable", "stable", repository, commit=peeled.get(latest, direct[latest]),
+                        version=latest.removeprefix("v"))
 
 
 def _refuse_retirement_downgrade(request: dict, terminal: dict, git_cmd, cwd) -> None:
