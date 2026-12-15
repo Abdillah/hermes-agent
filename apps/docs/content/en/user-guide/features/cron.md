@@ -544,7 +544,12 @@ streak alongside a failing job's last run. One-shot jobs never nudge.
 ```yaml
 cron:
   failure_nudge_threshold: 3   # default; 0 disables the nudge
+  pause_after_failures: 0      # default; 1 = pause a recurring job after its first failure
 ```
+
+With `pause_after_failures: 1`, a failing recurring job fires once and is then paused automatically. The failure streak and `last_failure` stamp stay on the job, and `hermes cron list` shows the reason. Resume it with `hermes cron resume <job>` after fixing the cause. Delivery failures, cancellations and one-shot jobs never trigger this, and `0` keeps the original keep-firing behavior.
+
+The review nudge is separate from the repeated-failure alert. Even when an incident's per-run alert is suppressed because you already acknowledged it, the nudge still goes out once the streak reaches `failure_nudge_threshold`, so a long-running failure cannot stay invisible.
 
 ### Automatic re-runs when the model was unreachable
 

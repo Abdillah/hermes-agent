@@ -1792,6 +1792,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Max due jobs run in parallel per tick. None/0 = unbounded (thread count only); 1 = serial.
         # Env override: HERMES_CRON_MAX_PARALLEL.
         "max_parallel_jobs": None,
+        # Auto-pause a recurring job after this many consecutive agent failures (delivery failures
+        # and cancellations do not count). 0 keeps the old keep-firing + review-nudge behavior;
+        # 1 fires a failing job once, then pauses it until an operator resumes it.
+        "pause_after_failures": 0,
         # save_job_output keeps the N most recent .md files per job; 0 or negative disables pruning
         # (for externally managed cleanup).
         "output_retention": 50,

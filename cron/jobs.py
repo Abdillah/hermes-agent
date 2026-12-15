@@ -2416,6 +2416,28 @@ def _record_run_outcome(
         # Consecutive agent-failure streak; delivery failures do NOT count
         # (scheduler._failure_streak_nudge).
         job["failure_streak"] = int(job.get("failure_streak") or 0) + 1
+        # Opt-in fail-fast: a recurring job that fails N times in a row is paused until an operator
+        # resumes it. Paused here (not via pause_job) because mark_job_run already holds the jobs
+        # lock under the fire fence, and the streak/stamp above must land in the same save.
+        pause_after = _cron_config_number("pause_after_failures", 0, int)
+        if (
+            pause_after > 0
+            and job["failure_streak"] >= pause_after
+            and job.get("schedule", {}).get("kind") in {"cron", "interval"}
+            and not is_terminal_job(job)
+            and job.get("state") != "paused"
+        ):
+            job["enabled"] = False
+            job["state"] = "paused"
+            job["paused_at"] = now
+            job["paused_reason"] = (
+                f"Auto-paused after {job['failure_streak']} consecutive failure(s) "
+                "(cron.pause_after_failures)"
+            )
+            logger.warning(
+                "Auto-paused job '%s' after %d consecutive failure(s)",
+                job.get("name") or job_id, job["failure_streak"],
+            )
         # Sticky last-failure stamp (#118354): the next success resets last_status and
         # failure_streak, erasing the only job-level trace that a run ever failed, so a monitor
         # sampling jobs.json sees a permanently green job. last_failure survives success (latest

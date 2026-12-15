@@ -2805,7 +2805,11 @@ def _compose_run_delivery(
             job, error or "", output_file=output_file, failure_type="agent" if agent_declared else None
         )
         if incident_acked:
-            deliver_content = ""
+            # Per-run failure pings stay suppressed for an acked/alerted signature, but the
+            # repeated-failure review nudge is a DIFFERENT message: it must still reach the
+            # operator once the streak crosses cron.failure_nudge_threshold (a job that failed
+            # 38 times in a row never showed its nudge). Below the threshold this stays silent.
+            deliver_content = _failure_streak_nudge(job)
         elif agent_declared:
             # The agent already diagnosed the failure in prose; the summarizer's substring
             # heuristics would re-diagnose it ("timed out" -> blame the model service, "401" ->
@@ -3016,15 +3020,17 @@ def _deliver_crash_failure(
     normalized_deliver = _normalize_deliver_value(_delivery_lane_value(job, for_failure=True))
     # Same ack gate as the normal failure delivery: acked signatures stay silent here too.
     incident_acked, failure_incident_id = _upsert_incident_for_failure(job, err_text)
-    if incident_acked:
+    nudge = _failure_streak_nudge(job)
+    if incident_acked and not nudge:
         return None, "suppressed_acked"
+    # An acked signature still gets the repeated-failure review nudge once the streak crosses the
+    # threshold; that is a new operator-facing event, not a repeat of the same failure alert.
+    notice = nudge if incident_acked else _summarize_cron_failure_for_delivery(job, err_text) + nudge
     delivery_error = None
     try:
         delivery_error = _deliver_result(
             job,
-            # Same text as the normal failure delivery: this run also counts toward
-            # failure_streak, so the nudge must leave through here too.
-            _summarize_cron_failure_for_delivery(job, err_text) + _failure_streak_nudge(job),
+            notice,
             adapters=adapters,
             loop=loop,
             for_failure=True,
