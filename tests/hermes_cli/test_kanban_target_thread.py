@@ -19,6 +19,8 @@ def test_normalize_target_defaults_and_validation():
         "platform": "telegram",
         "chat_id": "6771346637",
         "thread_id": "2171",
+        "parent_chat_id": "6771346637",
+        "notifier_profile": None,
         "delivery_mode": "wake",
         "wake_on_create": True,
         "inline": True,
@@ -50,6 +52,7 @@ def test_apply_target_writes_subscription_and_assignment_event(kanban_home):
         assert any(
             s["platform"] == "telegram" and s["chat_id"] == "6771346637"
             and s["thread_id"] == "2171" and s["delivery_mode"] == "wake"
+            and (s.get("delivery_metadata") or {}).get("parent_chat_id") == "6771346637"
             for s in subs
         )
         assert any(e.kind == "assigned_to_thread" for e in kb.list_events(conn, tid))
