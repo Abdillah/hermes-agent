@@ -168,6 +168,8 @@ _SPECS = [
         _arg("--target-platform", default="telegram", help="Target platform for cross-thread assignment (telegram)"),
         _arg("--target-chat-id", help="Target chat id; with this flag the card is created for another thread"),
         _arg("--target-thread-id", help="Target Telegram topic/thread id"),
+        _arg("--target-parent-chat-id", help="Route anchor for a threaded subscription (default: chat id)"),
+        _arg("--target-notifier-profile", help="Profile whose gateway delivers the notification"),
         _arg("--target-delivery-mode", default="wake", choices=["notify", "notify+wake", "wake"],
              help="How the target thread reacts (default: wake)"),
         _arg("--target-no-wake", action="store_true",

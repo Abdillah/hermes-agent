@@ -538,6 +538,8 @@ KANBAN_CREATE_SCHEMA = _schema(
                 "platform": {"type": "string", "enum": ["telegram"], "default": "telegram"},
                 "chat_id": _prop("string", "Target chat id (required with target)."),
                 "thread_id": _prop("string", "Target Telegram topic/thread id."),
+                "parent_chat_id": _prop("string", "Route anchor for threaded subscriptions (defaults to chat_id)."),
+                "notifier_profile": _prop("string", "Profile whose gateway should deliver the notification."),
                 "delivery_mode": {
                     "type": "string", "enum": ["notify", "notify+wake", "wake"], "default": "wake",
                     "description": "wake starts a real turn; notify is a passive ping.",

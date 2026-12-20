@@ -366,6 +366,8 @@ def _cmd_create(args: argparse.Namespace) -> int:
         "platform": getattr(args, "target_platform", "telegram"),
         "chat_id": getattr(args, "target_chat_id", None),
         "thread_id": getattr(args, "target_thread_id", None),
+        "parent_chat_id": getattr(args, "target_parent_chat_id", None),
+        "notifier_profile": getattr(args, "target_notifier_profile", None),
         "delivery_mode": getattr(args, "target_delivery_mode", "wake"),
         "wake_on_create": not getattr(args, "target_no_wake", False),
         "inline": not getattr(args, "dispatch_worker", False),

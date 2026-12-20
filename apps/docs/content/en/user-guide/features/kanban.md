@@ -1335,6 +1335,8 @@ From an agent, use `kanban_create` with a `target` object:
     "platform": "telegram",
     "chat_id": "6771346637",
     "thread_id": "2171",
+    "parent_chat_id": "6771346637",
+    "notifier_profile": "deviant",
     "delivery_mode": "wake",
     "wake_on_create": true,
     "inline": true

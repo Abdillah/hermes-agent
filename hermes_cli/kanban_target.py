@@ -33,10 +33,15 @@ def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
     mode = str(raw.get("delivery_mode") or "wake").strip().lower()
     if mode not in _DELIVERY_MODES:
         raise ValueError("target.delivery_mode must be one of: " + ", ".join(_DELIVERY_MODES))
+    # A thread-shaped subscription needs a parent_chat_id anchor or the notifier's fail-closed
+    # route gate skips it. For a Telegram DM topic the parent conversation IS the chat id.
+    parent_chat_id = str(raw.get("parent_chat_id") or (chat_id if thread_id else "")).strip()
     return {
         "platform": platform,
         "chat_id": chat_id,
         "thread_id": thread_id,
+        "parent_chat_id": parent_chat_id,
+        "notifier_profile": str(raw.get("notifier_profile") or "").strip() or None,
         "delivery_mode": mode,
         "wake_on_create": bool(raw.get("wake_on_create", True)),
         "inline": bool(raw.get("inline", True)),
@@ -54,6 +59,20 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
     from hermes_cli.kanban_db_notify import add_notify_sub
 
     result = {"target": dict(target), "subscribed": False, "wake_queued": False}
+    if not profile and not target.get("notifier_profile"):
+        try:
+            from hermes_cli.profiles import current_profile_name
+
+            profile = current_profile_name("default")
+        except Exception:
+            profile = None
+    profile = profile or target.get("notifier_profile")
+    metadata = {
+        k: v for k, v in (
+            ("parent_chat_id", target.get("parent_chat_id") or ""),
+            ("chat_type", "thread" if target.get("thread_id") else ""),
+        ) if v
+    }
     try:
         add_notify_sub(
             conn,
@@ -64,6 +83,7 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
             chat_type="thread" if target.get("thread_id") else None,
             notifier_profile=profile,
             delivery_mode=str(target["delivery_mode"]),
+            delivery_metadata=metadata or None,
         )
         result["subscribed"] = True
     except Exception as exc:
