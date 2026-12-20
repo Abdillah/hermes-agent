@@ -527,6 +527,26 @@ KANBAN_CREATE_SCHEMA = _schema(
                 "the profile's provider and will fail if it belongs "
                 "to a different one. Requires 'model'."
         )),
+        "target": {
+            "type": "object",
+            "description": (
+                "Create this card for another messaging thread. The target thread is "
+                "subscribed and woken immediately to do the work; with inline=true no "
+                "separate dispatcher worker is spawned. Only telegram is supported."
+            ),
+            "properties": {
+                "platform": {"type": "string", "enum": ["telegram"], "default": "telegram"},
+                "chat_id": _prop("string", "Target chat id (required with target)."),
+                "thread_id": _prop("string", "Target Telegram topic/thread id."),
+                "delivery_mode": {
+                    "type": "string", "enum": ["notify", "notify+wake", "wake"], "default": "wake",
+                    "description": "wake starts a real turn; notify is a passive ping.",
+                },
+                "wake_on_create": _prop("boolean", "Wake the target immediately with the assignment."),
+                "inline": _prop("boolean", "Let the woken thread do the card; do not dispatch a worker."),
+            },
+            "required": ["chat_id"],
+        },
     },
     ["title", "assignee"],
 )

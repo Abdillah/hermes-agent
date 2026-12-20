@@ -1145,6 +1145,12 @@ def _handle_create(args: dict, **kw) -> str:
     model_override, provider_override = args.get("model"), args.get("provider")
     _check(model_override or not provider_override, "'provider' requires 'model' to be set as well")
     parents = _coerce_str_list(args.get("parents") or [], "parents", "task ids")
+    from hermes_cli.kanban_target import apply_target, normalize_target
+
+    target = normalize_target(args.get("target"))
+    if target and target["inline"] and target["delivery_mode"] == "notify":
+        raise _Reject("an inline target needs delivery_mode 'wake' or 'notify+wake' so the thread "
+                      "actually takes a turn")
     with _board(args.get("board")) as (kb, conn):
         from gateway.session_context import get_session_env
         from agent.subagents.background import _current_origin_session_id
@@ -1159,6 +1165,16 @@ def _handle_create(args: dict, **kw) -> str:
                       or (self_task.session_id if self_task else None)
                       or _persisted_session_id(_current_origin_session_id())
                       or _persisted_session_id(get_session_env("HERMES_SESSION_ID", "")))
+        if target and self_tid:
+            caller = (
+                get_session_env("HERMES_SESSION_PLATFORM", "").lower(),
+                str(get_session_env("HERMES_SESSION_CHAT_ID", "")),
+                str(get_session_env("HERMES_SESSION_THREAD_ID", "") or ""),
+            )
+            wanted = (target["platform"], target["chat_id"], target["thread_id"])
+            if caller != wanted:
+                raise _Reject("a dispatcher worker cannot create a task for another thread; "
+                              "target must match its own session")
         if project_id is None and self_task is not None and self_task.project_id:
             # A worker's own projects.db is per-profile while the board is shared, so
             # the parent card is handed over as the source the DB can re-check. The
@@ -1183,13 +1199,19 @@ def _handle_create(args: dict, **kw) -> str:
             model_override=model_override, provider_override=provider_override,
             goal_mode=goal_mode, goal_max_turns=_opt_int(args.get("goal_max_turns")),
             completion_contract=args.get("completion_contract"),
-            initial_status=str(args.get("initial_status") or "running"),
+            initial_status=str(args.get("initial_status")
+                               or ("blocked" if target and target["inline"] else "running")),
             created_by=_persisted_identity(), session_id=session_id)
         landed = _fields(kb.get_task(conn, new_tid), _CREATED_FIELDS)
         wait = [e for e in kb.list_events(conn, new_tid) if e.kind == "dependency_wait"]
         gate = {"gated": True, "gated_by": wait[-1].payload["parent"]} if wait else {"gated": False}
-        return _ok(task_id=new_tid, **landed, **gate,
-                   subscribed=_maybe_auto_subscribe(conn, new_tid))
+        target_info = apply_target(
+            conn, new_tid, target,
+            title=str(title).strip(), body=str(args.get("body") or ""),
+            profile=os.environ.get("HERMES_PROFILE") or None,
+        ) if target else None
+        subscribed = _maybe_auto_subscribe(conn, new_tid) if not target else False
+        return _ok(task_id=new_tid, **landed, **gate, subscribed=subscribed, target=target_info)
 
 
 def _live_tui_session_key(session_key: str, profile: Optional[str]) -> str:

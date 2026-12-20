@@ -165,6 +165,15 @@ _SPECS = [
                   "newlines or flag-like lines survive shell quoting. "
                   "Mutually exclusive with --body."),
         _arg("--assignee", help="Profile name to assign"),
+        _arg("--target-platform", default="telegram", help="Target platform for cross-thread assignment (telegram)"),
+        _arg("--target-chat-id", help="Target chat id; with this flag the card is created for another thread"),
+        _arg("--target-thread-id", help="Target Telegram topic/thread id"),
+        _arg("--target-delivery-mode", default="wake", choices=["notify", "notify+wake", "wake"],
+             help="How the target thread reacts (default: wake)"),
+        _arg("--target-no-wake", action="store_true",
+             help="Do not wake the target on creation; only subscribe it for later events"),
+        _arg("--dispatch-worker", action="store_true",
+             help="Also let the dispatcher spawn a worker (default: the target thread works inline)"),
         _arg("--parent", action="append", default=[], help="Parent task id (repeatable)"),
         _arg("--workspace",
              help="scratch | worktree | worktree:<path> | dir:<path> (default: scratch; "

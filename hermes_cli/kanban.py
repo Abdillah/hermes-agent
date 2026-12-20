@@ -360,6 +360,19 @@ def _cmd_create(args: argparse.Namespace) -> int:
     if max_retries is not None and max_retries < 1:
         return _err(f"kanban: --max-retries must be >= 1 (got {max_retries}); "
                     "use 1 to trip on the first failure.", 2)
+    from hermes_cli.kanban_target import apply_target, normalize_target
+
+    target = normalize_target({
+        "platform": getattr(args, "target_platform", "telegram"),
+        "chat_id": getattr(args, "target_chat_id", None),
+        "thread_id": getattr(args, "target_thread_id", None),
+        "delivery_mode": getattr(args, "target_delivery_mode", "wake"),
+        "wake_on_create": not getattr(args, "target_no_wake", False),
+        "inline": not getattr(args, "dispatch_worker", False),
+    }) if getattr(args, "target_chat_id", None) else None
+    if target and target["inline"] and target["delivery_mode"] == "notify":
+        return _err("kanban create: an inline target needs --target-delivery-mode wake or notify+wake", 2)
+
     with kbc.connect_closing() as conn:
         task_id = kb.create_task(
             conn, title=args.title, body=body, assignee=args.assignee,
@@ -374,10 +387,16 @@ def _cmd_create(args: argparse.Namespace) -> int:
             goal_mode=bool(getattr(args, "goal_mode", False)),
             goal_max_turns=getattr(args, "goal_max_turns", None),
             completion_contract=getattr(args, "completion_contract", None),
-            initial_status=getattr(args, "initial_status", "running"),
+            initial_status=(getattr(args, "initial_status", None)
+                            or ("blocked" if target and target["inline"] else "running")),
             creator_task_id=(os.environ.get("HERMES_KANBAN_TASK")
                              if is_dispatcher_owned_worker_context() else None),
         )
+        if target:
+            apply_target(
+                conn, task_id, target, title=args.title, body=body or "",
+                profile=os.environ.get("HERMES_PROFILE") or None,
+            )
         task = kb.get_task(conn, task_id)
     if getattr(args, "json", False):
         _print_json(_task_to_dict(task))

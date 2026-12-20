@@ -1310,6 +1310,50 @@ hermes kanban notify-unsubscribe t_abcd \
 
 A subscription removes itself automatically once the task reaches `done` or `archived`; no cleanup needed.
 
+### Creating a task for another thread
+
+A task can be created for a messaging thread other than the caller's. The target thread is subscribed and woken immediately with the assignment, so it can do the card itself:
+
+```bash
+hermes kanban create "Fix the retry loop" \
+    --assignee deviant \
+    --body "Acceptance criteria: ..." \
+    --target-platform telegram \
+    --target-chat-id 6771346637 \
+    --target-thread-id 2171 \
+    --target-delivery-mode wake
+```
+
+From an agent, use `kanban_create` with a `target` object:
+
+```json
+{
+  "title": "Fix the retry loop",
+  "assignee": "deviant",
+  "body": "Acceptance criteria: ...",
+  "target": {
+    "platform": "telegram",
+    "chat_id": "6771346637",
+    "thread_id": "2171",
+    "delivery_mode": "wake",
+    "wake_on_create": true,
+    "inline": true
+  }
+}
+```
+
+`inline: true` (the default) parks the card in `blocked` so the dispatcher does **not** spawn a separate worker. The woken thread works the card in its own turn and closes it with:
+
+```bash
+hermes kanban complete --force <task-id> --summary 'what was done'
+```
+
+`--force` is needed because the woken thread is an orchestrator session, not a dispatcher worker with `HERMES_KANBAN_TASK` bound. If a human user is driving that thread, plain `hermes kanban complete <task-id>` also works.
+
+Use `--dispatch-worker` (or `"inline": false`) to keep the normal dispatcher execution; the target thread then only gets the assignment notice and later status events.
+
+Only `telegram` targets are supported. Dispatcher workers may not target a different thread — the target must match their own session, so a card cannot be used to wake arbitrary chats.
+
 When an agent runs `notify-subscribe` from inside a gateway chat (through its terminal tool) and the
 target is that same chat (and topic), a missing `--user-id` is filled with the sender of the turn. In groups with
 `group_sessions_per_user` (the default), that keeps the wake in the participant's own session instead
