@@ -30,6 +30,9 @@ def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
     thread_id = str(raw.get("thread_id") or "").strip()
     if not chat_id:
         raise ValueError("target.chat_id is required")
+    if platform == "telegram" and not thread_id:
+        raise ValueError("target.thread_id is required for Telegram thread targets; without it the "
+                         "card silently targets the DM root")
     mode = str(raw.get("delivery_mode") or "wake").strip().lower()
     if mode not in _DELIVERY_MODES:
         raise ValueError("target.delivery_mode must be one of: " + ", ".join(_DELIVERY_MODES))
@@ -59,14 +62,16 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
     from hermes_cli.kanban_db_notify import add_notify_sub
 
     result = {"target": dict(target), "subscribed": False, "wake_queued": False}
-    if not profile and not target.get("notifier_profile"):
+    # An explicit target profile wins; otherwise the caller passes the assigned worker profile
+    # (the thread that should do the work), not the profile that happened to create the card.
+    profile = target.get("notifier_profile") or profile
+    if not profile:
         try:
             from hermes_cli.profiles import current_profile_name
 
             profile = current_profile_name("default")
         except Exception:
             profile = None
-    profile = profile or target.get("notifier_profile")
     metadata = {
         k: v for k, v in (
             ("parent_chat_id", target.get("parent_chat_id") or ""),
@@ -120,7 +125,7 @@ def read_target(conn, task_id: str) -> Optional[dict[str, Any]]:
                 return dict(target)
     for sub in list_notify_subs(conn, task_id):
         metadata = sub.get("delivery_metadata") or {}
-        if (sub.get("thread_id") or metadata.get("parent_chat_id")) and str(sub.get("platform") or "").lower() == "telegram":
+        if str(sub.get("platform") or "").lower() == "telegram" and sub.get("chat_id"):
             return {
                 "platform": sub["platform"],
                 "chat_id": sub["chat_id"],
