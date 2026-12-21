@@ -397,7 +397,7 @@ def _cmd_create(args: argparse.Namespace) -> int:
         if target:
             apply_target(
                 conn, task_id, target, title=args.title, body=body or "",
-                profile=os.environ.get("HERMES_PROFILE") or None,
+                profile=args.assignee,
             )
         task = kb.get_task(conn, task_id)
     if getattr(args, "json", False):

@@ -1354,7 +1354,7 @@ hermes kanban complete --force <task-id> --summary 'what was done'
 
 Use `--dispatch-worker` (or `"inline": false`) to keep the normal dispatcher execution; the target thread then only gets the assignment notice and later status events.
 
-Only `telegram` targets are supported. Dispatcher workers may not target a different thread — the target must match their own session, so a card cannot be used to wake arbitrary chats.
+Only `telegram` targets are supported, and `thread_id` is required — omitting it silently targets the DM root instead of a topic. If `notifier_profile` is omitted, the assigned worker profile is used, so the thread that should do the work is the one that gets woken. Dispatcher workers may not target a different thread — the target must match their own session, so a card cannot be used to wake arbitrary chats.
 
 When an agent runs `notify-subscribe` from inside a gateway chat (through its terminal tool) and the
 target is that same chat (and topic), a missing `--user-id` is filled with the sender of the turn. In groups with

@@ -1208,7 +1208,7 @@ def _handle_create(args: dict, **kw) -> str:
         target_info = apply_target(
             conn, new_tid, target,
             title=str(title).strip(), body=str(args.get("body") or ""),
-            profile=os.environ.get("HERMES_PROFILE") or None,
+            profile=str(assignee),
         ) if target else None
         subscribed = _maybe_auto_subscribe(conn, new_tid) if not target else False
         return _ok(task_id=new_tid, **landed, **gate, subscribed=subscribed, target=target_info)

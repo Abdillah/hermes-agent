@@ -32,6 +32,8 @@ def test_normalize_target_defaults_and_validation():
     assert normalize_target(None) is None
     with pytest.raises(ValueError, match="chat_id"):
         normalize_target({"platform": "telegram"})
+    with pytest.raises(ValueError, match="thread_id"):
+        normalize_target({"platform": "telegram", "chat_id": "6771346637"})
     with pytest.raises(ValueError, match="delivery_mode"):
         normalize_target({"chat_id": "1", "delivery_mode": "bogus"})
 
@@ -48,7 +50,7 @@ def test_apply_target_writes_subscription_and_assignment_event(kanban_home):
         target = normalize_target({
             "chat_id": "6771346637", "thread_id": "2171", "delivery_mode": "wake",
         })
-        result = apply_target(conn, tid, target, title="Cross-thread task", body="Do it")
+        result = apply_target(conn, tid, target, title="Cross-thread task", body="Do it", profile="deviant")
 
         assert result["subscribed"] is True
         assert result["wake_queued"] is True
@@ -56,6 +58,7 @@ def test_apply_target_writes_subscription_and_assignment_event(kanban_home):
         assert any(
             s["platform"] == "telegram" and s["chat_id"] == "6771346637"
             and s["thread_id"] == "2171" and s["delivery_mode"] == "wake"
+            and s.get("notifier_profile") == "deviant"
             and (s.get("delivery_metadata") or {}).get("parent_chat_id") == "6771346637"
             for s in subs
         )
