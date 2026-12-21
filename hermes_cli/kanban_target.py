@@ -96,6 +96,7 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
                     "title": str(title or "")[:200],
                     "body": str(body or "")[:2000],
                     "thread_id": str(target.get("thread_id") or ""),
+                    "target": dict(target),
                 })
             result["wake_queued"] = True
         except Exception as exc:
@@ -103,4 +104,32 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
     return result
 
 
-__all__ = ["apply_target", "normalize_target"]
+def read_target(conn, task_id: str) -> Optional[dict[str, Any]]:
+    """Return the cross-thread target recorded on a task, or None.
+
+    The assignment event carries the full validated target; older rows without it are reconstructed
+    from the notification subscription so `kanban show` still reports something useful.
+    """
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_notify import list_notify_subs
+
+    for event in reversed(kb.list_events(conn, task_id)):
+        if event.kind == "assigned_to_thread" and isinstance(event.payload, dict):
+            target = event.payload.get("target")
+            if isinstance(target, dict) and target:
+                return dict(target)
+    for sub in list_notify_subs(conn, task_id):
+        metadata = sub.get("delivery_metadata") or {}
+        if (sub.get("thread_id") or metadata.get("parent_chat_id")) and str(sub.get("platform") or "").lower() == "telegram":
+            return {
+                "platform": sub["platform"],
+                "chat_id": sub["chat_id"],
+                "thread_id": sub.get("thread_id") or "",
+                "parent_chat_id": metadata.get("parent_chat_id") or sub["chat_id"],
+                "notifier_profile": sub.get("notifier_profile") or None,
+                "delivery_mode": sub.get("delivery_mode") or "notify",
+            }
+    return None
+
+
+__all__ = ["apply_target", "normalize_target", "read_target"]

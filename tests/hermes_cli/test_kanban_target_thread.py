@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
+import json
+
 import pytest
 
 from agent.i18n import t
+from hermes_cli import kanban as kc
 from gateway.kanban_watchers_notifier import TERMINAL_KINDS, _WAKE_KINDS
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
@@ -56,6 +60,19 @@ def test_apply_target_writes_subscription_and_assignment_event(kanban_home):
             for s in subs
         )
         assert any(e.kind == "assigned_to_thread" for e in kb.list_events(conn, tid))
+
+
+def test_show_reports_target(kanban_home, capsys):
+    with kbc.connect_closing() as conn:
+        tid = kb.create_task(conn, title="Show target", assignee="deviant")
+        target = normalize_target({"chat_id": "6771346637", "thread_id": "2171"})
+        apply_target(conn, tid, target, title="Show target")
+
+    kc._cmd_show(argparse.Namespace(task_id=tid, json=True, state_type=None, state_name=None))
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["target"]["chat_id"] == "6771346637"
+    assert payload["target"]["thread_id"] == "2171"
+    assert payload["target"]["delivery_mode"] == "wake"
 
 
 def test_assignment_event_is_delivered_and_wakes():
