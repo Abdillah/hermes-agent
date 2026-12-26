@@ -6,13 +6,16 @@ import { $profiles } from './profile'
 import {
   $cronRunReadOnlyVerdicts,
   $readOnlyStoredTranscripts,
+  $roomSessionReadOnlyIds,
   clearStoredTranscriptReadOnly,
   isCronRunReadOnly,
   isReadOnlyRuntimeId,
+  isRoomSessionReadOnly,
   isStoredTranscriptReadOnly,
   markStoredTranscriptReadOnly,
   readOnlyRuntimeIdFor,
   recordCronRunVerdict,
+  recordRoomSessionReadOnly,
   resumeWithStoredTranscriptFallback
 } from './read-only-transcript'
 import { assertSessionOwnerResolved } from './session-owner-resolution'
@@ -30,6 +33,7 @@ beforeEach(() => {
   $profiles.set([])
   $readOnlyStoredTranscripts.set(new Set())
   $cronRunReadOnlyVerdicts.set(new Map())
+  $roomSessionReadOnlyIds.set(new Set())
 })
 
 afterEach(() => {
@@ -181,5 +185,39 @@ describe('read-only cron runs (#88443 zombie cron session)', () => {
 
     expect(isCronRunReadOnly('')).toBe(false)
     expect($cronRunReadOnlyVerdicts.get().size).toBe(0)
+  })
+})
+
+describe('read-only hosted-room member sessions (viewer opens)', () => {
+  it('blocks writes on a room session recorded read-only', () => {
+    recordRoomSessionReadOnly('room_abc')
+
+    expect(isRoomSessionReadOnly('room_abc')).toBe(true)
+    expect(isStoredTranscriptReadOnly('room_abc')).toBe(true)
+    expect(isStoredTranscriptReadOnly('room_xyz')).toBe(false)
+    expect(isStoredTranscriptReadOnly(null)).toBe(false)
+  })
+
+  it('survives a live resume clearing the owner-recovery flag', () => {
+    // The room session resumes LIVE (that is the point of the viewer), and
+    // the resume path clears $readOnlyStoredTranscripts — the room verdict
+    // must not be collateral damage or the composer reopens mid-watch.
+    recordRoomSessionReadOnly('room_live')
+    markStoredTranscriptReadOnly('room_live')
+    clearStoredTranscriptReadOnly('room_live')
+
+    expect(isStoredTranscriptReadOnly('room_live')).toBe(true)
+  })
+
+  it('re-records and clears idempotently, ignoring blank ids', () => {
+    recordRoomSessionReadOnly('room_flip')
+    recordRoomSessionReadOnly('room_flip')
+    recordRoomSessionReadOnly('room_flip', false)
+
+    expect(isStoredTranscriptReadOnly('room_flip')).toBe(false)
+
+    recordRoomSessionReadOnly('   ')
+
+    expect($roomSessionReadOnlyIds.get().size).toBe(0)
   })
 })

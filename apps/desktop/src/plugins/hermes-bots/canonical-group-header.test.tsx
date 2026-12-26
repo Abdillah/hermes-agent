@@ -228,6 +228,27 @@ describe('CanonicalGroupHeader (Portal Figma 3170:10891)', () => {
     expect(props.onDisband).toHaveBeenCalledOnce()
   })
 
+  it('opens a member’s hidden session from the header sessions menu', async () => {
+    const onOpenMemberSession = vi.fn()
+    const { container } = renderHeader({ onOpenMemberSession })
+
+    const sessionsBtn = container.querySelector<HTMLButtonElement>('[data-group-header-member-sessions]')!
+    expect(sessionsBtn.getAttribute('aria-label')).toBe('View member sessions')
+
+    fireEvent.keyDown(sessionsBtn, { key: 'Enter' })
+
+    const item = await screen.findByRole('menuitem', { name: 'View Ada’s group session' })
+    fireEvent.click(item)
+
+    expect(onOpenMemberSession).toHaveBeenCalledWith(expect.objectContaining({ member_id: 'ada' }))
+  })
+
+  it('omits the sessions menu when no member-session handler is supplied', () => {
+    const { container } = renderHeader()
+
+    expect(container.querySelector('[data-group-header-member-sessions]')).toBeNull()
+  })
+
   it('maintains keyboard focus order across header controls and preserves Back only when onBack is supplied', () => {
     const onBack = vi.fn()
     const statuses = new Map<string, MemberStatus>([['ma', { kind: 'working', startedAt: 100 }]])

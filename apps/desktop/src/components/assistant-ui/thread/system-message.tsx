@@ -23,7 +23,12 @@ import type { ScheduledReportContent } from '@/lib/chat-messages/scheduled-repor
 import { LinkifiedText } from '@/lib/external-link'
 import { triggerHaptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
-import { $cronRunReadOnlyVerdicts, $readOnlyStoredTranscripts, isReadOnlyRuntimeId } from '@/store/read-only-transcript'
+import {
+  $cronRunReadOnlyVerdicts,
+  $readOnlyStoredTranscripts,
+  $roomSessionReadOnlyIds,
+  isReadOnlyRuntimeId
+} from '@/store/read-only-transcript'
 import { isWatchWindow } from '@/store/windows'
 
 const SLASH_STATUS_RE = /^slash:(?<command>\/[^\n]+)\n(?<output>[\s\S]*)$/
@@ -139,6 +144,7 @@ const FailedTurnRetryNotice: FC<{
   // Subscribe to the verdict map: a cron run can resolve after the tile opened,
   // and a read-only verdict must remove the offered button without a remount.
   const cronVerdicts = useStore($cronRunReadOnlyVerdicts)
+  const roomSessionReadOnlyIds = useStore($roomSessionReadOnlyIds)
 
   const parentId = useAuiState(s => {
     const index = s.thread.messages.findIndex(message => message.id === s.message.id)
@@ -164,7 +170,10 @@ const FailedTurnRetryNotice: FC<{
     threadDisabled ||
     isReadOnlyRuntimeId(runtimeId) ||
     Boolean(
-      storedId && (readOnlyTranscripts.has(storedId.trim()) || cronVerdicts.get(storedId.trim()) === true)
+      storedId &&
+        (readOnlyTranscripts.has(storedId.trim()) ||
+          cronVerdicts.get(storedId.trim()) === true ||
+          roomSessionReadOnlyIds.has(storedId.trim()))
     )
 
   const [retrying, setRetrying] = useState(false)

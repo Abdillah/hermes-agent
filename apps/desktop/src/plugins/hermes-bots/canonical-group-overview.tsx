@@ -5,6 +5,7 @@ import {
   artifactPreviewTarget,
   type ArtifactRecord,
   atom,
+  Codicon,
   host,
   openExternalLink,
   openPreview,
@@ -35,6 +36,7 @@ import type {
 } from './canonical-groups'
 import type { MemberStatus } from './group-room-status'
 import { fill } from './group-room-ui'
+import { isLocalRoomMember } from './room-session'
 
 export interface ActiveGroupOverview {
   /** Stable room identity key (`canonical:<connection>:<profile>:<roomId>`). */
@@ -52,6 +54,8 @@ export interface ActiveGroupOverview {
   methods: GroupMethods
   /** Opens the Manage members dialog (undefined when the runtime does not support editing members). */
   onManageMembers?: (trigger: HTMLElement) => void
+  /** Opens a local member's hidden room session read-only (undefined to hide the affordance). */
+  onOpenMemberSession?: (member: CanonicalRoomMember) => void
   /** Opens Group chat settings (purpose, shared notes, lead routing). */
   onOpenSettings?: () => void
   /** Refreshes room state after a mutation. */
@@ -578,6 +582,19 @@ export function CanonicalGroupOverview({ group }: { group: ActiveGroupOverview }
                   <span className="portal-overview-row-meta" data-status-tone={meta.tone}>
                     {meta.label}
                   </span>
+                  {group.onOpenMemberSession && isLocalRoomMember(member) && (
+                    <Tip label={fill(labels.viewMemberSession, { name: canonicalMemberName(member) })}>
+                      <button
+                        aria-label={fill(labels.viewMemberSession, { name: canonicalMemberName(member) })}
+                        className="portal-overview-member-session"
+                        data-member-session=""
+                        onClick={() => group.onOpenMemberSession?.(member)}
+                        type="button"
+                      >
+                        <Codicon name="eye" />
+                      </button>
+                    </Tip>
+                  )}
                 </div>
               )
             })}

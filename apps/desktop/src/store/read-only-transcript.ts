@@ -15,10 +15,10 @@
  * resolvable never take this path, and a later successful live resume (e.g.
  * after the single-match owner backfill stamps the row) clears the flag.
  *
- * A second, unrelated reason a stored transcript is read-only lives here too:
- * a cron run the scheduler no longer owns but never closed (#88443). It keeps
- * its own verdict (see `$cronRunReadOnlyVerdicts` below) so a live resume
- * cannot clear it, and `isStoredTranscriptReadOnly` reports both, so every
+ * Two more unrelated reasons live here too, each with its own verdict so a
+ * live resume cannot clear it: a cron run the scheduler no longer owns but
+ * never closed (#88443), and a hosted-room member session opened as a
+ * viewer. `isStoredTranscriptReadOnly` reports every verdict, so every
  * write path gets one answer.
  */
 import { atom } from 'nanostores'
@@ -61,7 +61,44 @@ export function isStoredTranscriptReadOnly(storedSessionId: null | string | unde
 
   const id = storedSessionId.trim()
 
-  return $readOnlyStoredTranscripts.get().has(id) || isCronRunReadOnly(id)
+  return $readOnlyStoredTranscripts.get().has(id) || isCronRunReadOnly(id) || isRoomSessionReadOnly(id)
+}
+
+/**
+ * Hosted-room member sessions opened as viewers. The room driver owns every
+ * admission on these sessions, so a Desktop open is watch-only even though
+ * the live resume succeeds — a verdict, not a latch: it is recorded on each
+ * explicit open and must never be cleared by that resume (the mirror hazard
+ * as the cron verdict below).
+ */
+export const $roomSessionReadOnlyIds = atom<ReadonlySet<string>>(new Set())
+
+export function recordRoomSessionReadOnly(storedSessionId: string, readOnly = true): void {
+  const id = storedSessionId.trim()
+
+  if (!id) {
+    return
+  }
+
+  const current = $roomSessionReadOnlyIds.get()
+
+  if (readOnly === current.has(id)) {
+    return
+  }
+
+  const next = new Set(current)
+
+  if (readOnly) {
+    next.add(id)
+  } else {
+    next.delete(id)
+  }
+
+  $roomSessionReadOnlyIds.set(next)
+}
+
+export function isRoomSessionReadOnly(storedSessionId: null | string | undefined): boolean {
+  return Boolean(storedSessionId && $roomSessionReadOnlyIds.get().has(storedSessionId.trim()))
 }
 
 /**

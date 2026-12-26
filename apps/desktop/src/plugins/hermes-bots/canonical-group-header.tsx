@@ -26,7 +26,8 @@ import { type PeerMemberState, peerMemberStates } from './canonical-group-peers'
 import type { CanonicalGroupBinding, CanonicalRoom, CanonicalRoomMember } from './canonical-groups'
 import { RoomBotAvatar } from './group-room-avatar'
 import type { MemberStatus } from './group-room-status'
-import { RoomHeader } from './group-room-ui'
+import { fill, RoomHeader } from './group-room-ui'
+import { isLocalRoomMember } from './room-session'
 
 const usePortalShell = 'usePortalShell' in sdk ? sdk.usePortalShell : undefined
 
@@ -120,6 +121,7 @@ interface CanonicalGroupHeaderProps {
   onDetails: () => void
   onDisband: () => Promise<void>
   onManageMembers?: (trigger: HTMLElement) => void
+  onOpenMemberSession?: (member: CanonicalRoomMember) => void
   onRename: (name: string) => void
   startRenameRef?: Ref<() => void>
   onStop: () => void
@@ -145,6 +147,7 @@ export function CanonicalGroupHeader({
   onDetails,
   onDisband,
   onManageMembers,
+  onOpenMemberSession,
   onRename,
   startRenameRef,
   onStop,
@@ -198,6 +201,7 @@ export function CanonicalGroupHeader({
         onBack={onBack}
         onDetails={onDetails}
         onManageMembers={onManageMembers}
+        onOpenMemberSession={onOpenMemberSession}
         onStartDisband={() => setEnding(true)}
         onStartRename={() => setRenaming(room?.name ?? '')}
         onStop={onStop}
@@ -209,6 +213,7 @@ export function CanonicalGroupHeader({
       />
     : <RoomHeader backLabel={labels.back} onBack={onBack} onStop={canStop ? onStop : undefined} onTitle={onDetails}
         stopDisabled={stopping} stopLabel={labels.stopGroup} title={room?.name || labels.loadingGroup} titleExpanded={detailsOpen} titleLabel={labels.groupDetails} trailing={<>
+          <MemberSessionsMenu labels={labels} members={room?.members ?? []} onOpenMemberSession={onOpenMemberSession} statuses={statuses} />
           {onManageMembers && <Button onClick={event => onManageMembers(event.currentTarget)} size="xs" variant="ghost">
             <Codicon name="organization" />{labels.manageMembers}
           </Button>}
@@ -216,7 +221,7 @@ export function CanonicalGroupHeader({
           {disbandable && action(labels.disband, 'trash', () => setEnding(true), busy || !room)}
         </>}
         working={working}>
-        <CanonicalGroupRoster connectionId={binding.connectionId} label={labels.members} labels={labels} members={room?.members} peerBadges={peerBadges} statuses={statuses} />
+        <CanonicalGroupRoster connectionId={binding.connectionId} label={labels.members} labels={labels} members={room?.members} onOpenMemberSession={onOpenMemberSession} peerBadges={peerBadges} statuses={statuses} />
         <CanonicalGroupAttention driver={driver} labels={labels} />
       </RoomHeader>
 
@@ -250,6 +255,7 @@ interface PortalGroupHeaderBarProps {
   onBack?: () => void
   onDetails: () => void
   onManageMembers?: (trigger: HTMLElement) => void
+  onOpenMemberSession?: (member: CanonicalRoomMember) => void
   onStartDisband: () => void
   onStartRename: () => void
   onStop: () => void
@@ -316,6 +322,57 @@ function PortalGroupHeaderTitle({
         </span>
       </button>
     </Tip>
+  )
+}
+
+/** Visible door to each local member's hidden room session (read-only viewer). */
+function MemberSessionsMenu({ labels, members, onOpenMemberSession, portal, statuses }: {
+  labels: CanonicalGroupLabels
+  members: readonly CanonicalRoomMember[]
+  onOpenMemberSession?: (member: CanonicalRoomMember) => void
+  portal?: boolean
+  statuses: ReadonlyMap<string, MemberStatus>
+}) {
+  const local = members.filter(isLocalRoomMember)
+
+  if (!onOpenMemberSession || !local.length) {
+    return null
+  }
+
+  const trigger = portal
+    ? <button
+        aria-label={labels.viewMemberSessions}
+        className="portal-group-header-icon-btn"
+        data-group-header-member-sessions=""
+        type="button"
+      >
+        <span aria-hidden className="portal-group-header-icon">
+          <Codicon name="layers" />
+        </span>
+      </button>
+    : <Button aria-label={labels.viewMemberSessions} className="text-(--ui-text-tertiary)" size="icon-sm" variant="ghost">
+        <Codicon name="layers" />
+      </Button>
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {trigger}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={6}>
+        {local.map(member => {
+          const status = statuses.get(member.member_id)
+          const tool = status && 'tool' in status ? status.tool : undefined
+          const name = canonicalMemberName(member)
+
+          return (
+            <DropdownMenuItem key={member.member_id} onSelect={() => onOpenMemberSession(member)}>
+              {fill(labels.viewMemberSession, { name })}{tool ? ` · ${tool}` : ''}
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -404,6 +461,7 @@ function PortalGroupHeaderBar({
   onBack,
   onDetails,
   onManageMembers,
+  onOpenMemberSession,
   onStartDisband,
   onStartRename,
   onStop,
@@ -470,6 +528,8 @@ function PortalGroupHeaderBar({
             </button>
           </Tip>
         )}
+
+        <MemberSessionsMenu labels={labels} members={members} onOpenMemberSession={onOpenMemberSession} portal statuses={statuses} />
 
         <Tip label={labels.manageMembers}>
           <button

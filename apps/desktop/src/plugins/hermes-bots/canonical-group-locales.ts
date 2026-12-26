@@ -164,6 +164,11 @@ export interface CanonicalGroupMessages extends GroupReasonMessages {
   peerStartWithoutConfirm: string
   deleteGroupChat: string
   moreActions: string
+  viewMemberSession: string
+  viewMemberSessions: string
+  memberSessionTitle: string
+  memberSessionNotStarted: string
+  memberSessionOpenFailed: string
   noPurpose: string
 }
 
@@ -330,6 +335,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'A new group chat starts with the other bots. The original ends only after they all join and every original member confirms Stop and access revocation. If either step fails, both group chats stay. Earlier messages aren’t copied. Using this action again after creation makes another group chat.',
     deleteGroupChat: 'Delete group chat…',
     moreActions: 'More actions',
+    viewMemberSession: 'View {name}’s group session',
+    viewMemberSessions: 'View member sessions',
+    memberSessionTitle: '{name} · group session (hidden)',
+    memberSessionNotStarted: '{name} hasn’t started a group session yet.',
+    memberSessionOpenFailed: 'Couldn’t open {name}’s group session.',
     noPurpose: 'Add a purpose or shared notes'
   },
   ja: {
@@ -494,6 +504,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'ほかのボットで新しいグループチャットを作成します。全員が参加し、元の全メンバーの停止とアクセス取り消しが確認されてから、元のチャットを終了します。どちらかが失敗した場合は両方を保持します。以前のメッセージはコピーされません。 作成後にこの操作をもう一度行うと、別のグループチャットが作成されます。',
     deleteGroupChat: 'グループチャットを削除…',
     moreActions: 'その他の操作',
+    viewMemberSession: '{name}のグループセッションを表示',
+    viewMemberSessions: 'メンバーのグループセッションを表示',
+    memberSessionTitle: '{name}・グループのセッション（非表示）',
+    memberSessionNotStarted: '{name}はまだグループセッションを開始していません。',
+    memberSessionOpenFailed: '{name}のグループセッションを開けませんでした。',
     noPurpose: '目的や共有メモを追加'
   },
   zh: {
@@ -658,6 +673,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: '将用其他机器人创建新群聊。只有它们全部加入，且原群聊所有成员确认停止并撤销访问权限后，原群聊才会结束。任一步骤失败都会保留两个群聊。之前的消息不会复制。 创建后再次使用此操作会创建另一个群聊。',
     deleteGroupChat: '删除群聊…',
     moreActions: '更多操作',
+    viewMemberSession: '查看{name}的群组会话',
+    viewMemberSessions: '查看成员的群组会话',
+    memberSessionTitle: '{name}·群组会话（隐藏）',
+    memberSessionNotStarted: '{name}尚未开始群组会话。',
+    memberSessionOpenFailed: '无法打开{name}的群组会话。',
     noPurpose: '添加目的或共享备注'
   },
   'zh-hant': {
@@ -822,6 +842,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: '將用其他機器人建立新的群組聊天。只有它們全部加入，且原有群組聊天的所有成員確認停止並撤銷存取權後，原有聊天才會結束。任一步驟失敗都會保留兩個群組聊天。先前的訊息不會複製。 建立後再次使用此操作會建立另一個群組聊天。',
     deleteGroupChat: '刪除群組聊天…',
     moreActions: '更多操作',
+    viewMemberSession: '檢視{name}的群組會話',
+    viewMemberSessions: '檢視成員的群組會話',
+    memberSessionTitle: '{name}·群組會話（隱藏）',
+    memberSessionNotStarted: '{name}尚未開始群組會話。',
+    memberSessionOpenFailed: '無法開啟{name}的群組會話。',
     noPurpose: '新增目的或共用備註'
   },
   ar: {
@@ -986,6 +1011,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'تبدأ دردشة جماعية جديدة بالبوتات الأخرى. لا تنتهي الأصلية إلا بعد انضمامها جميعًا وتأكيد إيقاف كل عضو أصلي وإلغاء وصوله. إذا فشلت أي خطوة، تبقى الدردشتان. لن تُنسخ الرسائل السابقة. استخدام هذا الإجراء مجددًا بعد الإنشاء ينشئ دردشة جماعية أخرى.',
     deleteGroupChat: 'حذف محادثة المجموعة…',
     moreActions: 'المزيد من الإجراءات',
+    viewMemberSession: 'عرض جلسة مجموعة {name}',
+    viewMemberSessions: 'عرض جلسات المجموعة للأعضاء',
+    memberSessionTitle: '{name} · جلسة المجموعة (مخفي)',
+    memberSessionNotStarted: 'لم يبدأ {name} جلسة مجموعة بعد.',
+    memberSessionOpenFailed: 'تعذّر فتح جلسة مجموعة {name}.',
     noPurpose: 'أضف هدفًا أو ملاحظات مشتركة'
   },
   ru: {
@@ -1153,6 +1183,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'Создаётся новый групповой чат с остальными ботами. Исходный завершится только после их присоединения и подтверждения остановки и отзыва доступа каждого исходного участника. При сбое любого шага оба чата сохраняются. Прежние сообщения не копируются. Повторное действие после создания создаст ещё один групповой чат.',
     deleteGroupChat: 'Удалить групповой чат…',
     moreActions: 'Другие действия',
+    viewMemberSession: 'Открыть сессию группы {name}',
+    viewMemberSessions: 'Сессии участников группы',
+    memberSessionTitle: '{name} · сессия группы (скрытая)',
+    memberSessionNotStarted: '{name} ещё не начал сессию группы.',
+    memberSessionOpenFailed: 'Не удалось открыть сессию группы {name}.',
     noPurpose: 'Добавить цель или общие заметки'
   },
   fr: {
@@ -1319,6 +1354,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'Une nouvelle discussion de groupe est créée avec les autres bots. L’originale ne se termine qu’après leur arrivée et la confirmation de l’arrêt et de la révocation des accès de chaque membre d’origine. Si une étape échoue, les deux discussions sont conservées. Les messages précédents ne sont pas copiés. Réutiliser cette action après la création crée une autre discussion de groupe.',
     deleteGroupChat: 'Supprimer la discussion de groupe…',
     moreActions: 'Plus d’actions',
+    viewMemberSession: 'Voir la session de groupe de {name}',
+    viewMemberSessions: 'Voir les sessions de groupe des membres',
+    memberSessionTitle: '{name} · session de groupe (masquée)',
+    memberSessionNotStarted: '{name} n’a pas encore démarré de session de groupe.',
+    memberSessionOpenFailed: 'Impossible d’ouvrir la session de groupe de {name}.',
     noPurpose: 'Ajouter un objectif ou des notes partagées'
   },
   de: {
@@ -1486,6 +1526,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'Ein neuer Gruppenchat wird mit den anderen Bots erstellt. Der ursprüngliche endet erst, wenn alle beigetreten sind und Stopp und Zugriffsentzug aller ursprünglichen Mitglieder bestätigt wurden. Schlägt ein Schritt fehl, bleiben beide Gruppenchats erhalten. Frühere Nachrichten werden nicht kopiert. Nach der Erstellung legt diese Aktion beim nächsten Mal einen weiteren Gruppenchat an.',
     deleteGroupChat: 'Gruppenchat löschen…',
     moreActions: 'Weitere Aktionen',
+    viewMemberSession: 'Gruppensitzung von {name} ansehen',
+    viewMemberSessions: 'Gruppensitzungen der Mitglieder ansehen',
+    memberSessionTitle: '{name} · Gruppensitzung (ausgeblendet)',
+    memberSessionNotStarted: '{name} hat noch keine Gruppensitzung begonnen.',
+    memberSessionOpenFailed: 'Die Gruppensitzung von {name} konnte nicht geöffnet werden.',
     noPurpose: 'Zweck oder gemeinsame Notizen hinzufügen'
   },
   es: {
@@ -1652,6 +1697,11 @@ export const CANONICAL_GROUP_LOCALES = {
     peerStartWithoutConfirm: 'Se crea un nuevo chat de grupo con los demás bots. El original solo termina cuando todos se unen y cada miembro original confirma la detención y la revocación de acceso. Si falla algún paso, se conservan ambos chats. Los mensajes anteriores no se copian. Usar esta acción de nuevo tras la creación genera otro chat de grupo.',
     deleteGroupChat: 'Eliminar chat de grupo…',
     moreActions: 'Más acciones',
+    viewMemberSession: 'Ver la sesión de grupo de {name}',
+    viewMemberSessions: 'Ver las sesiones de grupo de los miembros',
+    memberSessionTitle: '{name} · sesión de grupo (oculta)',
+    memberSessionNotStarted: '{name} aún no ha iniciado una sesión de grupo.',
+    memberSessionOpenFailed: 'No se pudo abrir la sesión de grupo de {name}.',
     noPurpose: 'Añadir un propósito o notas compartidas'
   }
 } satisfies Record<string, CanonicalGroupMessages>

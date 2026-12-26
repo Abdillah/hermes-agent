@@ -25,6 +25,7 @@ import type { MemberStatus } from './group-room-status'
 import { fill, ROOM_COMPOSER_INPUT_CLASS, RoomComposer, RoomReplyChip } from './group-room-ui'
 import { useRoomComposerClaim } from './room-composer-claim'
 import { useRoomEscapeStop } from './room-escape-stop'
+import { openMemberRoomSession } from './room-session'
 import { retainRouteSocket } from './route-lease'
 
 type RoomEvent = CanonicalGroupEvent
@@ -112,6 +113,7 @@ function useGroupOverviewBridge({
   busy,
   events,
   methods,
+  openMemberSession,
   openMembers,
   openSettings,
   paneId,
@@ -128,6 +130,7 @@ function useGroupOverviewBridge({
   busy: boolean
   events: RoomEvent[]
   methods: GroupMethods
+  openMemberSession?: (member: CanonicalRoomMember) => void
   openMembers?: (trigger: HTMLElement) => void
   openSettings: () => void
   paneId?: string
@@ -157,12 +160,14 @@ function useGroupOverviewBridge({
 
   const actions = useRef({
     onManageMembers: openMembers,
+    onOpenMemberSession: openMemberSession,
     onOpenSettings: openSettings,
     onReviewAction: reviewAction,
     onSaved: refreshAfterChange
   })
   actions.current = {
     onManageMembers: openMembers,
+    onOpenMemberSession: openMemberSession,
     onOpenSettings: openSettings,
     onReviewAction: reviewAction,
     onSaved: refreshAfterChange
@@ -184,6 +189,7 @@ function useGroupOverviewBridge({
       key: roomKey,
       methods,
       onManageMembers: canManageMembers ? trigger => actions.current.onManageMembers?.(trigger) : undefined,
+      onOpenMemberSession: member => actions.current.onOpenMemberSession?.(member),
       onOpenSettings: state.context != null ? () => actions.current.onOpenSettings() : undefined,
       onReviewAction: action => actions.current.onReviewAction(action),
       onSaved: () => actions.current.onSaved(),
@@ -841,6 +847,9 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
   }
 
   const canSend = canSendNow({ restored, busy, stopping, uploading, pending: !!pending, draft, attachments: attachments.length, driver: !!driver })
+  const openMemberSession = (member: CanonicalRoomMember) => {
+    void openMemberRoomSession(binding, member, labels)
+  }
   const roomWorking = working || !!sending.current || stopping
   const canStopRoom = !!driver && offersGroupSafetyMethod(methods, 'groups.stop')
   const roomSurface = useRef<HTMLElement>(null)
@@ -872,6 +881,7 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
     busy,
     events,
     methods,
+    openMemberSession,
     openMembers,
     openSettings: () => setSettingsOpen(true),
     paneId,
@@ -890,7 +900,7 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
       <CanonicalGroupHeader binding={binding} busy={busy} canDisband={offersGroupMethod(methods, 'groups.disband')} canRename={offersGroupMethod(methods, 'groups.rename')}
         canStop={canStopRoom} detailsOpen={detailsOpen} driver={driver} methods={methods} onBack={onBack}
         onChanged={() => void refreshAfterChange().catch(e => setReadError(readFailure(e)))} onDetails={toggleOverview}
-        onDisband={end} onManageMembers={openMembers} onRename={rename} onReplaced={onReplaced} onStop={() => void stop()}
+        onDisband={end} onManageMembers={openMembers} onOpenMemberSession={openMemberSession} onRename={rename} onReplaced={onReplaced} onStop={() => void stop()}
         room={state ? { ...state.room, members: markRoomLead(state.room.members, state.context) } : undefined} startRenameRef={startRename} statuses={statuses} stopping={stopping} working={roomWorking} />
       <CanonicalGroupNotices error={error} journalError={journalError} labels={labels}
         notice={notice ? labels[notice] : ''} onJournalReload={() => setJournalAttempt(value => value + 1)} onRefresh={() => void refresh().catch(e => setReadError(readFailure(e)))}

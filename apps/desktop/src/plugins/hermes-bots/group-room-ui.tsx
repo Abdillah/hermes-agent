@@ -154,16 +154,27 @@ export function memberStatusText(status: ShownStatus, labels: RoomStatusLabels):
   return reason ? `${word} · ${reason}` : word
 }
 
-export function MemberStatusChip({ avatar, badge, labels, name, phase, status: given }: {
+export function MemberStatusChip({ activateLabel, avatar, badge, labels, name, onActivate, phase, status: given }: {
   avatar: ReactNode; badge?: string; labels: RoomStatusLabels; name: string; phase?: string; status: MemberStatus
+  /** When set the chip doubles as the member-session reveal affordance. */
+  activateLabel?: string; onActivate?: () => void
 }) {
   const status = useShownStatus(given)
   const text = memberStatusText(status, labels)
   const detail = 'detail' in status ? groupReasonText(status.detail, labels) : ''
 
   return <Tip label={detail ? `${name} · ${detail}` : `${name} · ${text}`}>
-    <li className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-(--ui-bg-quaternary) pl-0.5 pr-2.5 text-xs"
-      data-member-status={status.kind} data-phase={phase} tabIndex={0}>
+    <li aria-label={onActivate ? activateLabel : undefined}
+      className={`inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-(--ui-bg-quaternary) pl-0.5 pr-2.5 text-xs${onActivate ? ' cursor-pointer' : ''}`}
+      data-member-status={status.kind} data-phase={phase}
+      onClick={onActivate}
+      onKeyDown={onActivate ? event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onActivate()
+        }
+      } : undefined}
+      role={onActivate ? 'button' : undefined} tabIndex={onActivate ? 0 : 0}>
       <span className="shrink-0">{avatar}</span>
       <span className="shrink-0 font-medium text-foreground">{name}</span>
       {badge && <span className="shrink-0 rounded-sm bg-(--ui-accent)/15 px-1 text-[0.625rem] font-medium text-(--ui-accent)" data-member-badge="">{badge}</span>}

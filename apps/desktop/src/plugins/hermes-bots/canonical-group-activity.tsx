@@ -5,7 +5,8 @@ import type { CanonicalGroupEvent } from './canonical-group-history'
 import type { CanonicalRoomMember } from './canonical-groups'
 import { RoomBotAvatar } from './group-room-avatar'
 import { focusThread, isBusyStatus, memberOutcomes, memberStatus, type MemberStatus, type RoomCycle, roomCycle, type RoomLogEvent, type RoomMemberActivity } from './group-room-status'
-import { MemberStatusChip, ROOM_AVATAR_SIZE, RoomCycleFooter, type RoomStatusLabels, RoomTypingRow } from './group-room-ui'
+import { fill, MemberStatusChip, ROOM_AVATAR_SIZE, RoomCycleFooter, type RoomStatusLabels, RoomTypingRow } from './group-room-ui'
+import { isLocalRoomMember } from './room-session'
 
 /** `groups.state` driver fields that say who is answering. */
 export interface CanonicalDriverActivity {
@@ -37,20 +38,26 @@ const PHASE: Partial<Record<MemberStatus['kind'], string>> = { working: 'working
 const statusOf = (statuses: Map<string, MemberStatus>, member: CanonicalRoomMember): MemberStatus =>
   statuses.get(member.member_id) ?? { kind: 'idle' }
 
-export function CanonicalGroupRoster({ connectionId, members = [], label, labels, statuses, peerBadges }: {
+export function CanonicalGroupRoster({ connectionId, members = [], label, labels, onOpenMemberSession, statuses, peerBadges }: {
   connectionId?: string
-  members?: CanonicalRoomMember[]; label: string; labels: RoomStatusLabels & { lead: string }; statuses: Map<string, MemberStatus>
+  members?: CanonicalRoomMember[]; label: string; labels: RoomStatusLabels & { lead: string; viewMemberSession?: string }; statuses: Map<string, MemberStatus>
   peerBadges?: ReadonlyMap<string, string | undefined>
+  /** Opens the member's hidden room session read-only; local members only. */
+  onOpenMemberSession?: (member: CanonicalRoomMember) => void
 }) {
   if (!members.length) {return null}
 
   return <ul aria-label={label} className="flex min-w-0 flex-wrap gap-1.5">
     {members.map(member => {
       const status = statusOf(statuses, member)
+      const name = canonicalMemberName(member)
+      const activatable = Boolean(onOpenMemberSession && isLocalRoomMember(member))
 
-      return <MemberStatusChip avatar={<RoomBotAvatar connectionId={connectionId} member={member} name={avatarName(member)} size={18} />}
+      return <MemberStatusChip activateLabel={activatable && labels.viewMemberSession ? fill(labels.viewMemberSession, { name }) : undefined}
+        avatar={<RoomBotAvatar connectionId={connectionId} member={member} name={avatarName(member)} size={18} />}
         badge={[(member as { lead?: unknown }).lead && labels.lead, peerBadges?.get(member.member_id)].filter(Boolean).join(' · ') || undefined} key={member.member_id}
-        labels={labels} name={canonicalMemberName(member)} phase={PHASE[status.kind] ?? 'idle'} status={status} />
+        labels={labels} name={name} onActivate={activatable ? () => onOpenMemberSession?.(member) : undefined}
+        phase={PHASE[status.kind] ?? 'idle'} status={status} />
     })}
   </ul>
 }

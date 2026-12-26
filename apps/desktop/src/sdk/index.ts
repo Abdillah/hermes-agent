@@ -74,6 +74,7 @@ import {
   setActiveProfile,
   setShowAllProfiles
 } from '@/store/profile'
+import { recordRoomSessionReadOnly } from '@/store/read-only-transcript'
 import {
   $activeSessionId,
   $connection,
@@ -242,6 +243,13 @@ export interface PluginOpenSessionOptions {
    *  the next explicit open handles it. */
   refreshInPlace?: boolean
   profile?: null | string
+  /** Open the session as a read-only viewer: every write surface refuses
+   *  sends into it. For sessions another owner drives (a hosted room's
+   *  member session) where the user may watch the live stream but must
+   *  never prompt into the owner's conversation. Recorded as a room-session
+   *  verdict before the open, so the successful live resume that powers
+   *  the stream cannot clear it. */
+  readOnly?: boolean
   route?: PluginProfileRoute
   workspaceMode?: WorkspaceMode
   workspaceOwnerKey?: string
@@ -776,6 +784,12 @@ export const host = {
    *  also scope chrome onto that profile and collapse the sidebar. */
   openSession: async (storedSessionId: string, options: PluginOpenSessionOptions = {}): Promise<void> => {
     const generation = ++openSessionGeneration
+
+    // Recorded before any dial/resume: the live resume below would clear
+    // the owner-recovery read-only latch, so the room verdict lives apart.
+    if (options.readOnly) {
+      recordRoomSessionReadOnly(storedSessionId, true)
+    }
 
     // A new wake owns the syncing affordance — a lingering badge from an
     // earlier paint-first wake must not survive into this one.

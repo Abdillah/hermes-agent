@@ -667,6 +667,24 @@
   background: none;
 }
 
+.portal-overview-member-session {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--portal-radius-round);
+  background: none;
+  color: var(--portal-text-tertiary);
+  cursor: pointer;
+}
+
+.portal-overview-member-session:hover {
+  color: var(--portal-text-brand);
+}
+
 .portal-overview-member-orb {
   width: 1.25rem;
   height: 1.25rem;
