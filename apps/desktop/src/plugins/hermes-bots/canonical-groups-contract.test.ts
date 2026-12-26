@@ -50,8 +50,7 @@ it('checks recorded discovery, creation and exact attempt calls against the gate
 it('rejects a captured undeclared method, unknown field or missing field even when the request double accepts it', async () => {
   await canonicalGroupRequest(route, 'groups.not_declared')
   await canonicalGroupRequest(route, 'groups.state', { room_id: 'room', undeclared: true })
-  // The standalone server declares groups.promote; the gateway does not serve it.
-  await canonicalGroupRequest(route, 'groups.promote', { room_id: 'room', confirm: true })
+  await canonicalGroupRequest(route, 'groups.not_served', { room_id: 'room', confirm: true })
   await canonicalGroupRequest(route, 'groups.send', { room_id: 'room', event_id: 'event', payload: undefined })
   const calls = doubles.capture!.calls.splice(0)
   expect(calls.slice(0, 2)).toEqual([
@@ -60,7 +59,7 @@ it('rejects a captured undeclared method, unknown field or missing field even wh
   ])
   expect(() => assertCanonicalGroupCalls([calls[0]])).toThrow('Undeclared canonical group method: groups.not_declared')
   expect(() => assertCanonicalGroupCalls([calls[1]])).toThrow('Undeclared canonical group field: groups.state.undeclared')
-  expect(() => assertCanonicalGroupCalls([calls[2]])).toThrow('Undeclared canonical group method: groups.promote')
+  expect(() => assertCanonicalGroupCalls([calls[2]])).toThrow('Undeclared canonical group method: groups.not_served')
   expect(() => assertCanonicalGroupCalls([calls[3]])).toThrow('Missing canonical group field: groups.send.payload')
 })
 

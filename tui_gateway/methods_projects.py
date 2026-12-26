@@ -161,6 +161,110 @@ def _(rid, params, pdb, conn) -> dict:
         "branch": git_probe.branch(cwd)})
 
 
+# ── workspaces: cross-agent collections of chats and rooms (design/20261226-workspaces.md) ──
+
+
+def _workspaces_payload(conn) -> dict:
+    from hermes_cli import projects_db as pdb
+    return {"workspaces": [w.to_dict() for w in pdb.list_workspaces(conn, include_archived=True)]}
+
+
+def _require_workspace(pdb, conn, params: dict):
+    ws = pdb.get_workspace(conn, str(params.get("id") or ""))
+    if ws is None:
+        raise _NoProject("no such workspace")
+    return ws
+
+
+@_projects_method("workspaces.list")
+def _(rid, params: dict, pdb, conn) -> dict:
+    return _ok(rid, _workspaces_payload(conn))
+
+
+@_projects_method("workspaces.get")
+def _(rid, params: dict, pdb, conn) -> dict:
+    return _ok(rid, {"workspace": _require_workspace(pdb, conn, params).to_dict()})
+
+
+@_projects_method("workspaces.create")
+def _(rid, params: dict, pdb, conn) -> dict:
+    wid = pdb.create_workspace(
+        conn, name=str(params.get("name") or ""), goal=params.get("goal") or "",
+        **_pick(params, "icon", "color"))
+    ws = pdb.get_workspace(conn, wid)
+    return _ok(rid, {"workspace": ws.to_dict() if ws else None})
+
+
+@_projects_method("workspaces.update")
+def _(rid, params: dict, pdb, conn) -> dict:
+    ws = _require_workspace(pdb, conn, params)
+    pdb.update_workspace(conn, ws.id, **_pick(params, "name", "goal", "icon", "color"))
+    refreshed = pdb.get_workspace(conn, ws.id)
+    return _ok(rid, {"workspace": refreshed.to_dict() if refreshed else None})
+
+
+@_projects_method("workspaces.archive")
+def _(rid, params: dict, pdb, conn) -> dict:
+    ws = _require_workspace(pdb, conn, params)
+    (pdb.restore_workspace if params.get("restore") else pdb.archive_workspace)(conn, ws.id)
+    return _ok(rid, _workspaces_payload(conn))
+
+
+@_projects_method("workspaces.delete")
+def _(rid, params: dict, pdb, conn) -> dict:
+    pdb.delete_workspace(conn, _require_workspace(pdb, conn, params).id)
+    return _ok(rid, _workspaces_payload(conn))
+
+
+def _member_kwargs(params: dict) -> dict:
+    return {
+        "kind": str(params.get("kind") or ""), "connection_id": str(params.get("connection_id") or ""),
+        "profile": str(params.get("member_profile") or ""), "resource_id": str(params.get("resource_id") or ""),
+    }
+
+
+@_projects_method("workspaces.add_member")
+def _(rid, params: dict, pdb, conn) -> dict:
+    ws = _require_workspace(pdb, conn, params)
+    pdb.add_workspace_member(conn, ws.id, **_member_kwargs(params))
+    refreshed = pdb.get_workspace(conn, ws.id)
+    return _ok(rid, {"workspace": refreshed.to_dict() if refreshed else None})
+
+
+@_projects_method("workspaces.remove_member")
+def _(rid, params: dict, pdb, conn) -> dict:
+    ws = _require_workspace(pdb, conn, params)
+    pdb.remove_workspace_member(conn, ws.id, **_member_kwargs(params))
+    refreshed = pdb.get_workspace(conn, ws.id)
+    return _ok(rid, {"workspace": refreshed.to_dict() if refreshed else None})
+
+
+@_projects_method("workspaces.set_member_goal")
+def _(rid, params: dict, pdb, conn) -> dict:
+    from hermes_cli.goals.workspace import save_workspace_goal
+
+    session_id = str(params.get("session_id") or "")
+    if not session_id:
+        raise ValueError("session_id must not be empty")
+    if not save_workspace_goal(
+        session_id, workspace_id=str(params.get("workspace_id") or ""),
+        name=str(params.get("name") or ""), goal=str(params.get("goal") or ""),
+    ):
+        raise RuntimeError("session store unavailable for workspace goal write")
+    return _ok(rid, {})
+
+
+@_projects_method("workspaces.clear_member_goal")
+def _(rid, params: dict, pdb, conn) -> dict:
+    from hermes_cli.goals.workspace import clear_workspace_goal
+
+    session_id = str(params.get("session_id") or "")
+    if not session_id:
+        raise ValueError("session_id must not be empty")
+    clear_workspace_goal(session_id)
+    return _ok(rid, {})
+
+
 def _non_workspace_dirs() -> set[str]:
     """Never-a-workspace dirs: ``/``, the user's home, the dir homes live in, plus both POSIX
     spellings on every host (remote shells hand back Linux paths; promoting one mints a

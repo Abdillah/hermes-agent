@@ -22,6 +22,10 @@ from session_rules.hosted_rooms import (
 
 from .._backend import SQLiteStore, register_repository, translated
 from ._hosted_rooms_common import table_exists
+
+# Must match OWNER_PREFIX in .hosted_rooms (importing it here would cycle: that module
+# registers this repository).
+_OWNER_PREFIX = "gateway.hosted.owner.v1:"
 from ._hosted_rooms_schema import ROOMS_STEP
 from ._hosted_store import HostedFiles, SchemaStep
 
@@ -169,7 +173,7 @@ class SQLiteHostedRoomReplicaRepository:
             "caught_up": new_last >= latest_seq}
 
     # The caller validates the arguments first. Makes the replica a local room at the next epoch, logging the claim.
-    def promote_replica(self, *, placement: HostedPlacement, room_id: str, local_gateway_id: str, reason: str = 'authority-unreachable', now: float | None = None) -> Mapping[str, JsonValue]:
+    def promote_replica(self, *, placement: HostedPlacement, room_id: str, local_gateway_id: str, reason: str = 'authority-unreachable', owner_actor: str | None = None, now: float | None = None) -> Mapping[str, JsonValue]:
         now = clock(now)
         local_gateway = local_gateway_id
 
@@ -201,6 +205,10 @@ class SQLiteHostedRoomReplicaRepository:
                    SELECT room_id, seq, event_id, kind, actor_json, authority_epoch, payload_json, created_at
                      FROM hosted_room_replica_events WHERE room_id=?""", (room_id,))
             _append_control_event(conn, room_id, claim_seq, target_epoch, claim, now)
+            if owner_actor and table_exists(conn, "state_meta"):
+                conn.execute(
+                    "INSERT OR IGNORE INTO state_meta(key,value) VALUES(?,?)",
+                    (_OWNER_PREFIX + room_id, owner_actor))
             conn.execute("DELETE FROM hosted_room_replica_events WHERE room_id=?", (room_id,))
             conn.execute("DELETE FROM hosted_room_replicas WHERE room_id=?", (room_id,))
             return previous_gateway, previous_epoch, target_epoch, claim_seq

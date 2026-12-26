@@ -18,6 +18,7 @@ export const ProfilesView = lazyView(async () => (await import('./profiles')).Pr
 export const SettingsView = lazyView(async () => (await import('./agent-settings/entry')).SettingsView)
 export const StarmapView = lazyView(async () => (await import('./starmap')).StarmapView)
 export const WebhooksView = lazyView(async () => (await import('./webhooks')).WebhooksView)
+export const WorkspacesView = lazyView(async () => (await import('./workspaces')).WorkspacesView)
 
 /** Each global rail destination's chunks (and the reads its page lays out from), keyed by rail area. */
 const RAIL_PAGE_PRELOADS: Record<string, (() => Promise<unknown>)[]> = {
@@ -47,6 +48,7 @@ const RAIL_PAGE_PRELOADS: Record<string, (() => Promise<unknown>)[]> = {
     async () => (await import('./routines/routine-held-delete')).commitAbandonedRoutineDeletes()
   ],
   inbox: [InboxView.preload],
+  workspaces: [WorkspacesView.preload],
   messaging: [MessagingView.preload],
   settings: [SettingsView.preload]
 }

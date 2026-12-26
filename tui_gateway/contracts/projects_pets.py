@@ -176,6 +176,114 @@ method("projects.for_cwd", params=ProjectsForCwdParams, result=ProjectsForCwdRes
        doc="Which project (if any) owns a directory, plus the resolved cwd and its git branch.")
 
 
+# ── workspaces: cross-agent collections of chats and rooms ────────────────────────────────────
+# design/20261226-workspaces.md. Standalone dialect only (mirrors projects.*);
+# `connection_id` stores the owning gateway's stable install_id ('' never sent by
+# new clients; 'local' accepted for authority-local legacy rows).
+
+
+class WorkspaceMember(Result):
+    kind: Literal["chat", "room"]
+    connection_id: str
+    profile: str
+    resource_id: str
+    added_at: int | None = None
+
+
+class WorkspaceInfo(Result):
+    """``hermes_cli/projects_db.py::Workspace.to_dict`` — one stored workspace with its members."""
+
+    id: str
+    slug: str
+    name: str
+    goal: str = ""
+    icon: str | None = None
+    color: str | None = None
+    archived: bool = False
+    created_at: int
+    members: list[WorkspaceMember] = Field(default_factory=list)
+
+
+class WorkspacesPayload(Result):
+    workspaces: list[WorkspaceInfo]
+
+
+class WorkspaceResult(Result):
+    workspace: WorkspaceInfo
+
+
+class OptionalWorkspaceResult(Result):
+    workspace: WorkspaceInfo | None = None
+
+
+class WorkspaceIdParams(ProfileParams):
+    id: str
+
+
+class WorkspacesCreateParams(ProfileParams):
+    name: str
+    goal: str | None = None
+    icon: str | None = None
+    color: str | None = None
+
+
+class WorkspacesUpdateParams(WorkspaceIdParams):
+    """Absent keys are left untouched; ``''`` clears ``goal`` / ``icon`` / ``color``."""
+
+    name: str | None = None
+    goal: str | None = None
+    icon: str | None = None
+    color: str | None = None
+
+
+class WorkspacesArchiveParams(WorkspaceIdParams):
+    restore: bool = False
+
+
+class WorkspaceMemberParams(WorkspaceIdParams):
+    # ``member_profile`` (not ``profile``): the latter is ProfileParams' routing
+    # selector for the authority home — the member's own profile rides separately.
+    kind: Literal["chat", "room"]
+    connection_id: str
+    member_profile: str
+    resource_id: str
+
+
+class WorkspaceSetGoalParams(ProfileParams):
+    """Write the per-session ``workspace_goal:`` state row on THIS gateway (owner-side join step)."""
+
+    session_id: str
+    workspace_id: str
+    name: str
+    goal: str
+
+
+class WorkspaceClearGoalParams(ProfileParams):
+    session_id: str
+
+
+method("workspaces.list", params=ProfileParams, result=WorkspacesPayload,
+       doc="Every workspace of the profile (archived included).")
+method("workspaces.get", params=WorkspaceIdParams, result=WorkspaceResult,
+       doc="One stored workspace with its members.")
+method("workspaces.create", params=WorkspacesCreateParams, result=OptionalWorkspaceResult,
+       doc="Create a workspace (goal capped at 500 chars, 5063 on violation).")
+method("workspaces.update", params=WorkspacesUpdateParams, result=WorkspaceResult,
+       doc="Patch a workspace's display fields + goal; answers the refreshed workspace.")
+method("workspaces.archive", params=WorkspacesArchiveParams, result=WorkspacesPayload,
+       doc="Archive (or with ``restore`` un-archive) a workspace; answers the full listing.")
+method("workspaces.delete", params=WorkspaceIdParams, result=WorkspacesPayload,
+       doc="Delete a workspace and its memberships; answers the full listing.")
+method("workspaces.add_member", params=WorkspaceMemberParams, result=WorkspaceResult,
+       doc="File one chat/room into a workspace (single-membership: moves any existing row).")
+method("workspaces.remove_member", params=WorkspaceMemberParams, result=WorkspaceResult,
+       doc="Remove one member from a workspace.")
+method("workspaces.set_member_goal", params=WorkspaceSetGoalParams, result=OkResult,
+       doc="Owner-side join step: persist the workspace-goal snapshot for one session on this gateway.")
+method("workspaces.clear_member_goal", params=WorkspaceClearGoalParams, result=OkResult,
+       doc="Owner-side leave step: delete the workspace-goal snapshot for one session on this gateway.")
+
+
 # ── projects: repo discovery ──────────────────────────────────────────────────────────────────
 
 

@@ -637,6 +637,9 @@ def _context_lines(context: Mapping[str, str] | None) -> list[str]:
     if context and context.get("notes"):
         lines += ["Room notes (shared with every member; the user keeps them in room settings):",
                   *(f"  {line}" for line in context["notes"].splitlines())]
+    if context and context.get("workspace_goal"):
+        lines.append(
+            f"Workspace goal (standing context from the room's Workspace): {context['workspace_goal']}")
     return [*lines, ""] if lines else []
 
 
@@ -850,7 +853,8 @@ def plan_next_task(
     room = validate_room(room_value, local_profiles=local_profiles)
     try:
         context = validate_context(**{key: str((room_context or {}).get(key) or default) for key, default in (
-            ("purpose", ""), ("notes", ""), ("routing", "everyone"), ("lead_member_id", ""))})
+            ("purpose", ""), ("notes", ""), ("routing", "everyone"), ("lead_member_id", ""),
+            ("workspace_goal", ""), ("workspace_name", ""))})
     except ValueError as exc:
         raise DiscussionValidationError(str(exc)) from exc
     validated = _validated_events(events, room=room)

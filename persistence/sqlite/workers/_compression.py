@@ -17,6 +17,7 @@ from persistence.authority.vocabulary import admission_fingerprint
 from persistence.core.errors import AuthorityRefusal, CooldownRestoreRefused
 from persistence.workers.vocabulary import HANDOFF_MESSAGE_FIELDS, SIDECAR_KEYS, row_annotations
 
+
 from ..authority._runtime import _text, _worker_assignment
 from ..authority._runtime_guards import _ENDED_ROW_SQL, _ended_by_compression
 from ..conversation._store.sql_common import _PUBLISHED_CONTINUATION_SQL
@@ -319,11 +320,12 @@ def _automation_status(raw):
 
 
 def _migrate_rotation_automation(holder, conn, parent, child):
-    """Move the parent's goal/heartbeat/loop rows to the child byte for byte and archive the parent's as
-    ``cleared``. The stored payload is the command-side model's (blocker sequence, evidence, criteria, a
-    loop's tick claim, fields a newer release adds), so it is never re-encoded through a narrower model;
-    an in-flight claimed write recognises its row on the child by that identical payload."""
-    for family in ('goal', 'heartbeat', 'loop'):
+    """Move the parent's goal/heartbeat/loop/workspace-goal rows to the child byte for byte and archive
+    the parent's as ``cleared``. The stored payload is the command-side model's (blocker sequence,
+    evidence, criteria, a loop's tick claim, fields a newer release adds), so it is never re-encoded
+    through a narrower model; an in-flight claimed write recognises its row on the child by that
+    identical payload."""
+    for family in ('goal', 'heartbeat', 'loop', 'workspace_goal'):
         old_key, new_key = f'{family}:{parent}', f'{family}:{child}'
         row = conn.execute('SELECT value FROM state_meta WHERE key=?', (old_key,)).fetchone()
         if row is None:

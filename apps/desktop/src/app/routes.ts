@@ -29,6 +29,7 @@ export const ARTIFACTS_ROUTE = '/artifacts'
 export const CRON_ROUTE = '/cron'
 export const INBOX_ROUTE = '/inbox'
 export const PROFILES_ROUTE = '/profiles'
+export const WORKSPACES_ROUTE = '/workspaces'
 export const AGENTS_ROUTE = '/agents'
 export const STARMAP_ROUTE = '/starmap'
 export const DESIGN_SYSTEM_ROUTE = '/design-system'
@@ -54,6 +55,7 @@ export type AppView =
   | 'settings'
   | 'starmap'
   | 'webhooks'
+  | 'workspaces'
 
 export type AppRouteId =
   | 'session-import'
@@ -71,6 +73,7 @@ export type AppRouteId =
   | 'settings'
   | 'starmap'
   | 'webhooks'
+  | 'workspaces'
 
 export interface AppRoute {
   id: AppRouteId
@@ -93,7 +96,8 @@ export const APP_ROUTES = [
   { id: 'profiles', path: PROFILES_ROUTE, view: 'profiles' },
   { id: 'agents', path: AGENTS_ROUTE, view: 'agents' },
   { id: 'starmap', path: STARMAP_ROUTE, view: 'starmap' },
-  { id: 'design-system', path: DESIGN_SYSTEM_ROUTE, view: 'design-system' }
+  { id: 'design-system', path: DESIGN_SYSTEM_ROUTE, view: 'design-system' },
+  { id: 'workspaces', path: WORKSPACES_ROUTE, view: 'workspaces' }
 ] as const satisfies readonly AppRoute[]
 
 const APP_VIEW_BY_PATH = new Map<string, AppView>(APP_ROUTES.map(route => [route.path, route.view]))
@@ -188,7 +192,8 @@ export const OVERLAY_VIEWS: ReadonlySet<AppView> = new Set([
   'profiles',
   'settings',
   'starmap',
-  'webhooks'
+  'webhooks',
+  'workspaces'
 ])
 
 export function isOverlayView(view: AppView): boolean {

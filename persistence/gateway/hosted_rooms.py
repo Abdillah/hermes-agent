@@ -753,8 +753,8 @@ class HostedRoomReplicaRepository(Protocol):
         """Store one page idempotently in one write: the replica cap (``ReplicaError('replica room capacity exhausted')``), epoch regression (``ReplicaEpochRegressionError``), a gap (``ReplicaGapError('page skips sequences the replica has not stored')``), the 256 MiB event budget, then the events and the replica row. Returns ``{room_id, stored_seq, ingested, authority, caught_up}``."""
         ...
 
-    def promote_replica(self, *, placement: HostedPlacement, room_id: str, local_gateway_id: str, reason: str = 'authority-unreachable', now: float | None = None) -> Mapping[str, JsonValue]:
-        """Continue a replicated room on this gateway at ``epoch + 1`` in one write: the replica (``ReplicaError('replica not found')``), not already ours, no live or retired room of that id (``RoomConflictError``), then the room row, the copied log and the ``authority.claimed`` event; the replica is dropped."""
+    def promote_replica(self, *, placement: HostedPlacement, room_id: str, local_gateway_id: str, reason: str = 'authority-unreachable', owner_actor: str | None = None, now: float | None = None) -> Mapping[str, JsonValue]:
+        """Continue a replicated room on this gateway at ``epoch + 1`` in one write: the replica (``ReplicaError('replica not found')``), not already ours, no live or retired room of that id (``RoomConflictError``), then the room row, the copied log and the ``authority.claimed`` event; the replica is dropped. With ``owner_actor`` (profile placement only), the promoted room's owner claim is inserted for that actor in the same write when absent."""
         ...
 
     def demote_room(self, *, placement: HostedPlacement, room_id: str, observed_gateway_id: str, observed_epoch: int, local_gateway_id: str, now: float | None = None) -> Mapping[str, JsonValue]:

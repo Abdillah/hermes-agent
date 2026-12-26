@@ -79,7 +79,7 @@ def replica_state(store: Persistence, *, placement: HostedPlacement, room_id: An
 
 def promote_replica(
     store: Persistence, *, placement: HostedPlacement, room_id: Any, reason: Any = "authority-unreachable",
-    now: float | None = None
+    owner_actor: str | None = None, now: float | None = None
 ) -> dict[str, Any]:
     """Continue a replicated room on THIS gateway at ``epoch + 1``.
 
@@ -92,7 +92,8 @@ def promote_replica(
         raise ReplicaError("reason must be a non-empty string of at most 200 chars")
     now = clock(now)
     return dict(store.hosted_room_replicas.promote_replica(
-        placement=placement, room_id=room_id, local_gateway_id=local_authority_gateway_id(), reason=reason, now=now))
+        placement=placement, room_id=room_id, local_gateway_id=local_authority_gateway_id(), reason=reason,
+        owner_actor=owner_actor, now=now))
 
 
 def demote_room(

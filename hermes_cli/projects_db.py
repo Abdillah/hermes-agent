@@ -273,6 +273,33 @@ CREATE TABLE IF NOT EXISTS profile_repos (
     last_seen     INTEGER NOT NULL,
     PRIMARY KEY (profile, root)
 );
+
+-- Workspaces (design/20261226-workspaces.md): cross-agent collections of chats
+-- and rooms. `connection_id` stores the owning gateway's stable install_id
+-- (never a per-Desktop registry id, never 'local' from a filing client).
+CREATE TABLE IF NOT EXISTS workspaces (
+    id            TEXT PRIMARY KEY,
+    slug          TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL,
+    goal          TEXT NOT NULL DEFAULT '',
+    icon          TEXT,
+    color         TEXT,
+    created_at    INTEGER NOT NULL,
+    archived      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+    workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    profile       TEXT NOT NULL,
+    resource_id   TEXT NOT NULL,
+    added_at      INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, kind, connection_id, profile, resource_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_members_single
+    ON workspace_members(kind, connection_id, profile, resource_id);
 """
 
 # Lowercase alphanumerics, hyphens, underscores; 1-64 chars; no leading separator. Strict enough to
@@ -420,6 +447,247 @@ def _project_agents(conn: sqlite3.Connection, project_id: str) -> list[str]:
             "SELECT profile FROM project_agents WHERE project_id = ? ORDER BY profile ASC", (project_id,),
         ).fetchall()
     ]
+
+
+# --- Workspaces: cross-agent collections of chats and rooms -------------------
+# Mirrors the Project/ProjectFolder shapes above (same DB, same conventions);
+# see design/20261226-workspaces.md.
+
+WORKSPACE_GOAL_MAX_CHARS = 500
+WORKSPACE_MEMBER_KINDS = ("chat", "room")
+
+
+def normalize_workspace_goal(goal: Optional[str]) -> str:
+    """Collapse whitespace and bound the goal (mirrors room-purpose validation)."""
+    collapsed = " ".join(str(goal or "").split())
+    if len(collapsed) > WORKSPACE_GOAL_MAX_CHARS:
+        raise ValueError(f"workspace goal must be at most {WORKSPACE_GOAL_MAX_CHARS} characters")
+    return collapsed
+
+
+@dataclass
+class WorkspaceMember:
+    kind: str
+    connection_id: str
+    profile: str
+    resource_id: str
+    added_at: int = 0
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "connection_id": self.connection_id, "profile": self.profile,
+                "resource_id": self.resource_id, "added_at": self.added_at}
+
+
+@dataclass
+class Workspace:
+    id: str
+    slug: str
+    name: str
+    created_at: int
+    goal: str = ""
+    icon: Optional[str] = None
+    color: Optional[str] = None
+    archived: bool = False
+    members: list[WorkspaceMember] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "slug": self.slug, "name": self.name, "goal": self.goal,
+                "icon": self.icon, "color": self.color, "archived": bool(self.archived),
+                "created_at": self.created_at, "members": [m.to_dict() for m in self.members]}
+
+
+def _load_workspace(conn: sqlite3.Connection, row: sqlite3.Row) -> Workspace:
+    """Materialize a ``workspaces`` row together with its members."""
+    members = conn.execute(
+        "SELECT kind, connection_id, profile, resource_id, added_at FROM workspace_members "
+        "WHERE workspace_id = ? ORDER BY added_at ASC, kind, resource_id",
+        (row["id"],),
+    ).fetchall()
+    return Workspace(
+        id=row["id"], slug=row["slug"], name=row["name"], goal=row["goal"] or "",
+        icon=row["icon"], color=row["color"], created_at=row["created_at"],
+        archived=bool(row["archived"]),
+        members=[WorkspaceMember(r["kind"], r["connection_id"], r["profile"], r["resource_id"], r["added_at"]) for r in members],
+    )
+
+
+def _unique_workspace_slug(conn: sqlite3.Connection, candidate: str) -> str:
+    n, slug = 1, candidate
+    while conn.execute("SELECT 1 FROM workspaces WHERE slug = ?", (slug,)).fetchone() is not None:
+        n += 1
+        slug = candidate[: 64 - len(f"-{n}")].rstrip("-_") + f"-{n}"
+    return slug
+
+
+def create_workspace(
+    conn: sqlite3.Connection, *, name: str, goal: Optional[str] = None,
+    icon: Optional[str] = None, color: Optional[str] = None,
+) -> str:
+    """Create a workspace and return its id (``w_`` + 8 hex, mirroring projects)."""
+    name = str(name or "").strip()
+    if not name:
+        raise ValueError("workspace name must not be empty")
+    normalized_goal = normalize_workspace_goal(goal)
+    wid = "w_" + secrets.token_hex(4)
+    with write_txn(conn):
+        conn.execute(
+            "INSERT INTO workspaces (id, slug, name, goal, icon, color, created_at, archived) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+            (wid, _unique_workspace_slug(conn, _slugify(name)), name, normalized_goal, icon, color, _now()),
+        )
+    return wid
+
+
+def list_workspaces(conn: sqlite3.Connection, *, include_archived: bool = False) -> list[Workspace]:
+    sql = "SELECT * FROM workspaces" + ("" if include_archived else " WHERE archived = 0") + " ORDER BY created_at ASC"
+    return [_load_workspace(conn, r) for r in conn.execute(sql).fetchall()]
+
+
+def get_workspace(conn: sqlite3.Connection, id_or_slug: str) -> Optional[Workspace]:
+    """Look up a workspace by id first, then by slug."""
+    row = (
+        conn.execute("SELECT * FROM workspaces WHERE id = ?", (id_or_slug,)).fetchone()
+        or conn.execute("SELECT * FROM workspaces WHERE slug = ?", (str(id_or_slug).lower(),)).fetchone()
+    )
+    return None if row is None else _load_workspace(conn, row)
+
+
+def update_workspace(
+    conn: sqlite3.Connection, workspace_id: str, *, name: Optional[str] = None, goal: Optional[str] = None,
+    icon: Optional[str] = None, color: Optional[str] = None,
+) -> bool:
+    """Patch workspace fields; only provided (non-None) fields change. ``icon``/``color`` take ``""``
+    to clear (store NULL); ``goal`` takes ``""`` to clear to empty."""
+    sets: list[str] = []
+    params: list = []
+    if name is not None:
+        name = str(name).strip()
+        if not name:
+            raise ValueError("workspace name must not be empty")
+        sets.append("name = ?")
+        params.append(name)
+    if goal is not None:
+        sets.append("goal = ?")
+        params.append(normalize_workspace_goal(goal))
+    if icon is not None:
+        sets.append("icon = ?")
+        params.append(icon.strip() or None)
+    if color is not None:
+        sets.append("color = ?")
+        params.append(color.strip() or None)
+    if not sets:
+        return get_workspace(conn, workspace_id) is not None
+    return _execute_rowcount(conn, f"UPDATE workspaces SET {', '.join(sets)} WHERE id = ?", (*params, workspace_id)) > 0
+
+
+def archive_workspace(conn: sqlite3.Connection, workspace_id: str) -> bool:
+    return _execute_rowcount(conn, "UPDATE workspaces SET archived = 1 WHERE id = ?", (workspace_id,)) > 0
+
+
+def restore_workspace(conn: sqlite3.Connection, workspace_id: str) -> bool:
+    return _execute_rowcount(conn, "UPDATE workspaces SET archived = 0 WHERE id = ?", (workspace_id,)) > 0
+
+
+def delete_workspace(conn: sqlite3.Connection, workspace_id: str) -> bool:
+    """Hard-delete a workspace and its memberships (cascade)."""
+    return _execute_rowcount(conn, "DELETE FROM workspaces WHERE id = ?", (workspace_id,)) > 0
+
+
+def _normalize_member(kind: str, connection_id: str, profile: str, resource_id: str) -> tuple[str, str, str, str]:
+    kind = str(kind or "").strip()
+    if kind not in WORKSPACE_MEMBER_KINDS:
+        raise ValueError(f"workspace member kind must be one of {WORKSPACE_MEMBER_KINDS}")
+    connection_id = str(connection_id or "").strip() or "local"
+    profile = str(profile or "").strip() or "default"
+    resource_id = str(resource_id or "").strip()
+    if not resource_id:
+        raise ValueError("workspace member resource_id must not be empty")
+    return kind, connection_id, profile, resource_id
+
+
+def add_workspace_member(
+    conn: sqlite3.Connection, workspace_id: str, *, kind: str, connection_id: str, profile: str, resource_id: str,
+) -> bool:
+    """File one chat/room into a workspace. Single-membership: any existing row for the same
+    resource (in any workspace of this DB) is moved, mirroring folder-move semantics."""
+    kind, connection_id, profile, resource_id = _normalize_member(kind, connection_id, profile, resource_id)
+    with write_txn(conn):
+        if conn.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+            return False
+        conn.execute(
+            "DELETE FROM workspace_members WHERE kind = ? AND connection_id = ? AND profile = ? AND resource_id = ?",
+            (kind, connection_id, profile, resource_id),
+        )
+        conn.execute(
+            "INSERT INTO workspace_members (workspace_id, kind, connection_id, profile, resource_id, added_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (workspace_id, kind, connection_id, profile, resource_id, _now()),
+        )
+    return True
+
+
+def remove_workspace_member(
+    conn: sqlite3.Connection, workspace_id: str, *, kind: str, connection_id: str, profile: str, resource_id: str,
+) -> bool:
+    kind, connection_id, profile, resource_id = _normalize_member(kind, connection_id, profile, resource_id)
+    return _execute_rowcount(
+        conn,
+        "DELETE FROM workspace_members WHERE workspace_id = ? AND kind = ? AND connection_id = ? "
+        "AND profile = ? AND resource_id = ?",
+        (workspace_id, kind, connection_id, profile, resource_id),
+    ) > 0
+
+
+def workspace_for_resource(
+    conn: sqlite3.Connection, *, kind: str, connection_id: str, profile: str, resource_id: str,
+) -> Optional[Workspace]:
+    """The workspace (if any) currently holding this exact member identity."""
+    kind, connection_id, profile, resource_id = _normalize_member(kind, connection_id, profile, resource_id)
+    row = conn.execute(
+        "SELECT workspace_id FROM workspace_members WHERE kind = ? AND connection_id = ? AND profile = ? AND resource_id = ?",
+        (kind, connection_id, profile, resource_id),
+    ).fetchone()
+    return None if row is None else get_workspace(conn, row["workspace_id"])
+
+
+def workspace_goal_for_room(home: Path | str, *, connection_ids: Iterable[str], resource_id: str) -> Optional[Workspace]:
+    """Read-only: the workspace holding ``resource_id`` as a room member in ``<home>/projects.db``.
+
+    Used by the room driver on the room's authority gateway at snapshot time; never creates the
+    DB. ``connection_ids`` carries every spelling of this gateway's identity (install hex,
+    ``install:<hex>``, legacy ``local``) — membership rows match any of them.
+    """
+    db_path = Path(home) / "projects.db"
+    if not db_path.is_file():
+        return None
+    ids = [str(c).strip() for c in connection_ids if str(c).strip()]
+    if not ids:
+        return None
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+    except sqlite3.Error:
+        return None
+    conn.row_factory = sqlite3.Row
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        row = conn.execute(
+            f"SELECT workspace_id FROM workspace_members WHERE kind = 'room' AND resource_id = ? "
+            f"AND connection_id IN ({placeholders}) ORDER BY added_at ASC LIMIT 1",
+            (resource_id, *ids),
+        ).fetchone()
+        if row is None:
+            return None
+        ws_row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (row["workspace_id"],)).fetchone()
+        if ws_row is None or bool(ws_row["archived"]):
+            return None
+        return Workspace(id=ws_row["id"], slug=ws_row["slug"], name=ws_row["name"],
+                         goal=ws_row["goal"] or "", icon=ws_row["icon"], color=ws_row["color"],
+                         created_at=ws_row["created_at"])
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
 
 
 def _load_project(conn: sqlite3.Connection, row: sqlite3.Row) -> Project:

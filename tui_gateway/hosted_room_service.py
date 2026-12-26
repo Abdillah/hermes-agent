@@ -812,11 +812,20 @@ class HostedRoomService:
             # The snapshot holds one active discussion; its latest user message opened it.
             source_seq = max(
                 (int(event["seq"]) for event in snapshot.events if event.get("kind") == "message.user"), default=None)
+            context = None if source_seq is None else room_context(
+                self.store, placement=self.placement, room_id=binding.room_id, before_seq=source_seq)
+            if context is not None:
+                # Workspace goal composition (design/20261226-workspaces.md): a room filed
+                # into a Workspace hosted on this gateway gets the goal alongside its own
+                # purpose/notes. Local read only — cross-gateway Workspaces apply after
+                # takeover moves authority here (M3), never via a live foreign lookup.
+                ws = self._workspace_goal_for_room(binding.room_id)
+                if ws is not None and ws.goal:
+                    context = {**context, "workspace_goal": ws.goal, "workspace_name": ws.name}
             decision = discussion.plan_next_task(
                 room, list(snapshot.events), local_profiles=self.room_profiles(room),
                 initial_watermarks=snapshot.watermarks, freeze_input_context=True, limits=self.discussion_limits,
-                room_context=None if source_seq is None else room_context(
-                    self.store, placement=self.placement, room_id=binding.room_id, before_seq=source_seq))
+                room_context=context)
             if decision.status == "task" and decision.task is not None:
                 existing = driver.get_task_for_turn(self.store, decision.task.identity, placement=self.placement)
                 legacy_payload = dict(decision.task.payload)
@@ -847,6 +856,20 @@ class HostedRoomService:
                 self._append_room_status(room, decision)
             elif decision.status == "route":
                 self._start_router(binding, room, snapshot, decision)
+
+    def _workspace_goal_for_room(self, room_id: str):
+        """The Workspace holding this room on a home this gateway serves, if any (read-only)."""
+        from hermes_cli import projects_db as pdb
+        from hermes_cli.install_identity import get_install_id
+
+        install = get_install_id() or ""
+        ids = [install, f"install:{install}" if install else "", "local"]
+        for profile in self.local_profiles():
+            home = self.root if profile == "default" else self.root / "profiles" / profile
+            ws = pdb.workspace_goal_for_room(home, connection_ids=ids, resource_id=room_id)
+            if ws is not None:
+                return ws
+        return None
 
     def profile_homes(self) -> Mapping[str, Path]:
         """Profile name -> home, for the router's member roles (``profile.yaml`` descriptions)."""

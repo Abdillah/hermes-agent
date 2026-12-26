@@ -252,6 +252,37 @@ class LoopState:
         return cls(**kwargs)
 
 
+@dataclass
+class WorkspaceGoalState:
+    """Serializable Workspace-goal snapshot stored per session (design/20261226-workspaces.md).
+
+    Passive context only — no judge/loop semantics. ``status`` exists solely for the
+    worker migration's cleared-skip rule; an empty/absent row reads as cleared.
+    """
+
+    workspace_id: str = ""
+    name: str = ""
+    goal: str = ""
+    hash: str = ""
+    status: str = "active"            # active | cleared
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, raw: str) -> WorkspaceGoalState:
+        if not raw:
+            return cls(status="cleared")
+        data = json.loads(raw)
+        return cls(
+            workspace_id=str(data.get("workspace_id") or ""),
+            name=str(data.get("name") or ""),
+            goal=str(data.get("goal") or ""),
+            hash=str(data.get("hash") or ""),
+            status=str(data.get("status") or "active"),
+        )
+
+
 #: The text a completion folded into a later batch keeps: its output rides the batch.
 FOLDED_COMPLETION_TEXT = '[folded into a later completion batch]'
 

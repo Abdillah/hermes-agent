@@ -67,13 +67,15 @@ import {
   NEW_CHAT_ROUTE,
   PROFILES_ROUTE,
   sessionRoute,
-  SETTINGS_ROUTE
+  SETTINGS_ROUTE,
+  WORKSPACES_ROUTE
 } from '../../routes'
 import { routineNeedsAttention } from '../../routines/routine-model'
 import { useRoutinesCopy } from '../../routines/routines-copy'
 import { selectRoutine } from '../../routines/routines-store'
 import { $openSheet } from '../../shell/shell-sheet'
 import type { SidebarNavItem } from '../../types'
+import { useWorkspacesCopy } from '../../workspaces/workspaces-copy'
 
 import { INBOX_NAV_ITEM, inboxNavShown } from './inbox-nav-badge'
 import { useIaNavigationMetrics } from './use-ia-navigation-metrics'
@@ -825,6 +827,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
   // the whole tree, so Chats must navigate back instead of folding a sidebar nobody can see.
   const view = focusedSessionIsTile && !isOverlayView(routeView) ? 'chat' : routeView
   const pluginPages = useSimplifiedPluginPages()
+  const workspacesCopy = useWorkspacesCopy()
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
   const inboxAvailable = useStore($inboxAvailable)
   const inboxUnreadCount = useStore($inboxUnreadCount)
@@ -841,6 +844,16 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
       route: sessionId ? sessionRoute(sessionId) : NEW_CHAT_ROUTE,
       active: view === 'chat',
       metric: 'ia.rail.chat',
+      spot: undefined
+    },
+    {
+      id: 'workspaces',
+      label: workspacesCopy.title,
+      icon: 'folder-library',
+      area: 'workspaces',
+      route: WORKSPACES_ROUTE,
+      active: view === 'workspaces',
+      metric: 'ia.rail.workspaces',
       spot: undefined
     },
     {

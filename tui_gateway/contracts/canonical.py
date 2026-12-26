@@ -17,7 +17,9 @@ from .base import JsonValue, Params, Result
 from .common import McpServerStatus, OpenModel, PlanGauge, ProfileParams, ProjectRef, PromptCacheMiss, Usage
 from .events import SkinPayload
 from .groups_bot_relay import (
-    GroupsListParams, GroupsPeerInviteResult, GroupsPeerRegisterResult, GroupsPeerRevokeResult,
+    GroupsDemoteParams, GroupsDemoteResult, GroupsListParams, GroupsPeerInviteResult,
+    GroupsPeerRegisterResult, GroupsPeerRevokeResult, GroupsPromoteParams, GroupsPromoteResult,
+    GroupsReplicaStateParams, GroupsReplicaStateResult, GroupsReplicateParams, GroupsReplicateResult,
     Room, RoomParams, RoomTaskReceipt,
 )
 from .prompt_voice import ClarifyLockParams, ClarifyLockResult
@@ -825,6 +827,17 @@ class CanonicalGroupsPeerRegisterParams(RoomParams):
 canonical_method("groups.peer.register", params=CanonicalGroupsPeerRegisterParams,
                  result=GroupsPeerRegisterResult,
                  doc="Bind a target grant to the room's pinned peer member after a live scoped probe.")
+
+# Replication / authority takeover (design/20261226-workspaces.md H4): same wire
+# shapes as the standalone declarations; scopes live in session_group_controls.
+canonical_method("groups.replicate", params=GroupsReplicateParams, result=GroupsReplicateResult,
+                 doc="Persist one authority-stamped replay page into the local replica store; idempotent.")
+canonical_method("groups.replica_state", params=GroupsReplicaStateParams, result=GroupsReplicaStateResult,
+                 doc="The local replica's coverage and authority lineage for one room.")
+canonical_method("groups.promote", params=GroupsPromoteParams, result=GroupsPromoteResult,
+                 doc="Operator only: continue a replicated room on this gateway at epoch + 1; requires confirm=true.")
+canonical_method("groups.demote", params=GroupsDemoteParams, result=GroupsDemoteResult,
+                 doc="Operator only: fence this gateway's stale room authority against a proven newer epoch.")
 
 
 # Shared-name overrides load after the authority-only value shapes above.

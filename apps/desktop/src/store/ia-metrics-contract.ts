@@ -1,6 +1,6 @@
 /** Closed, content-free IA counters. Mirrored by shared_metrics_desktop_contract.py. */
 export const IA_ACTIONS = {
-  rail: ['chat', 'profiles', 'capabilities', 'artifacts', 'cron', 'plugin'],
+  rail: ['chat', 'workspaces', 'profiles', 'capabilities', 'artifacts', 'cron', 'plugin'],
   drawer: ['settings'],
   session: ['opened_pinned', 'opened_agent', 'opened_search'],
   section: ['pinned_expanded', 'pinned_collapsed', 'agent_expanded', 'agent_collapsed'],

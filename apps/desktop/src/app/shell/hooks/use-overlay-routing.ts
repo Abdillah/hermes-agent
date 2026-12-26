@@ -48,6 +48,7 @@ export function useOverlayRouting() {
   const cronOpen = currentView === 'cron'
   const profilesOpen = currentView === 'profiles'
   const webhooksOpen = currentView === 'webhooks'
+  const workspacesOpen = currentView === 'workspaces'
   const chatOpen = currentView === 'chat'
 
   // Each overlay route (settings/command-center/agents/…) stashes the route it was opened from, so
@@ -129,6 +130,7 @@ export function useOverlayRouting() {
     settingsOpen,
     starmapOpen,
     toggleCommandCenter,
-    webhooksOpen
+    webhooksOpen,
+    workspacesOpen
   }
 }

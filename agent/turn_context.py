@@ -1719,6 +1719,18 @@ def build_turn_context(
     plugin_user_context = _merge_gateway_notes(
         agent, messages, current_turn_user_idx, plugin_user_context, spoken_reply_note, turn_start_session_id
     )
+    # Workspace goal (design/20261226-workspaces.md §4): ephemeral per-turn block from
+    # state_meta via the api_content sidecar — rides plugin_user_context into both the
+    # string-sidecar and multimodal stamp paths below. Row presence is the membership
+    # gate (non-member sessions pay one absent lookup).
+    if not plugin_block_message:
+        from hermes_cli.goals.workspace import workspace_goal_block
+
+        _ws_block = workspace_goal_block(agent.session_id or "")
+        if _ws_block:
+            plugin_user_context = (
+                f"{plugin_user_context}\n\n{_ws_block}" if plugin_user_context else _ws_block
+            )
 
     _bind_interrupt_scope(agent, ra)
     # A vetoed prompt never leaves the host: no external-memory prefetch, no titling call.

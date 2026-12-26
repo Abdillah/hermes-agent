@@ -11,6 +11,13 @@ from hermes_cli.goals.kanban_loop import (
     KANBAN_GOAL_FINALIZE_TEMPLATE,
     run_kanban_goal_loop,
 )
+from hermes_cli.goals.workspace import (
+    clear_workspace_goal,
+    load_workspace_goal,
+    migrate_workspace_goal,
+    save_workspace_goal,
+    workspace_goal_block,
+)
 from hermes_cli.goals.manager import (
     BLOCKED_VERDICTS,
     CONTINUATION_PROMPT_TEMPLATE,
@@ -61,6 +68,7 @@ __all__ = [
     "GoalManager",
     "GoalState",
     "clear_goal",
+    "clear_workspace_goal",
     "count_active_delegations",
     "draft_contract",
     "gather_background_processes",
@@ -69,9 +77,13 @@ __all__ = [
     "last_user_message_content",
     "last_user_message_from_db",
     "load_goal",
+    "load_workspace_goal",
     "migrate_goal_to_session",
+    "migrate_workspace_goal",
     "parse_contract",
     "run_gate",
     "run_kanban_goal_loop",
     "save_goal",
+    "save_workspace_goal",
+    "workspace_goal_block",
 ]

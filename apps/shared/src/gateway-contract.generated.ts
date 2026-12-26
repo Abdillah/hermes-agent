@@ -2927,6 +2927,79 @@ export interface ProjectsForCwdResult {
   cwd: string
   branch?: string
 }
+export interface WorkspacesPayload {
+  workspaces: WorkspaceInfo[]
+}
+/** ``hermes_cli/projects_db.py::Workspace.to_dict`` — one stored workspace with its members. */
+export interface WorkspaceInfo {
+  id: string
+  slug: string
+  name: string
+  goal?: string
+  icon?: string | null
+  color?: string | null
+  archived?: boolean
+  created_at: number
+  members?: WorkspaceMember[]
+}
+export interface WorkspaceMember {
+  kind: 'chat' | 'room'
+  connection_id: string
+  profile: string
+  resource_id: string
+  added_at?: number | null
+}
+export interface WorkspaceIdParams {
+  profile?: string | null
+  id: string
+}
+export interface WorkspaceResult {
+  workspace: WorkspaceInfo
+}
+export interface WorkspacesCreateParams {
+  profile?: string | null
+  name: string
+  goal?: string | null
+  icon?: string | null
+  color?: string | null
+}
+export interface OptionalWorkspaceResult {
+  workspace?: WorkspaceInfo | null
+}
+/** Absent keys are left untouched; ``''`` clears ``goal`` / ``icon`` / ``color``. */
+export interface WorkspacesUpdateParams {
+  profile?: string | null
+  id: string
+  name?: string | null
+  goal?: string | null
+  icon?: string | null
+  color?: string | null
+}
+export interface WorkspacesArchiveParams {
+  profile?: string | null
+  id: string
+  restore?: boolean
+}
+export interface WorkspaceMemberParams {
+  profile?: string | null
+  id: string
+  kind: 'chat' | 'room'
+  connection_id: string
+  member_profile: string
+  resource_id: string
+}
+/** Write the per-session ``workspace_goal:`` state row on THIS gateway (owner-side join step). */
+export interface WorkspaceSetGoalParams {
+  profile?: string | null
+  session_id: string
+  workspace_id: string
+  name: string
+  goal: string
+}
+export interface WorkspaceClearGoalParams {
+  profile?: string | null
+  session_id: string
+}
 /** ``scan`` asks the host to walk the policy roots itself (remote-gateway desktop). */
 export interface ProjectsDiscoverReposParams {
   profile?: string | null
@@ -7722,6 +7795,26 @@ export interface RpcMethods {
   'wake.status': { params: WakeStatusParams; result: WakeStatusResult }
   /** Stop this surface's listener; persist also writes wake_word.enabled: false. */
   'wake.stop': { params: WakeStopParams; result: WakeStopResult }
+  /** File one chat/room into a workspace (single-membership: moves any existing row). */
+  'workspaces.add_member': { params: WorkspaceMemberParams; result: WorkspaceResult }
+  /** Archive (or with ``restore`` un-archive) a workspace; answers the full listing. */
+  'workspaces.archive': { params: WorkspacesArchiveParams; result: WorkspacesPayload }
+  /** Owner-side leave step: delete the workspace-goal snapshot for one session on this gateway. */
+  'workspaces.clear_member_goal': { params: WorkspaceClearGoalParams; result: OkResult }
+  /** Create a workspace (goal capped at 500 chars, 5063 on violation). */
+  'workspaces.create': { params: WorkspacesCreateParams; result: OptionalWorkspaceResult }
+  /** Delete a workspace and its memberships; answers the full listing. */
+  'workspaces.delete': { params: WorkspaceIdParams; result: WorkspacesPayload }
+  /** One stored workspace with its members. */
+  'workspaces.get': { params: WorkspaceIdParams; result: WorkspaceResult }
+  /** Every workspace of the profile (archived included). */
+  'workspaces.list': { params: ProfileParams; result: WorkspacesPayload }
+  /** Remove one member from a workspace. */
+  'workspaces.remove_member': { params: WorkspaceMemberParams; result: WorkspaceResult }
+  /** Owner-side join step: persist the workspace-goal snapshot for one session on this gateway. */
+  'workspaces.set_member_goal': { params: WorkspaceSetGoalParams; result: OkResult }
+  /** Patch a workspace's display fields + goal; answers the refreshed workspace. */
+  'workspaces.update': { params: WorkspacesUpdateParams; result: WorkspaceResult }
 }
 export type RpcMethod = keyof RpcMethods
 export const RPC_METHODS = [
@@ -7999,7 +8092,17 @@ export const RPC_METHODS = [
   'wake.resume',
   'wake.start',
   'wake.status',
-  'wake.stop'
+  'wake.stop',
+  'workspaces.add_member',
+  'workspaces.archive',
+  'workspaces.clear_member_goal',
+  'workspaces.create',
+  'workspaces.delete',
+  'workspaces.get',
+  'workspaces.list',
+  'workspaces.remove_member',
+  'workspaces.set_member_goal',
+  'workspaces.update'
 ] as const satisfies readonly RpcMethod[]
 
 // ── Canonical (hermes-gateway-v1) methods only the session authority serves ──
@@ -8034,6 +8137,8 @@ export interface CanonicalRpcMethods {
   /** Store one attachment for a later groups.send manifest (idempotent per upload_id). */
   'groups.attachment.upload': { params: GroupsAttachmentUploadParams; result: RoomAttachment }
   'groups.create': { params: CanonicalRoomCreateParams; result: GroupsCreateResult }
+  /** Operator only: fence this gateway's stale room authority against a proven newer epoch. */
+  'groups.demote': { params: GroupsDemoteParams; result: GroupsDemoteResult }
   /** Discard one indeterminate room task after explicit user confirmation. */
   'groups.discard': { params: GroupsDiscardParams; result: GroupsDiscardResult }
   /** Host scoped: list visible rooms across served local profiles, most recently changed first. */
@@ -8044,6 +8149,12 @@ export interface CanonicalRpcMethods {
   'groups.peer.register': { params: CanonicalGroupsPeerRegisterParams; result: GroupsPeerRegisterResult }
   /** Operator only: revoke one grant this gateway issued, by its exact room scope. */
   'groups.peer.revoke': { params: CanonicalGroupsPeerRevokeParams; result: GroupsPeerRevokeResult }
+  /** Operator only: continue a replicated room on this gateway at epoch + 1; requires confirm=true. */
+  'groups.promote': { params: GroupsPromoteParams; result: GroupsPromoteResult }
+  /** The local replica's coverage and authority lineage for one room. */
+  'groups.replica_state': { params: GroupsReplicaStateParams; result: GroupsReplicaStateResult }
+  /** Persist one authority-stamped replay page into the local replica store; idempotent. */
+  'groups.replicate': { params: GroupsReplicateParams; result: GroupsReplicateResult }
   'groups.retry': { params: CanonicalRoomAttemptParams; result: GroupsRetryResult }
   'image.attach_bytes': { params: ImageAttachBytesParams; result: CanonicalAttachedImageResult }
   /** The owning profile's Inbox: cron run sessions filed by deliver=inbox, newest first. */
@@ -8133,11 +8244,15 @@ export const CANONICAL_RPC_METHODS = [
   'groups.attachment.download',
   'groups.attachment.upload',
   'groups.create',
+  'groups.demote',
   'groups.discard',
   'groups.list_all',
   'groups.peer.invite',
   'groups.peer.register',
   'groups.peer.revoke',
+  'groups.promote',
+  'groups.replica_state',
+  'groups.replicate',
   'groups.retry',
   'image.attach_bytes',
   'inbox.list',

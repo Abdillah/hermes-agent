@@ -297,9 +297,12 @@ ROUTING_MODES = ("everyone", "lead", "auto")
 _EMPTY_CONTEXT = {"purpose": "", "notes": "", "routing": "everyone", "lead_member_id": ""}
 
 
-def validate_context(purpose: Any, notes: Any, routing: Any = "everyone", lead_member_id: Any = "") -> dict[str, str]:
+def validate_context(purpose: Any, notes: Any, routing: Any = "everyone", lead_member_id: Any = "",
+                     workspace_goal: Any = "", workspace_name: Any = "") -> dict[str, str]:
     """Normalize one room settings record; purpose and notes may be empty (clears them). ``lead`` routing
-    needs a lead; ``everyone`` routing never keeps one."""
+    needs a lead; ``everyone`` routing never keeps one. ``workspace_goal``/``workspace_name`` are the
+    composing driver's overlay (design/20261226-workspaces.md), defensively capped, never stored from
+    the settings write itself."""
     if not all(isinstance(value, str) for value in (purpose, notes, routing, lead_member_id)):
         raise HostedRoomError("purpose, notes, routing and lead_member_id must be strings")
     purpose = " ".join(purpose.split())
@@ -312,8 +315,15 @@ def validate_context(purpose: Any, notes: Any, routing: Any = "everyone", lead_m
         raise HostedRoomError("routing must be 'everyone', 'lead' or 'auto'")
     if routing == "lead" and not lead_member_id.strip():
         raise HostedRoomError("lead routing needs a lead_member_id")
-    return {"purpose": purpose, "notes": notes, "routing": routing,
-            "lead_member_id": lead_member_id.strip() if routing == "lead" else ""}
+    resolved_workspace_goal = " ".join(str(workspace_goal or "").split())[:MAX_PURPOSE_CHARS]
+    context = {"purpose": purpose, "notes": notes, "routing": routing,
+               "lead_member_id": lead_member_id.strip() if routing == "lead" else ""}
+    if resolved_workspace_goal:
+        # Only present when a Workspace goal is composed in, so stored settings
+        # payloads for plain rooms stay byte-identical to the pre-Workspace shape.
+        context["workspace_goal"] = resolved_workspace_goal
+        context["workspace_name"] = str(workspace_name or "").strip()[:200]
+    return context
 
 
 def context_from_payload(payload: Mapping[str, Any] | None) -> dict[str, str]:

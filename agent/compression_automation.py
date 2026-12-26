@@ -26,3 +26,6 @@ def carry_compression_automation(agent, old_session_id):
     with _swallow('Could not migrate loop on compression: %s'):
         from hermes_cli.loops import migrate_loop_to_session
         migrate_loop_to_session(old_session_id, agent.session_id, reason='compression')
+    with _swallow('Could not migrate workspace goal on compression: %s'):
+        from hermes_cli.goals.workspace import migrate_workspace_goal
+        migrate_workspace_goal(old_session_id, agent.session_id, reason='compression')

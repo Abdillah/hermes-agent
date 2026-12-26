@@ -362,6 +362,14 @@ Provider and model changes remain a local draft until you click **Apply**. **Can
 
 **Inherit from main agent** uses the parent's model and credentials. **Custom model (use parent credentials)** overrides only the model. Existing direct endpoints are shown as **Direct endpoint override**. Applying a different route clears the superseded delegation endpoint, its stored key and its wire protocol together, without removing other request settings. If the catalog is unavailable, use **Custom provider...** and **Custom model…** to enter a route manually, or click **Retry** without losing your draft.
 
+### Workspaces
+
+The **Workspaces** rail destination (below Chats) gathers chats and group chats from across your agents into one named collection with a shared **goal** (up to 500 characters). Open a workspace to see its **Chats** and **Rooms** as separate lists; chat rows are prefixed with the owning agent's name. Add chats from the session picker and rooms from your group chats — a chat or room belongs to one workspace at a time.
+
+The goal is standing context, not a task list: while a chat is a member, the goal is included with every message you send, framing how the agent interprets your requests without starting work on its own. (This is distinct from `/goal`, which actively drives an agent until a judge marks it done.) Editing the goal or removing a chat takes effect from the next message, and the goal survives context compression. A chat branched from a member chat starts without the goal — file the branch itself if it should carry it. A room's own purpose and notes keep working alongside the workspace goal.
+
+Adding a room to a workspace **moves the room's home to the workspace's owner gateway** (its history and members move with it; agents on other machines keep their sessions). Leaving the workspace does not move it back. If the room is busy or its current home can't be reached, the room is filed without the move and marked accordingly until a later join attempt completes it.
+
 ### File browser
 
 Explore and preview the working directory without leaving the app — useful for following along as the agent reads, writes, and edits files. Set the initial project directory with `hermes desktop --cwd <path>` (or the `HERMES_DESKTOP_CWD` environment variable).

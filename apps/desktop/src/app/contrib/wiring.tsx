@@ -117,7 +117,8 @@ import {
   ProfilesView,
   SettingsView,
   StarmapView,
-  WebhooksView
+  WebhooksView,
+  WorkspacesView
 } from '../page-views'
 import { PetGenerateOverlay } from '../pet-generate/pet-generate-overlay'
 import { PortalFreeTierSignIn } from '../redesign/portal-free-tier-sign-in'
@@ -519,7 +520,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     settingsOpen,
     starmapOpen,
     toggleCommandCenter,
-    webhooksOpen
+    webhooksOpen,
+    workspacesOpen
   } = useOverlayRouting()
 
   const {
@@ -1422,6 +1424,12 @@ export function ContribWiring({ children }: { children: ReactNode }) {
         {profilesOpen && (
           <Suspense fallback={<AgentsFrameFallback onClose={closeOverlayToPreviousRoute} />}>
             <ProfilesView onClose={closeOverlayToPreviousRoute} />
+          </Suspense>
+        )}
+
+        {workspacesOpen && (
+          <Suspense fallback={<PageFrameFallback frame="page" onClose={closeOverlayToPreviousRoute} />}>
+            <WorkspacesView onClose={closeOverlayToPreviousRoute} />
           </Suspense>
         )}
 

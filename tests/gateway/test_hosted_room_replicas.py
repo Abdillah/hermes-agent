@@ -258,3 +258,24 @@ def test_demote_rejects_non_superseding_epoch(authority_store, monkeypatch):
         replicas.demote_room(
             authority_store, placement=PLACEMENT, room_id="room-1", observed_gateway_id=AUTH_B, observed_epoch=1
         )
+
+
+def test_promote_with_owner_actor_claims_ownership(authority_store, replica_store):
+    """Canonical takeover (profile placement): promotion inserts the owner claim in the
+    same write, so the promoted room is authorized for its new owner immediately."""
+    authority_store.hosted_rooms.create_room(
+        placement="profile", room_id="room-1", name="Field Room", members=MEMBERS,
+        authority_gateway_id=AUTH_A)
+    authority_store.hosted_rooms.append_event(
+        placement="profile", room_id="room-1", event_id="e0", kind="message.user",
+        actor=USER, payload={"text": "hi"}, authority_gateway_id=AUTH_A, authority_epoch=1)
+    page = authority_store.hosted_rooms.read_events(
+        placement="profile", room_id="room-1", since_seq=0, limit=100)
+    replicas.ingest_page(
+        replica_store, placement="profile", room_id="room-1", room_name="Field Room",
+        members=MEMBERS, page=page)
+    promoted = replicas.promote_replica(
+        replica_store, placement="profile", room_id="room-1", reason="workspace-join",
+        owner_actor="install:owner-actor")
+    assert promoted["authority_epoch"] == 2
+    assert replica_store.hosted_rooms.owner("room-1") == "install:owner-actor"

@@ -28,7 +28,7 @@ DESKTOP_BUTTON_ACTION_IDS = frozenset({
 })
 # Content-free IA counters; mirrored by store/ia-metrics-contract.ts in Desktop.
 DESKTOP_IA_ACTIONS = {
-    "rail": ('chat', 'profiles', 'capabilities', 'artifacts', 'cron', 'plugin'),
+    "rail": ('chat', 'workspaces', 'profiles', 'capabilities', 'artifacts', 'cron', 'plugin'),
     "drawer": ('settings',),
     "session": ('opened_pinned', 'opened_agent', 'opened_search'),
     "section": ('pinned_expanded', 'pinned_collapsed', 'agent_expanded', 'agent_collapsed'),

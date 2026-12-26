@@ -35,6 +35,10 @@ GROUP_METHODS = {
     'groups.peer.register': 'session:control',
     'groups.peer.invite': 'session:operator',
     'groups.peer.revoke': 'session:operator',
+    'groups.replicate': 'session:control',
+    'groups.replica_state': 'session:read',
+    'groups.promote': 'session:operator',
+    'groups.demote': 'session:operator',
 }
 _FIELDS = {
     'groups.capabilities': set(),
@@ -60,6 +64,10 @@ _FIELDS = {
     'groups.peer.invite': {'room_id', 'home_install_id', 'authority_gateway_id', 'authority_epoch',
                            'member_id', 'ttl_seconds', 'status_ttl_seconds'},
     'groups.peer.revoke': {'grant'},
+    'groups.replicate': {'room_id', 'room_name', 'members', 'page'},
+    'groups.replica_state': {'room_id'},
+    'groups.promote': {'room_id', 'confirm', 'reason'},
+    'groups.demote': {'room_id', 'observed_gateway_id', 'observed_epoch'},
     'profiles.list': {'include_sessions'},
 }
 
@@ -207,7 +215,11 @@ def _group(authority, actor, method, params, *, host_scope=False):
     execution_methods = {'groups.send', 'groups.stop', 'groups.continue', 'groups.retry', 'groups.discard',
                          'groups.approve'}
     owner = None
-    if getattr(authority, 'hosted_room_service', None) is not None and 'room_id' in params:
+    # Replication/takeover acts on a room this gateway does not own yet (or holds only as a
+    # replica): no owner claim exists to authorize against. The capability scopes above
+    # (control/operator) are the gate; promote claims ownership for the actor in its write.
+    if getattr(authority, 'hosted_room_service', None) is not None and 'room_id' in params \
+            and method not in {'groups.replicate', 'groups.replica_state', 'groups.promote'}:
         if room_authorizer is None:
             raise AuthorityRefusal('permission_denied')
         if method == 'groups.create':
@@ -328,6 +340,30 @@ def _group(authority, actor, method, params, *, host_scope=False):
         return groups_state_result(
             store, rooms.room_state(store, placement='profile', **params), service, placement='profile')
 
+    def replicate():
+        from gateway.hosted_room_replicas import ingest_page
+        return ingest_page(store, placement='profile', room_id=params.get('room_id'),
+                           room_name=params.get('room_name'), members=params.get('members'),
+                           page=params.get('page'))
+
+    def replica_state():
+        from gateway.hosted_room_replicas import replica_state as read_replica_state
+        return read_replica_state(store, placement='profile', room_id=params.get('room_id'))
+
+    def promote():
+        if params.get('confirm') is not True:
+            raise AuthorityRefusal('invalid_params')
+        from gateway.hosted_room_replicas import promote_replica
+        return promote_replica(store, placement='profile', room_id=params.get('room_id'),
+                                reason=params.get('reason') or 'authority-unreachable',
+                                owner_actor=actor.subject)
+
+    def demote():
+        from gateway.hosted_room_replicas import demote_room
+        return demote_room(store, placement='profile', room_id=params.get('room_id'),
+                            observed_gateway_id=params.get('observed_gateway_id'),
+                            observed_epoch=params.get('observed_epoch'))
+
     handlers = {
         'groups.capabilities': capabilities,
         'groups.list': listing,
@@ -337,6 +373,10 @@ def _group(authority, actor, method, params, *, host_scope=False):
         'groups.rename': lambda: {'room': rooms.rename_room(store, placement='profile', **params)},
         'groups.context': lambda: set_room_context(store, placement='profile', **params),
         'groups.disband': disband,
+        'groups.replicate': replicate,
+        'groups.replica_state': replica_state,
+        'groups.promote': promote,
+        'groups.demote': demote,
     }
     return handlers[method]()
 
