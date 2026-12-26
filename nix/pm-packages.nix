@@ -52,20 +52,19 @@ let
   originRpath = name: stdenv.hostPlatform.isLinux && name == "python";
   patchElf = name: stdenv.hostPlatform.isLinux && name != "python";
 
-  # patchelf 0.19.2 corrupts executables whose headers it must move: running
+  # patchelf <= 0.19.2 corrupts executables whose headers it must move: running
   # --set-interpreter before --set-rpath (autoPatchelf's order) leaves a
   # read-only LOAD overlapping the RW one, so ld.so faults on .dynamic and
-  # node segfaults on start (NixOS/patchelf#674). Fixed upstream by #672, not
-  # yet released; drop this once nixpkgs ships a patchelf that contains it.
+  # node segfaults on start (NixOS/patchelf#674). Fixed upstream by #672 and
+  # released in 0.19.3; pin that release here instead of patching whatever
+  # patchelf nixpkgs ships (the patch no longer applies to older baselines
+  # such as 0.15.2 — hunks fail on context drift).
   patchelfFixed = patchelf.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      (fetchpatch {
-        name = "patchelf-fix-executable-header-load-overlap.patch";
-        url = "https://github.com/NixOS/patchelf/commit/59acc3d98b4961cfddf02090d9426ac735603218.patch";
-        includes = [ "src/*" ];
-        hash = "sha256-rQWWZlCa4IRrcPcxMD2xrTTD4nLOsWfdZLOk9UoIOIs=";
-      })
-    ];
+    version = "0.19.3";
+    src = fetchurl {
+      url = "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3.tar.gz";
+      hash = "sha256-+sdqPAtzDo1T6h0QzWAVMi14yZAK+Rc28sylHVg3thI=";
+    };
   });
 
   # pnpm pins the @pnpm/exe executable and the `pnpm` launcher package, and both
