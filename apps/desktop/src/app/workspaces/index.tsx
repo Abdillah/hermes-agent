@@ -3,6 +3,7 @@ import './workspaces.css'
 import { useStore } from '@nanostores/react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
 import { agentOwner, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
 import type { WiringActions } from '@/app/contrib/types'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
@@ -14,9 +15,11 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tip } from '@/components/ui/tooltip'
-import type { SessionInfo } from '@/hermes'
+import { listAllProfileSessions, type SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { lazyView } from '@/lib/lazy-view'
+import { qualifiedAgentLabel } from '@/lib/machine-label'
+import { allMessagingSessionSourceIds } from '@/lib/session-source'
 import {
   bindGatewayGroupRoom,
   type GatewayGroupRoom,
@@ -112,7 +115,17 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const copy = useWorkspacesCopy()
   const { t } = useI18n()
   const portal = usePortalShell()
-  const sessions = useStore($sessions)
+  const liveSessions = useStore($sessions)
+  const [fetchedSessions, setFetchedSessions] = useState<readonly SessionInfo[]>([])
+  const sessions = useMemo(() => {
+    const merged = new Map<string, SessionInfo>()
+
+    for (const row of [...fetchedSessions, ...liveSessions]) {
+      merged.set(sessionRowKey(row), row)
+    }
+
+    return [...merged.values()]
+  }, [fetchedSessions, liveSessions])
   const registry = useStore($connectionsRegistry)
   const { agents } = useSimplifiedAgents(sessions)
   const rooms = useGatewayGroupRooms()
@@ -124,6 +137,26 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const sidebarDocked = useStore($sidebarOpen)
   const openSheet = useStore($shellSheet)
   const localLabel = t.settings.gateway.webappHostTitle
+
+  // The sidebar's `$sessions` page is only the most recent window (50 rows merged across
+  // profiles and devices), so a busy agent can crowd every other agent out of "Add a chat".
+  // Fetch a dedicated page for the Workspaces pickers and member resolution instead.
+  useEffect(() => {
+    let cancelled = false
+    const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool', ...allMessagingSessionSourceIds()]
+
+    void listAllProfileSessions(500, 1, 'exclude', 'recent', 'all', { excludeSources: excludedSources })
+      .then(result => {
+        if (!cancelled) {
+          setFetchedSessions(result?.sessions ?? [])
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Mirrors usePageSidebarOpen(): docked on wide, the page sheet below it.
   const panelOpen = widthClass === 'wide' ? sidebarDocked : openSheet === 'page'
@@ -236,6 +269,19 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const agentLabel = useCallback(
     (member: WorkspaceWireMember): string => agentForMember(member)?.label ?? member.profile,
     [agentForMember]
+  )
+
+  const agentLabelForSession = useCallback(
+    (row: SessionInfo): string => {
+      const agent = agents.find(
+        candidate =>
+          candidate.profile === (row.profile || 'default') &&
+          installIdFor(candidate.connectionId) === installIdFor(row.connection_id)
+      )
+
+      return agent ? qualifiedAgentLabel(agent.label, agent.gateway) : row.profile || 'default'
+    },
+    [agents, installIdFor]
   )
 
   const rowForChatMember = useCallback(
@@ -706,6 +752,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       {portal && (
         <WorkspacesSidebar
           agentLabel={agentLabel}
+          chatGroupLabel={agentLabelForSession}
           copy={copy}
           entries={entries}
           errors={errors}

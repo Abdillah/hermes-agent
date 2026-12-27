@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { isDelegatedSubagent } from '@/app/chat/sidebar/portal/portal-branch-groups'
 import { PageSidebarPanel } from '@/app/overlays/page-sidebar'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -32,6 +33,7 @@ function compactAgo(epochSeconds: number | null | undefined): string {
 
 interface WorkspacesSidebarProps {
   agentLabel: (member: WorkspaceWireMember) => string
+  chatGroupLabel: (row: SessionInfo) => string
   copy: WorkspacesCopy
   entries: readonly WorkspaceEntry[]
   errors: readonly string[]
@@ -93,6 +95,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
       {props.selectedEntry ? (
         <WorkspaceMembers
           agentLabel={props.agentLabel}
+          chatGroupLabel={props.chatGroupLabel}
           copy={copy}
           entry={props.selectedEntry}
           key={props.selectedEntry.key}
@@ -117,6 +120,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
 
 interface WorkspaceMembersProps {
   agentLabel: (member: WorkspaceWireMember) => string
+  chatGroupLabel: (row: SessionInfo) => string
   copy: WorkspacesCopy
   entry: WorkspaceEntry
   onAddChat: (row: SessionInfo) => void
@@ -145,9 +149,17 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
   const memberChatRoots = new Set(chatMembers.map(member => member.resource_id))
   const memberRoomIds = new Set(roomMembers.map(member => member.resource_id))
   const addableChats = props.sessions.filter(
-    row => !row.hidden && !row.archived && !memberChatRoots.has(sessionPinId(row))
+    row => !row.hidden && !row.archived && !isDelegatedSubagent(row) && !memberChatRoots.has(sessionPinId(row))
   )
   const addableRooms = props.rooms.filter(room => !memberRoomIds.has(room.room.room_id))
+
+  const addableChatGroups = new Map<string, SessionInfo[]>()
+  for (const row of addableChats) {
+    const label = props.chatGroupLabel(row)
+    const group = addableChatGroups.get(label) ?? []
+    group.push(row)
+    addableChatGroups.set(label, group)
+  }
 
   const chatsByAgent = new Map<string, WorkspaceWireMember[]>()
   for (const member of chatMembers) {
@@ -265,10 +277,14 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                 <option disabled value="">
                   {copy.addChat}
                 </option>
-                {addableChats.map(row => (
-                  <option key={`${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`} value={row.id}>
-                    {row.title || row.preview || row.id}
-                  </option>
+                {[...addableChatGroups.entries()].map(([label, rows]) => (
+                  <optgroup key={label} label={label}>
+                    {rows.map(row => (
+                      <option key={`${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`} value={row.id}>
+                        {row.title || row.preview || row.id}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             )}

@@ -269,6 +269,13 @@ vi.mock('@/app/chat/sidebar/use-simplified-agents', () => ({
   })
 }))
 
+const listAllProfileSessions = vi.hoisted(() => vi.fn())
+
+vi.mock('@/hermes', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listAllProfileSessions
+}))
+
 const seeded = vi.hoisted(() => {
   const { atom } = require('nanostores') as typeof Nanostores
   const sessions = atom<SessionInfo[]>([
@@ -347,6 +354,8 @@ beforeEach(() => {
   $shellSheet.set(null)
   $widthClass.set('wide')
   setSidebarOpen(true)
+  listAllProfileSessions.mockReset()
+  listAllProfileSessions.mockResolvedValue({ sessions: [] })
 })
 
 afterEach(() => {
@@ -454,6 +463,67 @@ describe('WorkspacesView', () => {
     const room = await screen.findByTestId('workspace-room')
     expect(room.getAttribute('data-group')).toBe('canonical:local:default:room-1')
     expect(fake.bindGatewayGroupRoom).toHaveBeenCalled()
+  })
+
+  it('offers chats from every agent and device beyond the sidebar recents page, grouped by agent', async () => {
+    listAllProfileSessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'ses-2',
+          _lineage_root_id: 'root-2',
+          profile: 'default',
+          connection_id: 'local',
+          title: 'Second chat',
+          preview: '',
+          source: 'desktop',
+          started_at: 2,
+          message_count: 1
+        },
+        {
+          id: 'ses-research',
+          _lineage_root_id: 'root-research',
+          profile: 'researcher',
+          connection_id: 'local',
+          title: 'Local research notes',
+          preview: '',
+          source: 'desktop',
+          started_at: 3,
+          message_count: 2
+        },
+        {
+          id: 'ses-remote',
+          _lineage_root_id: 'root-remote',
+          profile: 'researcher',
+          connection_id: 'conn_homelab',
+          title: 'Remote research notes',
+          preview: '',
+          source: 'desktop',
+          started_at: 4,
+          message_count: 2
+        }
+      ]
+    } as never)
+
+    renderPage()
+    await screen.findByText('Launch research')
+    expect(listAllProfileSessions).toHaveBeenCalledWith(
+      500,
+      1,
+      'exclude',
+      'recent',
+      'all',
+      expect.objectContaining({ excludeSources: expect.arrayContaining(['cron', 'subagent', 'telegram']) })
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
+    const select = await screen.findByRole('combobox', { name: 'Add a chat' })
+
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Remote research notes' })).toBeTruthy())
+    expect(within(select).getByRole('option', { name: 'Local research notes' })).toBeTruthy()
+    expect(within(select).getAllByRole('option', { name: 'Second chat' })).toHaveLength(1)
+    expect([...select.querySelectorAll('optgroup')].map(group => group.getAttribute('label'))).toEqual(
+      expect.arrayContaining(['Maia · This device', 'researcher', 'Researcher · Homelab'])
+    )
   })
 
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {

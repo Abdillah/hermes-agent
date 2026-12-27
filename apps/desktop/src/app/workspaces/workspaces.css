@@ -349,6 +349,13 @@
     .workspaces-shell {
     padding-inline-start: var(--portal-panel-width);
   }
+
+  /* The panel is absolute and precedes the positioned shell in DOM order; without a layer of
+     its own the shell's transparent start padding reaches over it and swallows its clicks and
+     wheel (same hazard as portal-pages.css .page-stage > .page-sidebar-panel). */
+  :root[data-shell='portal'] [data-page-surface] .management-panel.workspaces-page > .page-sidebar-panel {
+    z-index: 1;
+  }
 }
 
 :root[data-shell='portal'] .workspaces-shell {
