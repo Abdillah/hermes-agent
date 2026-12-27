@@ -4,7 +4,13 @@ import type * as Nanostores from 'nanostores'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { $widthClass } from '@/app/redesign/breakpoints'
+import { $shellSheet } from '@/app/shell/shell-sheet'
 import type { SessionInfo } from '@/hermes'
+import { en } from '@/i18n/en'
+import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
+import { setSidebarOpen } from '@/store/layout'
+import type * as SessionStore from '@/store/session'
 
 import { WorkspacesView } from './index'
 
@@ -147,19 +153,34 @@ const seeded = vi.hoisted(() => {
       { id: 'conn_homelab', kind: 'remote', label: 'Homelab', installId: 'inst-homelab', tokenPreview: null, tokenSet: true }
     ]
   })
-  return { sessions, registry }
+  const connection = atom<null>(null)
+
+  return { sessions, registry, connection }
 })
 
-vi.mock('@/store/session', () => ({
-  $sessions: seeded.sessions,
-  sessionPinId: (row: { _lineage_root_id?: string | null; id: string }) => row._lineage_root_id ?? row.id
-}))
+vi.mock('@/store/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof SessionStore>()
 
-vi.mock('@/store/connection-registry-state', () => ({ $connectionsRegistry: seeded.registry }))
+  return {
+    ...actual,
+    $sessions: seeded.sessions,
+    $connection: seeded.connection,
+    sessionPinId: (row: { _lineage_root_id?: string | null; id: string }) => row._lineage_root_id ?? row.id
+  }
+})
+
+vi.mock('@/store/connection-registry-state', async (importOriginal) => {
+  const actual = await importOriginal<typeof ConnectionRegistryStore>()
+
+  return { ...actual, $connectionsRegistry: seeded.registry }
+})
 
 afterEach(() => {
   cleanup()
   fake.reset()
+  $shellSheet.set(null)
+  $widthClass.set('wide')
+  setSidebarOpen(true)
 })
 
 function renderPage() {
@@ -170,17 +191,37 @@ function renderPage() {
   )
 }
 
+async function openLaunch() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch' }))
+}
+
 describe('WorkspacesView', () => {
+  it('renders the standard overlay chrome with a working close button', async () => {
+    const onClose = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <WorkspacesView onClose={onClose} />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /close/i }))
+
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('lists workspaces for the selected owner with member counts', async () => {
     renderPage()
-    expect(await screen.findByText('Launch')).toBeTruthy()
-    expect(screen.getByText(/Ship Friday/)).toBeTruthy()
+    const row = await screen.findByRole('button', { name: 'Launch' })
+    expect(row).toBeTruthy()
+    expect(row.textContent).toContain('3')
+    expect(await screen.findByText(/Ship Friday/)).toBeTruthy()
     expect(fake.calls.some(c => c.method === 'workspaces.list')).toBe(true)
   })
 
   it('entered view separates chats (agent-named) from rooms, ghosts included', async () => {
     renderPage()
-    fireEvent.click(await screen.findByText('Launch'))
+    await openLaunch()
     // Resolved chat member shows agent label + title; ghost member shows resource id.
     expect(await screen.findByText('Launch research')).toBeTruthy()
     expect(screen.getAllByText('Maia').length).toBeGreaterThanOrEqual(2) // owner picker + member agent badge
@@ -192,7 +233,7 @@ describe('WorkspacesView', () => {
 
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {
     renderPage()
-    fireEvent.click(await screen.findByText('Launch'))
+    await openLaunch()
     fireEvent.click(await screen.findByRole('button', { name: 'Add a chat' }))
     const select = (await screen.findAllByRole('combobox'))[1]
     fireEvent.change(select, { target: { value: 'ses-2' } })
@@ -205,7 +246,7 @@ describe('WorkspacesView', () => {
 
   it('adding a remote room takes over authority before filing under the owner', async () => {
     renderPage()
-    fireEvent.click(await screen.findByText('Launch'))
+    await openLaunch()
     fireEvent.click(await screen.findByRole('button', { name: 'Add a room' }))
     // Comboboxes: [0] owner select, [1] room picker (chat picker closed).
     const selects = await screen.findAllByRole('combobox')
@@ -217,13 +258,60 @@ describe('WorkspacesView', () => {
     expect(add.params).toMatchObject({ kind: 'room', connection_id: 'inst-local', resource_id: 'room-remote' })
   })
 
-  it('creates a workspace from the inline form', async () => {
+  it('creates a workspace from the sidebar action', async () => {
     renderPage()
-    await screen.findByText('Launch')
+    await screen.findByRole('button', { name: 'Launch' })
+    fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
     fireEvent.change(screen.getByPlaceholderText('Launch prep'), { target: { value: 'Trip' } })
     fireEvent.change(screen.getByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/), { target: { value: 'Book flights' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.create')).toBe(true))
-    expect(await screen.findByText('Trip')).toBeTruthy()
+    expect((await screen.findAllByText('Trip')).length).toBeGreaterThan(0)
+  })
+
+  it('toggles the sidebar panel from the overlay chrome at wide widths', async () => {
+    const { container } = renderPage()
+    await screen.findByRole('button', { name: 'Launch' })
+    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+  })
+
+  it('opens the page sidebar sheet from the compact navigation menu button', async () => {
+    $widthClass.set('compact')
+    const { container } = renderPage()
+    await screen.findByText(/Ship Friday/)
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+
+    const menu = screen.getByRole('button', { name: en.simplifiedAgents.showPanel })
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(menu)
+    expect($shellSheet.get()).toBe('page')
+    expect(await screen.findByRole('button', { name: 'Launch' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }).getAttribute('aria-expanded')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    expect($shellSheet.get()).toBeNull()
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+  })
+
+  it('toggles the sidebar sheet from the chrome toggle at medium widths', async () => {
+    $widthClass.set('medium')
+    const { container } = renderPage()
+    await screen.findByText(/Ship Friday/)
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect($shellSheet.get()).toBe('page')
+    expect(await screen.findByRole('button', { name: 'Launch' })).toBeTruthy()
+    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    expect($shellSheet.get()).toBeNull()
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
   })
 })

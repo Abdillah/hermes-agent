@@ -1,0 +1,588 @@
+/* Workspaces (design/20261226-workspaces.md): the rail destination laid out like Chats — a
+   sidebar panel at the stage's leading edge and the workspace stage past it. Base rules keep
+   classic's cards and rows legible; the gated block below is the Portal page contract. */
+
+.workspaces-classic {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-y: auto;
+  padding-block: 0.5rem;
+}
+
+.workspaces-classic-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.workspaces-owner {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.workspaces-owner-label {
+  color: var(--ui-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.workspaces-select {
+  width: 100%;
+  min-height: 2rem;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 0.5rem;
+  background-color: var(--ui-bg-card);
+  color: var(--ui-text-primary);
+  font-size: 0.8125rem;
+  padding-inline: 0.625rem;
+}
+
+.workspaces-error {
+  margin: 0;
+  color: var(--portal-text-danger, var(--ui-text-primary));
+  font-size: 0.875rem;
+}
+
+.workspaces-notice,
+.workspaces-status {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: 0.875rem;
+}
+
+.workspaces-form-card,
+.workspaces-card {
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 0.5rem;
+  background: var(--ui-bg-card);
+  padding: 0.75rem 1rem;
+}
+
+.workspaces-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.workspaces-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.workspaces-field-label {
+  color: var(--ui-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.workspaces-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workspaces-detail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.workspaces-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.workspaces-section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workspaces-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--ui-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.workspaces-section-chevron {
+  opacity: 0.6;
+}
+
+.workspaces-count {
+  color: var(--ui-text-tertiary);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.workspaces-section-action {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+
+.workspaces-goal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.workspaces-goal-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.workspaces-empty-line {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.workspaces-chat-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.workspaces-chat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.workspaces-chat-agent {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+
+.workspaces-chat-agent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaces-avatar {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--ui-bg-quaternary);
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
+.workspaces-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+}
+
+.workspaces-row:not(.workspaces-row-ghost):hover {
+  background: var(--ui-row-hover-background);
+}
+
+.workspaces-row-ghost {
+  border: 1px dashed var(--ui-stroke-tertiary);
+}
+
+.workspaces-row-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaces-row-title:hover {
+  text-decoration: underline;
+}
+
+.workspaces-row-id {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  opacity: 0.65;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaces-row-meta {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  opacity: 0.55;
+}
+
+.workspaces-row-sub {
+  display: block;
+  overflow: hidden;
+  font-size: 0.75rem;
+  opacity: 0.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaces-row-remove {
+  flex-shrink: 0;
+}
+
+.workspaces-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  flex-shrink: 0;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 9999px;
+}
+
+.workspaces-dot[data-tone='active'] {
+  border-color: transparent;
+  background: var(--portal-status-online);
+}
+
+.workspaces-dot[data-tone='unread'] {
+  border-color: transparent;
+  background: var(--portal-status-pending);
+}
+
+.workspaces-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.workspaces-room-icon {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 0.375rem;
+}
+
+.workspaces-room-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.workspaces-add-select {
+  margin-top: 0.25rem;
+}
+
+.workspaces-danger {
+  display: flex;
+}
+
+.workspaces-delete {
+  opacity: 0.7;
+}
+
+/* ── Portal page (redesigned shell): Chats-like two-pane stage ─────────────────────────────── */
+
+:root[data-shell='portal'] [data-page-surface] .management-panel.workspaces-page {
+  position: relative;
+  max-width: none;
+  padding-block: var(--portal-page-top) var(--portal-page-end-space);
+  padding-inline: 0;
+  font-family: var(--portal-font-body);
+}
+
+/* Hand the stage paddings to the scrolling stage so its cards can bleed without the outer panel
+   clipping them (same contract as the Agents directory and an agent's page). */
+:root[data-shell='portal']
+  [data-page-surface]
+  .management-panel.workspaces-page.page-stage:has(> .workspaces-stage) {
+  --page-stage-scrollbar: var(--portal-page-scrollbar-gutter);
+
+  padding: 0;
+}
+
+:root[data-shell='portal']
+  [data-page-surface]
+  .management-panel.workspaces-page.page-stage
+  > .workspaces-stage {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--portal-page-top) var(--portal-page-end-space);
+  padding-inline: var(--page-stage-pad-start) var(--page-stage-pad-end);
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Compact page overlays open under the 48px navigation row, which owns the top band. */
+@media (max-width: 639.98px) {
+  :root[data-shell='portal']
+    [data-page-surface]
+    .management-panel.workspaces-page.page-stage:has(> .workspaces-stage) {
+    --page-stage-scrollbar: 0px;
+  }
+
+  :root[data-shell='portal']
+    [data-page-surface]
+    .management-panel.workspaces-page.page-stage
+    > .workspaces-stage {
+    padding-block-start: 0;
+    scrollbar-gutter: auto;
+  }
+}
+
+:root[data-shell='portal'] .workspaces-owner-label {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-caption-size);
+  font-weight: var(--portal-weight-medium);
+  letter-spacing: var(--portal-tracking-caption);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+:root[data-shell='portal'] .page-sidebar-panel .workspaces-owner {
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+}
+
+:root[data-shell='portal'] .workspaces-select {
+  min-height: var(--portal-row-chrome);
+  border-color: var(--portal-stroke-field);
+  border-radius: var(--portal-radius-control);
+  background-color: var(--portal-surface-field);
+  color: var(--portal-text-primary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+  padding-inline: 0.75rem;
+}
+
+:root[data-shell='portal'] .workspaces-select:hover {
+  border-color: var(--portal-stroke-strong);
+}
+
+:root[data-shell='portal'] .workspaces-select:focus-visible {
+  border-color: var(--portal-text-brand);
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-offset);
+}
+
+:root[data-shell='portal'] .workspaces-select option {
+  background-color: var(--portal-surface-elevated);
+  color: var(--portal-text-primary);
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-field-label {
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-form-actions {
+  gap: 0.75rem;
+}
+
+:root[data-shell='portal'] .workspaces-detail {
+  gap: 2rem;
+}
+
+:root[data-shell='portal'] .workspaces-section {
+  gap: 0.75rem;
+}
+
+:root[data-shell='portal'] .workspaces-section-toggle {
+  color: var(--portal-text-primary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-section-size);
+  font-weight: var(--portal-weight-semibold);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-section-chevron {
+  color: var(--portal-text-quaternary);
+}
+
+:root[data-shell='portal'] .workspaces-count,
+:root[data-shell='portal'] .workspaces-row-meta,
+:root[data-shell='portal'] .workspaces-row-sub {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-meta-size);
+  line-height: 1.4;
+  opacity: 1;
+}
+
+:root[data-shell='portal'] .workspaces-goal-text {
+  color: var(--portal-text-primary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.5;
+}
+
+:root[data-shell='portal'] .workspaces-goal-form {
+  gap: 0.75rem;
+}
+
+:root[data-shell='portal'] .workspaces-empty-line {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-chat-groups {
+  gap: 1.25rem;
+}
+
+:root[data-shell='portal'] .workspaces-chat-agent {
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-meta-size);
+  font-weight: var(--portal-weight-medium);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-avatar {
+  background: var(--portal-surface-control);
+  color: var(--portal-text-secondary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-micro-size);
+  font-weight: var(--portal-weight-semibold);
+}
+
+:root[data-shell='portal'] .workspaces-row {
+  min-height: calc(var(--portal-row-panel) - 2 * var(--portal-row-trim, 0px));
+  gap: 0.625rem;
+  padding-block: calc(0.5rem - var(--portal-row-trim, 0px));
+  border-radius: var(--portal-radius-control);
+}
+
+:root[data-shell='portal'] .workspaces-row:not(.workspaces-row-ghost):hover {
+  background: var(--portal-surface-row-hover);
+}
+
+:root[data-shell='portal'] .workspaces-row-ghost {
+  border-color: var(--portal-stroke-hairline);
+  color: var(--portal-text-tertiary);
+}
+
+:root[data-shell='portal'] .workspaces-row-title {
+  color: var(--portal-text-primary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-row-title:focus-visible {
+  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
+  outline-offset: var(--portal-focus-ring-offset);
+}
+
+:root[data-shell='portal'] .workspaces-row-id {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-meta-size);
+  opacity: 1;
+}
+
+:root[data-shell='portal'] .workspaces-dot {
+  background: transparent;
+  border-color: var(--portal-stroke-strong);
+}
+
+:root[data-shell='portal'] .workspaces-dot[data-tone='unread'] {
+  background: var(--portal-status-pending);
+  border-color: transparent;
+}
+
+:root[data-shell='portal'] .workspaces-dot[data-tone='active'] {
+  background: var(--portal-status-online);
+  border-color: transparent;
+}
+
+:root[data-shell='portal'] .workspaces-room-icon {
+  border-color: var(--portal-stroke-hairline);
+  background: var(--portal-surface-control);
+  color: var(--portal-text-secondary);
+}
+
+:root[data-shell='portal'] .workspaces-room-copy {
+  gap: 0.125rem;
+}
+
+:root[data-shell='portal'] .workspaces-row-remove {
+  color: var(--portal-text-tertiary);
+  opacity: 0.7;
+}
+
+:root[data-shell='portal'] .workspaces-row-remove:hover {
+  color: var(--portal-text-primary);
+  opacity: 1;
+}
+
+/* Row actions stay quiet until the row is hovered or focused, and always show on touch. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-shell='portal'] .workspaces-row:not(:hover) .workspaces-row-remove:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-status,
+:root[data-shell='portal'] .workspaces-page .workspaces-error,
+:root[data-shell='portal'] .workspaces-page .workspaces-notice {
+  margin: 0;
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-status,
+:root[data-shell='portal'] .workspaces-page .workspaces-notice {
+  color: var(--portal-text-tertiary);
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-error {
+  color: var(--portal-text-danger);
+}
+
+:root[data-shell='portal'] .workspaces-page .workspaces-empty {
+  margin-top: 0.25rem;
+}
+
+:root[data-shell='portal'] .workspaces-delete {
+  color: var(--portal-text-tertiary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-meta-size);
+  opacity: 1;
+}
+
+:root[data-shell='portal'] .workspaces-delete:hover {
+  color: var(--portal-text-danger);
+}

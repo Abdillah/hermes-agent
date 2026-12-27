@@ -45,7 +45,7 @@ export function CompactNavButton({ label, onToggle, open }: CompactNavButtonProp
 /** The 48px row a page header opens with at compact width: the menu button before the title.
  *  Children follow the button in the same row (a detail page's Back, for instance). The row is
  *  CSS-gated to compact widths; callers may pass it unconditionally. */
-export function CompactNavRow({ children }: { children?: ReactNode }) {
+export function CompactNavRow({ children, nav }: { children?: ReactNode; nav?: CompactNavButtonProps }) {
   const compact = useStore($widthClass) === 'compact'
 
   if (!compact) {
@@ -54,7 +54,7 @@ export function CompactNavRow({ children }: { children?: ReactNode }) {
 
   return (
     <div className="portal-compact-nav-row" data-slot="compact-nav-row">
-      <CompactNavButton />
+      <CompactNavButton {...nav} />
       {children}
     </div>
   )

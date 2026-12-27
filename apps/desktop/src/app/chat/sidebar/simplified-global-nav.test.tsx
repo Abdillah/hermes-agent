@@ -355,6 +355,23 @@ describe('the open destination folds its own panel (Figma 1054:20985 / 1054:2166
     fireEvent.click(capabilities)
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ route: '/capabilities' }))
   })
+
+  it('folds and reopens the Workspaces page panel from its rail button without leaving the page', () => {
+    $widthClass.set('wide')
+    const navigate = mount('/workspaces', <PanelPage />)
+    const workspaces = screen.getByRole('button', { name: 'Workspaces' })
+
+    expect(workspaces.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(workspaces)
+    expect($sidebarOpen.get()).toBe(false)
+    expect(workspaces.getAttribute('aria-expanded')).toBe('false')
+    expect(navigate).not.toHaveBeenCalled()
+
+    fireEvent.click(workspaces)
+    expect($sidebarOpen.get()).toBe(true)
+    expect(workspaces.getAttribute('aria-expanded')).toBe('true')
+    expect(navigate).not.toHaveBeenCalled()
+  })
 })
 
 /** The pointer handlers live on the handle, but releases are observed on the window. */

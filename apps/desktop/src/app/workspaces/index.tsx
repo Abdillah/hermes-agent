@@ -1,18 +1,34 @@
+import './workspaces.css'
+
 import { useStore } from '@nanostores/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { agentOwner, type SimplifiedAgent, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
+import { PageSidebarList, PageSidebarPanel, PageSidebarRow, togglePageSidebar } from '@/app/overlays/page-sidebar'
+import { Panel, PanelHeader } from '@/app/overlays/panel'
+import { $widthClass } from '@/app/redesign/breakpoints'
+import { PageCard } from '@/app/redesign/page-section'
 import { sessionRoute } from '@/app/routes'
+import { $shellSheet } from '@/app/shell/shell-sheet'
+import { TitlebarIcon } from '@/app/shell/titlebar-icon'
+import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
+import { useI18n } from '@/i18n'
 import { bindGatewayGroupRoom, useGatewayGroupRooms } from '@/plugins/hermes-bots/canonical-group-registry'
 import { canonicalGroupRequest } from '@/plugins/hermes-bots/canonical-groups'
 import { openGroupChat } from '@/plugins/hermes-bots/group-chat-view'
 import type { AgentSidebarOwner } from '@/store/agent-sidebar-preferences'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { requestGatewayForAgent } from '@/store/gateway'
+import { $sidebarOpen } from '@/store/layout'
 import { $sessions, sessionPinId } from '@/store/session'
+import { usePortalShell } from '@/store/shell-variant'
 
 import { connectionForInstallId, installIdForConnection } from './resolve'
 import { useWorkspacesCopy } from './workspaces-copy'
@@ -65,13 +81,46 @@ function compactAgo(epochSeconds: number | null | undefined): string {
   return `${Math.floor(hours / 24)}d`
 }
 
+/** The Chats sidebar's sidebar-toggle control (portal): hides or brings back the page panel. */
+function WorkspacesPanelToggle({ open }: { open: boolean }) {
+  const { t } = useI18n()
+  const label = open ? t.simplifiedAgents.hidePanel : t.simplifiedAgents.showPanel
+
+  return (
+    <Tip label={label} placement="toolbar">
+      <Button
+        aria-expanded={open}
+        aria-label={label}
+        className="portal-chrome-button"
+        data-slot="workspaces-panel-toggle"
+        onClick={togglePageSidebar}
+        onPointerDown={event => event.stopPropagation()}
+        size="icon-titlebar"
+        type="button"
+        variant="ghost"
+      >
+        <TitlebarIcon name={open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
+      </Button>
+    </Tip>
+  )
+}
+
 export function WorkspacesView({ onClose }: WorkspacesViewProps) {
   const copy = useWorkspacesCopy()
+  const { t } = useI18n()
   const navigate = useNavigate()
+  const portal = usePortalShell()
   const sessions = useStore($sessions)
   const registry = useStore($connectionsRegistry)
   const { agents } = useSimplifiedAgents(sessions)
   const rooms = useGatewayGroupRooms()
+  const widthClass = useStore($widthClass)
+  const sidebarDocked = useStore($sidebarOpen)
+  const openSheet = useStore($shellSheet)
+  const ownerSelectId = useId()
+
+  // Mirrors usePageSidebarOpen(): docked on wide, the page sheet below it.
+  const panelOpen = widthClass === 'wide' ? sidebarDocked : openSheet === 'page'
 
   const [ownerKey, setOwnerKey] = useState<string>('')
   const owners = useMemo(() => {
@@ -93,9 +142,9 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
 
   const [workspaces, setWorkspaces] = useState<WorkspaceWire[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const installIdFor = useCallback(
@@ -120,6 +169,7 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }, [owner])
 
@@ -130,23 +180,42 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
   loadRef.current = load
   useEffect(() => {
     setSelectedId(null)
+    setCreating(false)
+    setLoaded(false)
     void loadRef.current()
   }, [ownerKeyStr])
 
   const selected = workspaces.find(w => w.id === selectedId) ?? null
 
   // Auto-select the first workspace once loaded; an empty owner opens the
-  // creation prompt immediately (the switcher's create entry does the same later).
+  // creation prompt once the list actually came back empty.
   useEffect(() => {
-    if (!loading && workspaces.length === 0) {
+    if (loaded && !loading && !error && workspaces.length === 0) {
       setCreating(true)
     }
-  }, [loading, workspaces.length])
+  }, [error, loaded, loading, workspaces.length])
   useEffect(() => {
     if (!selectedId && workspaces.length > 0) {
       setSelectedId(workspaces[0].id)
     }
   }, [selectedId, workspaces])
+
+  const dismissPanelSheet = () => {
+    if (openSheet === 'page') {
+      $shellSheet.set(null)
+    }
+  }
+
+  const openCreate = () => {
+    setCreating(true)
+    dismissPanelSheet()
+  }
+
+  const selectWorkspace = (id: string) => {
+    setCreating(false)
+    setSelectedId(id)
+    dismissPanelSheet()
+  }
 
   const rpc = useCallback(async (method: string, params: Record<string, unknown>) => {
     if (!owner) {throw new Error('no owner')}
@@ -333,133 +402,175 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
 
   if (!owner) {
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <Panel onClose={onClose}>
+        <PanelHeader subtitle={copy.subtitle} title={copy.title} />
         <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm opacity-70 sm:p-6">
           <p>—</p>
         </div>
-      </div>
+      </Panel>
     )
   }
 
+  const ownerOptions = owners.map(a => {
+    const o = agentOwner(a)
+    const key = JSON.stringify([o.connectionId, o.profile])
+    return <option key={key} value={key}>{a.label} · {a.gateway}</option>
+  })
+  const ownerValue = ownerKey || ownerKeyStr
+  const selectOwner = (
+    <select
+      aria-label={ownerAgent?.label}
+      className="workspaces-select"
+      id={portal ? ownerSelectId : undefined}
+      onChange={e => setOwnerKey(e.target.value)}
+      value={ownerValue}
+    >
+      {ownerOptions}
+    </select>
+  )
+
+  const heading = creating
+    ? { title: copy.createTitle }
+    : selected
+      ? { title: selected.name }
+      : { title: copy.title }
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Keep in sync with OVERLAY_TOP_CLEARANCE in app/overlays/overlay-view.tsx */}
-      <header className="shrink-0 px-4 pt-[calc(var(--titlebar-height)/2-0.4375rem)] sm:px-6">
-        <h1 className="text-2xl font-semibold">{copy.title}</h1>
-        <p className="mt-1 text-sm opacity-70">{copy.subtitle}</p>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
-          {/* Workspace switcher — peer of Chats' New-chat row; create lives here too. */}
-          <div className="relative">
-            <button
-              className="flex w-full items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 text-left text-sm hover:bg-white/10"
-              onClick={() => setSwitcherOpen(v => !v)}
-              type="button"
-            >
-              <Codicon name="folder-library" />
-              <span className="truncate font-medium">{selected?.name ?? copy.createTitle}</span>
-              <Codicon className="ml-auto shrink-0 opacity-60" name="chevron-down" />
-            </button>
-            {switcherOpen && (
-              <>
-                <div className="fixed inset-0 z-10" onClick={() => setSwitcherOpen(false)} />
-                <div className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border border-white/10 bg-[#14141c] p-1 shadow-xl">
-                  {workspaces.filter(w => !w.archived).map(w => (
-                    <button
-                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-white/10"
-                      key={w.id}
-                      onClick={() => { setSelectedId(w.id); setSwitcherOpen(false) }}
-                      type="button"
-                    >
-                      <span className="truncate">{w.name}</span>
-                      {w.id === selected?.id && <Codicon className="ml-auto shrink-0" name="check" />}
-                    </button>
-                  ))}
-                  <div className="mx-2 my-1 border-t border-white/10" />
-                  <button
-                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-white/10"
-                    onClick={() => { setCreating(true); setSwitcherOpen(false) }}
-                    type="button"
-                  >
-                    <Codicon name="plus" /> {copy.createTitle}
-                  </button>
-                </div>
-              </>
-            )}
+    <Panel
+      compactNav={
+        portal && widthClass === 'compact'
+          ? {
+              label: panelOpen ? t.simplifiedAgents.hidePanel : t.simplifiedAgents.showPanel,
+              onToggle: togglePageSidebar,
+              open: panelOpen
+            }
+          : undefined
+      }
+      contentClassName="workspaces-page page-stage"
+      onClose={onClose}
+      titlebarActions={portal && widthClass !== 'compact' ? <WorkspacesPanelToggle open={panelOpen} /> : undefined}
+    >
+      {portal && (
+        <PageSidebarPanel
+          action={
+            <Button className="new-agent-row" onClick={openCreate} variant="secondary">
+              <Codicon name="add" />
+              <span className="new-agent-row-label">{copy.createTitle}</span>
+            </Button>
+          }
+          title={copy.title}
+        >
+          <div className="workspaces-owner">
+            <label className="workspaces-owner-label" htmlFor={ownerSelectId}>{ownerAgent?.label}</label>
+            {selectOwner}
           </div>
-
-          <label className="block text-xs uppercase opacity-60">
-            {ownerAgent?.label}
-            <select
-              className="mt-1 block w-full rounded border bg-transparent px-2 py-1 text-sm normal-case"
-              onChange={e => setOwnerKey(e.target.value)}
-              value={ownerKey || JSON.stringify([owner.connectionId, owner.profile])}
-            >
-              {owners.map(a => {
-                const o = agentOwner(a)
-                const key = JSON.stringify([o.connectionId, o.profile])
-                return <option key={key} value={key}>{a.label} · {a.gateway}</option>
-              })}
-            </select>
-          </label>
-
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          {notice && <p className="text-sm opacity-70">{notice} — {copy.takeoverDeferred}</p>}
-          {loading && workspaces.length === 0 && <p className="text-sm opacity-60">…</p>}
-
-          {creating && (
-            <CreateWorkspaceForm
-              copy={copy}
-              onCancel={() => setCreating(false)}
-              onCreate={async (name, goal) => {
-                const res = await rpc('workspaces.create', { name, goal }) as { workspace?: WorkspaceWire }
-                setCreating(false)
-                await load()
-                if (res.workspace?.id) {
-                  setSelectedId(res.workspace.id)
-                }
-              }}
-            />
-          )}
-
-      {selected && (
-        <WorkspaceDetail
-          agentLabel={(m) => agentForMember(m)?.label ?? m.profile}
-          copy={copy}
-          onAddChat={row => void addChat(selected, row)}
-          onAddRoom={r => void addRoom(selected, r)}
-          onDelete={async () => {
-            await rpc('workspaces.delete', { id: selected.id })
-            setSelectedId(null)
-            await load()
-          }}
-          onOpenChat={row => { onClose(); void navigate(sessionRoute(row.id)) }}
-          onOpenRoom={room => { onClose(); openGroupChat(bindGatewayGroupRoom(room), 'key') }}
-          onReconcile={() => void reconcileWorkspace(selected)}
-          onRemoveChat={m => void removeChat(selected, m)}
-          onRemoveRoom={m => void removeRoom(selected, m)}
-          onSaveGoal={async goal => {
-            await rpc('workspaces.update', { id: selected.id, goal })
-            const updated = { ...selected, goal }
-            await Promise.allSettled(
-              selected.members.filter(m => m.kind === 'chat').map(m => {
-                const row = rowForChatMember(m)
-                return row ? setGoalForChat(updated, row) : Promise.resolve()
-              })
-            )
-            await load()
-          }}
-          resolveChat={rowForChatMember}
-          resolveRoom={(m) => rooms.find(r => r.room.room_id === m.resource_id && installIdFor(r.binding.connectionId) === m.connection_id)}
-          rooms={rooms}
-          sessions={sessions.filter(r => !r.hidden && !r.archived)}
-          workspace={selected}
-        />
+          <PageSidebarList>
+            {workspaces.map(ws => (
+              <PageSidebarRow
+                aria-label={ws.name}
+                current={!creating && ws.id === selectedId}
+                key={ws.id}
+                onClick={() => selectWorkspace(ws.id)}
+              >
+                <Codicon aria-hidden className="page-sidebar-glyph" name="folder-library" />
+                <span className="min-w-0 flex-1 truncate">{ws.name}</span>
+                <span className="page-sidebar-meta">{ws.members.length}</span>
+              </PageSidebarRow>
+            ))}
+          </PageSidebarList>
+        </PageSidebarPanel>
       )}
-        </div>
+
+      <div className={portal ? 'workspaces-stage' : 'workspaces-classic'} data-scrolls={portal ? '' : undefined}>
+        {!portal && (
+          <div className="workspaces-classic-bar">
+            <label className="workspaces-owner">
+              <span className="workspaces-owner-label">{ownerAgent?.label}</span>
+              {selectOwner}
+            </label>
+            {workspaces.length > 0 && (
+              <select
+                aria-label={copy.title}
+                className="workspaces-select"
+                onChange={e => selectWorkspace(e.target.value)}
+                value={selectedId ?? ''}
+              >
+                {workspaces.map(ws => (
+                  <option key={ws.id} value={ws.id}>{ws.name}</option>
+                ))}
+              </select>
+            )}
+            <Button onClick={openCreate} variant="secondary">
+              <Codicon name="add" />
+              {copy.createTitle}
+            </Button>
+          </div>
+        )}
+
+        <PanelHeader subtitle={copy.subtitle} title={heading.title} />
+
+        {error && <p className="workspaces-error" role="alert">{error}</p>}
+        {notice && <p className="workspaces-notice">{notice} — {copy.takeoverDeferred}</p>}
+
+        {creating ? (
+          <CreateWorkspaceForm
+            copy={copy}
+            onCancel={() => setCreating(false)}
+            onCreate={async (name, goal) => {
+              const res = await rpc('workspaces.create', { name, goal }) as { workspace?: WorkspaceWire }
+              setCreating(false)
+              await load()
+              if (res.workspace?.id) {
+                setSelectedId(res.workspace.id)
+              }
+            }}
+          />
+        ) : selected ? (
+          <WorkspaceDetail
+            agentLabel={(m) => agentForMember(m)?.label ?? m.profile}
+            copy={copy}
+            key={selected.id}
+            onAddChat={row => void addChat(selected, row)}
+            onAddRoom={r => void addRoom(selected, r)}
+            onDelete={async () => {
+              await rpc('workspaces.delete', { id: selected.id })
+              setSelectedId(null)
+              await load()
+            }}
+            onOpenChat={row => { onClose(); void navigate(sessionRoute(row.id)) }}
+            onOpenRoom={room => { onClose(); openGroupChat(bindGatewayGroupRoom(room), 'key') }}
+            onReconcile={() => void reconcileWorkspace(selected)}
+            onRemoveChat={m => void removeChat(selected, m)}
+            onRemoveRoom={m => void removeRoom(selected, m)}
+            onSaveGoal={async goal => {
+              await rpc('workspaces.update', { id: selected.id, goal })
+              const updated = { ...selected, goal }
+              await Promise.allSettled(
+                selected.members.filter(m => m.kind === 'chat').map(m => {
+                  const row = rowForChatMember(m)
+                  return row ? setGoalForChat(updated, row) : Promise.resolve()
+                })
+              )
+              await load()
+            }}
+            resolveChat={rowForChatMember}
+            resolveRoom={(m) => rooms.find(r => r.room.room_id === m.resource_id && installIdFor(r.binding.connectionId) === m.connection_id)}
+            rooms={rooms}
+            sessions={sessions.filter(r => !r.hidden && !r.archived)}
+            workspace={selected}
+          />
+        ) : loading ? (
+          <p className="workspaces-status">…</p>
+        ) : (
+          <EmptyState
+            action={<Button onClick={openCreate} variant="secondary">{copy.create}</Button>}
+            className="workspaces-empty"
+            description={copy.emptyWorkspaces}
+            title={copy.title}
+          />
+        )}
       </div>
-    </div>
+    </Panel>
   )
 }
 
@@ -474,52 +585,47 @@ function CreateWorkspaceForm(props: {
   const [busy, setBusy] = useState(false)
 
   return (
-    <form
-      className="space-y-3 rounded-lg border border-white/10 bg-white/[0.03] p-4"
-      onSubmit={e => {
-        e.preventDefault()
-        if (!name.trim() || busy) {
-          return
-        }
-        setBusy(true)
-        void props.onCreate(name.trim(), goal).finally(() => setBusy(false))
-      }}
-    >
-      <h2 className="text-sm font-medium">{copy.createTitle}</h2>
-      <label className="block text-xs opacity-70">
-        {copy.nameLabel}
-        <input
-          className="mt-1 block w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-sm"
-          maxLength={25}
-          onChange={e => setName(e.target.value)}
-          placeholder={copy.namePlaceholder}
-          value={name}
-        />
-      </label>
-      <label className="block text-xs opacity-70">
-        {copy.goalLabel}
-        <textarea
-          className="mt-1 block w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-sm"
-          maxLength={500}
-          onChange={e => setGoal(e.target.value)}
-          placeholder={copy.goalPlaceholder}
-          rows={3}
-          value={goal}
-        />
-      </label>
-      <div className="flex gap-2">
-        <button
-          className="rounded border border-white/15 px-3 py-1.5 text-sm disabled:opacity-40"
-          disabled={!name.trim() || busy}
-          type="submit"
-        >
-          {copy.create}
-        </button>
-        <button className="px-3 py-1.5 text-sm opacity-70 hover:opacity-100" onClick={props.onCancel} type="button">
-          {copy.cancel}
-        </button>
-      </div>
-    </form>
+    <PageCard as="section" className="workspaces-form-card">
+      <form
+        className="workspaces-form"
+        onSubmit={e => {
+          e.preventDefault()
+          if (!name.trim() || busy) {
+            return
+          }
+          setBusy(true)
+          void props.onCreate(name.trim(), goal).finally(() => setBusy(false))
+        }}
+      >
+        <label className="workspaces-field">
+          <span className="workspaces-field-label">{copy.nameLabel}</span>
+          <Input
+            maxLength={25}
+            onChange={e => setName(e.target.value)}
+            placeholder={copy.namePlaceholder}
+            value={name}
+          />
+        </label>
+        <label className="workspaces-field">
+          <span className="workspaces-field-label">{copy.goalLabel}</span>
+          <Textarea
+            maxLength={500}
+            onChange={e => setGoal(e.target.value)}
+            placeholder={copy.goalPlaceholder}
+            rows={3}
+            value={goal}
+          />
+        </label>
+        <div className="workspaces-form-actions">
+          <Button disabled={!name.trim() || busy} type="submit">
+            {copy.create}
+          </Button>
+          <Button onClick={props.onCancel} type="button" variant="ghost">
+            {copy.cancel}
+          </Button>
+        </div>
+      </form>
+    </PageCard>
   )
 }
 
@@ -531,17 +637,13 @@ function SectionHeader(props: {
   open: boolean
 }) {
   return (
-    <div className="flex items-center gap-1">
-      <button
-        className="flex items-center gap-1.5 text-[13px] font-medium"
-        onClick={props.onToggle}
-        type="button"
-      >
-        <Codicon className="opacity-60" name={props.open ? 'chevron-down' : 'chevron-right'} />
-        {props.label}
-        <span className="text-xs font-normal opacity-50">{props.count}</span>
+    <div className="workspaces-section-head">
+      <button className="workspaces-section-toggle" onClick={props.onToggle} type="button">
+        <Codicon aria-hidden className="workspaces-section-chevron" name={props.open ? 'chevron-down' : 'chevron-right'} />
+        <span>{props.label}</span>
+        <span className="workspaces-count">{props.count}</span>
       </button>
-      {props.action && <span className="ml-auto shrink-0">{props.action}</span>}
+      {props.action && <span className="workspaces-section-action">{props.action}</span>}
     </div>
   )
 }
@@ -599,29 +701,32 @@ function WorkspaceDetail(props: {
   }
 
   const removeButton = (onRemove: () => void) => (
-    <button
+    <Button
       aria-label={copy.remove}
-      className="shrink-0 rounded px-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+      className="workspaces-row-remove"
       onClick={onRemove}
+      size="icon-xs"
       type="button"
+      variant="ghost"
     >
       <Codicon name="close" />
-    </button>
+    </Button>
   )
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-2">
+    <div className="workspaces-detail">
+      <section className="workspaces-section">
         <SectionHeader
           action={(
-            <button
+            <Button
               aria-label={copy.goalLabel}
-              className="rounded px-1 opacity-70 hover:opacity-100"
               onClick={() => setEditingGoal(v => !v)}
+              size="icon-xs"
               type="button"
+              variant="ghost"
             >
               <Codicon name="edit" />
-            </button>
+            </Button>
           )}
           count={ws.goal.length}
           label={copy.goalLabel}
@@ -629,52 +734,52 @@ function WorkspaceDetail(props: {
           open={editingGoal}
         />
         {editingGoal ? (
-          <form
-            className="space-y-2"
-            onSubmit={e => {
-              e.preventDefault()
-              void props.onSaveGoal(goalDraft).then(() => setEditingGoal(false))
-            }}
-          >
-            <textarea
-              className="block w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-sm"
-              maxLength={500}
-              onChange={e => setGoalDraft(e.target.value)}
-              placeholder={copy.goalPlaceholder}
-              rows={3}
-              value={goalDraft}
-            />
-            <div className="flex gap-2">
-              <button className="rounded border border-white/15 px-3 py-1.5 text-sm" type="submit">
-                {copy.save}
-              </button>
-              <button
-                className="px-3 py-1.5 text-sm opacity-70 hover:opacity-100"
-                onClick={() => { setEditingGoal(false); setGoalDraft(ws.goal) }}
-                type="button"
-              >
-                {copy.cancel}
-              </button>
-            </div>
-          </form>
+          <PageCard as="section" className="workspaces-card">
+            <form
+              className="workspaces-goal-form"
+              onSubmit={e => {
+                e.preventDefault()
+                void props.onSaveGoal(goalDraft).then(() => setEditingGoal(false))
+              }}
+            >
+              <Textarea
+                maxLength={500}
+                onChange={e => setGoalDraft(e.target.value)}
+                placeholder={copy.goalPlaceholder}
+                rows={3}
+                value={goalDraft}
+              />
+              <div className="workspaces-form-actions">
+                <Button type="submit">{copy.save}</Button>
+                <Button
+                  onClick={() => { setEditingGoal(false); setGoalDraft(ws.goal) }}
+                  type="button"
+                  variant="ghost"
+                >
+                  {copy.cancel}
+                </Button>
+              </div>
+            </form>
+          </PageCard>
         ) : (
-          <p className="whitespace-pre-wrap rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5 text-sm">
-            {ws.goal || '—'}
-          </p>
+          <PageCard className="workspaces-card">
+            <p className="workspaces-goal-text">{ws.goal || '—'}</p>
+          </PageCard>
         )}
       </section>
 
-      <section className="space-y-2">
+      <section className="workspaces-section">
         <SectionHeader
           action={(
-            <button
+            <Button
               aria-label={copy.addChat}
-              className="rounded px-1 opacity-70 hover:opacity-100"
               onClick={() => setShowAddChat(v => !v)}
+              size="icon-xs"
               type="button"
+              variant="ghost"
             >
               <Codicon name="add" />
-            </button>
+            </Button>
           )}
           count={chatMembers.length}
           label={copy.chats}
@@ -684,59 +789,63 @@ function WorkspaceDetail(props: {
         {chatsOpen && (
           <>
             {chatMembers.length === 0 ? (
-              <p className="px-2 text-sm opacity-60">{copy.noMembers}</p>
+              <PageCard className="workspaces-card">
+                <p className="workspaces-empty-line">{copy.noMembers}</p>
+              </PageCard>
             ) : (
-              [...chatsByAgent.entries()].map(([label, members]) => (
-                <div className="space-y-0.5" key={label}>
-                  <div className="flex items-center gap-2 px-2 pt-2 text-sm">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-medium">
-                      {label.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="truncate">{label}</span>
-                    <span className="text-xs opacity-50">{members.length}</span>
-                  </div>
-                  {members.map(m => {
-                    const row = props.resolveChat(m)
-                    if (!row) {
+              <PageCard className="workspaces-card workspaces-chat-groups">
+                {[...chatsByAgent.entries()].map(([label, members]) => (
+                  <div className="workspaces-chat-group" key={label}>
+                    <div className="workspaces-chat-agent">
+                      <span className="workspaces-avatar">{label.slice(0, 1).toUpperCase()}</span>
+                      <span className="workspaces-chat-agent-name">{label}</span>
+                      <span className="workspaces-count">{members.length}</span>
+                    </div>
+                    {members.map(m => {
+                      const row = props.resolveChat(m)
+                      if (!row) {
+                        return (
+                          <div
+                            className="workspaces-row workspaces-row-ghost"
+                            key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
+                          >
+                            <span className="workspaces-row-id">{m.resource_id}</span>
+                            <span className="workspaces-row-meta">{compactAgo(undefined)}</span>
+                            {removeButton(() => props.onRemoveChat(m))}
+                          </div>
+                        )
+                      }
                       return (
                         <div
-                          className="group flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-2 text-sm"
+                          className="workspaces-row group"
                           key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
                         >
-                          <span className="truncate font-mono text-xs opacity-60">{m.resource_id}</span>
-                          <span className="ml-auto shrink-0 text-xs opacity-50">{compactAgo(undefined)}</span>
+                          <span
+                            className="workspaces-dot"
+                            data-tone={row.is_active ? 'active' : row.unread ? 'unread' : undefined}
+                          />
+                          <button
+                            className="workspaces-row-title"
+                            onClick={() => props.onOpenChat(row)}
+                            type="button"
+                          >
+                            {row.title || row.preview || row.id}
+                          </button>
+                          <span className="workspaces-row-meta">
+                            {compactAgo(row.last_active ?? row.started_at)}
+                          </span>
                           {removeButton(() => props.onRemoveChat(m))}
                         </div>
                       )
-                    }
-                    return (
-                      <div
-                        className="group flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm hover:bg-white/5"
-                        key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${row.is_active ? 'bg-emerald-400' : row.unread ? 'bg-amber-400' : 'border border-white/40'}`}
-                        />
-                        <button
-                          className="min-w-0 flex-1 truncate text-left hover:underline"
-                          onClick={() => props.onOpenChat(row)}
-                          type="button"
-                        >
-                          {row.title || row.preview || row.id}
-                        </button>
-                        <span className="shrink-0 text-xs opacity-50">
-                          {compactAgo(row.last_active ?? row.started_at)}
-                        </span>
-                        {removeButton(() => props.onRemoveChat(m))}
-                      </div>
-                    )
-                  })}
-                </div>
-              ))
+                    })}
+                  </div>
+                ))}
+              </PageCard>
             )}
             {showAddChat && addableChats.length > 0 && (
               <select
-                className="block w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-sm"
+                aria-label={copy.addChat}
+                className="workspaces-select workspaces-add-select"
                 defaultValue=""
                 onChange={e => {
                   const row = addableChats.find(r => r.id === e.target.value)
@@ -756,17 +865,18 @@ function WorkspaceDetail(props: {
         )}
       </section>
 
-      <section className="space-y-2">
+      <section className="workspaces-section">
         <SectionHeader
           action={(
-            <button
+            <Button
               aria-label={copy.addRoom}
-              className="rounded px-1 opacity-70 hover:opacity-100"
               onClick={() => setShowAddRoom(v => !v)}
+              size="icon-xs"
               type="button"
+              variant="ghost"
             >
               <Codicon name="add" />
-            </button>
+            </Button>
           )}
           count={roomMembers.length}
           label={copy.rooms}
@@ -776,48 +886,53 @@ function WorkspaceDetail(props: {
         {roomsOpen && (
           <>
             {roomMembers.length === 0 ? (
-              <p className="px-2 text-sm opacity-60">{copy.noMembers}</p>
+              <PageCard className="workspaces-card">
+                <p className="workspaces-empty-line">{copy.noMembers}</p>
+              </PageCard>
             ) : (
-              <div className="space-y-0.5">
-                {roomMembers.map(m => {
-                  const room = props.resolveRoom(m)
-                  const handles = room?.members.map(mm => mm.display_name || mm.handle || mm.member_id).filter(Boolean)
-                  return (
-                    <div
-                      className={`group flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm hover:bg-white/5 ${room ? '' : 'border border-dashed border-white/15'}`}
-                      key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/10">
-                        <Codicon name="people" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        {room ? (
-                          <button
-                            className="block w-full truncate text-left hover:underline"
-                            onClick={() => props.onOpenRoom(room)}
-                            type="button"
-                          >
-                            {room.name}
-                          </button>
-                        ) : (
-                          <span className="block truncate font-mono text-xs opacity-60">{m.resource_id}</span>
-                        )}
-                        <span className="block truncate text-xs opacity-50">
-                          {room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(m)}
+              <PageCard className="workspaces-card">
+                <div className="workspaces-rooms">
+                  {roomMembers.map(m => {
+                    const room = props.resolveRoom(m)
+                    const handles = room?.members.map(mm => mm.display_name || mm.handle || mm.member_id).filter(Boolean)
+                    return (
+                      <div
+                        className={room ? 'workspaces-row group' : 'workspaces-row workspaces-row-ghost'}
+                        key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
+                      >
+                        <span className="workspaces-room-icon">
+                          <Codicon name="people" />
                         </span>
-                      </span>
-                      <span className="shrink-0 text-xs opacity-50">
-                        {room ? compactAgo(room.updatedAt / 1000) : ''}
-                      </span>
-                      {removeButton(() => props.onRemoveRoom(m))}
-                    </div>
-                  )
-                })}
-              </div>
+                        <span className="workspaces-room-copy">
+                          {room ? (
+                            <button
+                              className="workspaces-row-title"
+                              onClick={() => props.onOpenRoom(room)}
+                              type="button"
+                            >
+                              {room.name}
+                            </button>
+                          ) : (
+                            <span className="workspaces-row-id">{m.resource_id}</span>
+                          )}
+                          <span className="workspaces-row-sub">
+                            {room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(m)}
+                          </span>
+                        </span>
+                        <span className="workspaces-row-meta">
+                          {room ? compactAgo(room.updatedAt / 1000) : ''}
+                        </span>
+                        {removeButton(() => props.onRemoveRoom(m))}
+                      </div>
+                    )
+                  })}
+                </div>
+              </PageCard>
             )}
             {showAddRoom && addableRooms.length > 0 && (
               <select
-                className="block w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-sm"
+                aria-label={copy.addRoom}
+                className="workspaces-select workspaces-add-select"
                 defaultValue=""
                 onChange={e => {
                   const room = addableRooms.find(r => r.room.room_id === e.target.value)
@@ -837,23 +952,24 @@ function WorkspaceDetail(props: {
         )}
       </section>
 
-      <div>
+      <div className="workspaces-danger">
         {confirmDelete ? (
-          <button
-            className="rounded border border-red-500/60 px-3 py-1.5 text-sm text-red-400"
+          <Button
             onClick={() => void props.onDelete()}
             type="button"
+            variant="destructiveOutline"
           >
             {copy.deleteWorkspace}?
-          </button>
+          </Button>
         ) : (
-          <button
-            className="text-xs opacity-60 hover:opacity-100"
+          <Button
+            className="workspaces-delete"
             onClick={() => setConfirmDelete(true)}
             type="button"
+            variant="ghost"
           >
             {copy.deleteWorkspace}
-          </button>
+          </Button>
         )}
       </div>
     </div>

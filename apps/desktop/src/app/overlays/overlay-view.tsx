@@ -2,7 +2,7 @@ import { useStore } from '@nanostores/react'
 import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useLayoutEffect, useRef } from 'react'
 
 import { $widthClass } from '@/app/redesign/breakpoints'
-import { CompactNavRow } from '@/app/shell/compact-nav'
+import { type CompactNavButtonProps, CompactNavRow } from '@/app/shell/compact-nav'
 import { useNativeWindowControlsReserve } from '@/app/shell/hooks/use-window-controls-overlay-width'
 import { ShellSheetScrim } from '@/app/shell/shell-sheet-view'
 import { TITLEBAR_HEIGHT } from '@/app/shell/titlebar'
@@ -89,6 +89,8 @@ interface OverlayViewProps {
    *  beside the card, not inside it — the card clips its own overflow. */
   edgeBadge?: ReactNode
   headerContent?: ReactNode
+  /** Override the compact (<640px) navigation row's menu button, for a page that owns a panel. */
+  compactNav?: CompactNavButtonProps
   /** Top-level rail pages (e.g. Routines) omit the floating top-right close button in Portal shell. */
   hideClose?: boolean
   rootClassName?: string
@@ -159,6 +161,7 @@ function OverlayBackButton({ onBack }: { onBack: () => void }) {
  *  floats over the page's first words at this width (HADESK-999). */
 function CompactOverlayChrome({
   closeLabel,
+  compactNav,
   edgeBadge,
   hideClose = false,
   onBack,
@@ -166,6 +169,7 @@ function CompactOverlayChrome({
   titlebarActions
 }: {
   closeLabel: string
+  compactNav?: CompactNavButtonProps
   edgeBadge?: ReactNode
   hideClose?: boolean
   onBack?: (() => void) | null
@@ -179,7 +183,7 @@ function CompactOverlayChrome({
         {edgeBadge && (
           <div className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">{edgeBadge}</div>
         )}
-        <CompactNavRow>
+        <CompactNavRow nav={compactNav}>
           {onBack && <OverlayBackButton onBack={onBack} />}
           <div className="ms-auto flex shrink-0 items-center gap-1.5" data-slot="overlay-chrome-end">
             {titlebarActions}
@@ -263,6 +267,7 @@ function PortalOverlayChrome({
 
 interface OverlayChromeProps {
   closeLabel: string
+  compactNav?: CompactNavButtonProps
   edgeBadge?: ReactNode
   headerContent?: ReactNode
   hideClose?: boolean
@@ -289,6 +294,7 @@ function OverlayCardChrome({ page, compact, inTile, ...props }: OverlayChromePro
     return (
       <CompactOverlayChrome
         closeLabel={props.closeLabel}
+        compactNav={props.compactNav}
         edgeBadge={props.edgeBadge}
         hideClose={props.hideClose}
         onBack={props.onBack}
@@ -330,6 +336,7 @@ function OverlayFloatingChrome({ page, compact, inTile, ...props }: OverlayChrom
 
 export function OverlayView({
   children,
+  compactNav,
   onClose,
   closeLabel = translateNow('common.close'),
   contentClassName,
@@ -451,6 +458,7 @@ export function OverlayView({
           <OverlayCardChrome
             closeLabel={closeLabel}
             compact={compact}
+            compactNav={compactNav}
             edgeBadge={edgeBadge}
             headerContent={headerContent}
             hideClose={hideClose}

@@ -2,6 +2,7 @@ import './panel.css'
 
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 
+import { type CompactNavButtonProps } from '@/app/shell/compact-nav'
 import { ActionsContextMenu, ActionsMenu, type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -40,22 +41,27 @@ interface PanelProps {
   // Root layout override (the card already fills the equidistant inset).
   className?: string
   closeLabel?: string
+  compactNav?: CompactNavButtonProps
   contentClassName?: string
   hideClose?: boolean
   onClose: () => void
+  titlebarActions?: ReactNode
 }
 
 export function Panel({
   children,
   className,
   closeLabel = translateNow('common.close'),
+  compactNav,
   contentClassName,
   hideClose = false,
-  onClose
+  onClose,
+  titlebarActions
 }: PanelProps) {
   return (
     <OverlayView
       closeLabel={closeLabel}
+      compactNav={compactNav}
       // Header title rides up next to the floating close button — see
       // OVERLAY_TOP_CLEARANCE, the shared clearance every overlay column uses.
       contentClassName={cn(
@@ -66,6 +72,7 @@ export function Panel({
       hideClose={hideClose}
       onClose={onClose}
       rootClassName={cn('flex h-full w-full flex-col', className)}
+      titlebarActions={titlebarActions}
     >
       {children}
     </OverlayView>

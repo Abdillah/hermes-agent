@@ -86,8 +86,8 @@ interface SimplifiedGlobalNavProps {
   footer?: ReactNode
 }
 
-/** Only Chats keeps a list panel beside the stage (HADESK-265 §6). */
-const PANEL_AREAS = new Set(['chat'])
+/** Only Chats and Workspaces keep a list panel beside the stage (HADESK-265 §6). */
+const PANEL_AREAS = new Set(['chat', 'workspaces'])
 /** Picking one of these in the rail lands on its top level, even when it is already on screen:
  *  Routines shows its list, not the routine opened last. */
 const RAIL_LANDINGS: Partial<Record<string, () => void>> = { cron: () => selectRoutine(null) }
