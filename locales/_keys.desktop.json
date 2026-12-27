@@ -4255,6 +4255,7 @@
     "redesign.newSession.blank",
     "redesign.newSession.blankHint",
     "redesign.newSession.chatScope",
+    "redesign.newSession.device",
     "redesign.overviewActions.copyPath",
     "redesign.overviewActions.defaultUnavailable",
     "redesign.overviewActions.disconnectedHelp",

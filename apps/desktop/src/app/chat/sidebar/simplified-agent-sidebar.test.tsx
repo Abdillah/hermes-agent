@@ -44,6 +44,7 @@ import {
   setSidebarOpen,
   SIDEBAR_SESSIONS_PAGE_SIZE
 } from '@/store/layout'
+import { resetPortalAgentDrill } from '@/store/portal-agent-drill'
 import {
   $portalCarriedSessions,
   $portalDetachedSessionIds,
@@ -87,6 +88,7 @@ import { deferred } from '@/test/deferred'
 import { makeSessionInfo } from '@/test/session-info'
 
 import { AGENT_CHAT_CAP } from './portal/agent-chat-cap'
+import { deviceScopeKey } from './portal/chat-scope'
 import { PortalSidebar } from './portal/portal-sidebar'
 import { $sessionListPinDragging } from './reorderable-list'
 import { $simplifiedPinnedRows } from './use-simplified-pin-writes'
@@ -161,6 +163,7 @@ describe('Portal sidebar', () => {
     // Existing fixtures exercise the All-agents overview (the default first-run scope is covered
     // by the dedicated scope tests below).
     $portalChatScope.set('all')
+    resetPortalAgentDrill()
     $sidebarAgentExpanded.set({})
     $sidebarAgentScroll.set(0)
     setPortalPreferred(true)
@@ -237,6 +240,8 @@ describe('Portal sidebar', () => {
     $openBotChat.set(null)
     $pendingBotOpen.set(null)
     $fleetRoster.set(null)
+    resetPortalAgentDrill()
+    $portalChatScope.set('all')
   })
   // A chat older than the loaded window, moved out of its project in this window, has no loaded row.
   it('lists an older chat moved out of its project under its agent until it is archived', () => {
@@ -2196,6 +2201,31 @@ describe('Portal sidebar', () => {
       expect(gatewayHeadings(view)).toEqual(['Alpha'])
       expect(screen.getByText(botsText().roster.groupChats)).toBeTruthy()
       expect(screen.getByText('Team')).toBeTruthy()
+    })
+
+    it('auto-drills a restored agent scope to that agent’s sessions', async () => {
+      setMachineFixture()
+      $portalChatScope.set(alphaResearch)
+      mount({ drillDown: true })
+
+      await waitFor(() => expect(screen.getByText('Alpha note')).toBeTruthy())
+      expect(screen.getByRole('button', { name: 'Back to agents' })).toBeTruthy()
+      expect(screen.queryByText('Beta note')).toBeNull()
+      expect(screen.queryByText('Regular chat')).toBeNull()
+    })
+
+    it('auto-drills a restored device scope to that device’s agent list and scopes its pins', async () => {
+      setMachineFixture()
+      $portalChatScope.set(deviceScopeKey('alpha'))
+      mount({ drillDown: true })
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Back to devices' })).toBeTruthy())
+      expect(screen.getByRole('button', { name: 'Chats from: Alpha' })).toBeTruthy()
+      expect(screen.queryByText('Alpha note')).toBeNull()
+      const pinned = within(screen.getByRole('region', { name: 'Pinned' }))
+      expect(pinned.getByText('Pinned alpha')).toBeTruthy()
+      expect(pinned.queryByText('Pinned beta')).toBeNull()
+      expect(pinned.queryByText('Pinned local')).toBeNull()
     })
   })
 

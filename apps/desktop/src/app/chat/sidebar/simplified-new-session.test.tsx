@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
@@ -15,6 +15,7 @@ import { $fleetRoster } from '@/store/fleet-roster'
 import * as metrics from '@/store/ia-metrics'
 import { previewInterfaceMode } from '@/store/interface-mode'
 import { $portalAgentAvatars, setPortalAgentAvatar } from '@/store/portal-agent-avatar'
+import { $portalAgentDrill, resetPortalAgentDrill } from '@/store/portal-agent-drill'
 import {
   $pendingPortalProjectForNewChat,
   armPortalProjectNewChat,
@@ -31,6 +32,7 @@ import { makeSessionInfo } from '@/test/session-info'
 
 import { type NewSessionPlacement, startNewSessionDrag } from '../new-session-drag'
 
+import { deviceScopeKey } from './portal/chat-scope'
 import { SimplifiedNewSession } from './simplified-new-session'
 import { rankNewSessionAgents } from './simplified-new-session-model'
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   $selectedStoredSessionId.set(null)
   $sessionTiles.set([])
   $portalChatScope.set(null)
+  resetPortalAgentDrill()
   $shellChoice.set(true)
   stubMenuDomApis()
   $apiRequestScope.set({ connectionId: 'alpha', profile: 'research' })
@@ -60,6 +63,7 @@ afterEach(() => {
   $selectedStoredSessionId.set(null)
   $sessionTiles.set([])
   $portalChatScope.set(null)
+  resetPortalAgentDrill()
   vi.restoreAllMocks()
   $shellChoice.set(false)
   $apiRequestScope.set({ connectionId: null, profile: null })
@@ -140,6 +144,59 @@ it('cancels without changing scope, and a scope pick retargets New chat without 
   expect(scopeButton().getAttribute('aria-label')).toContain('research · Beta')
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'beta', profile: 'research' })
+})
+
+it('renders devices with one-level-indented agent branches and drills to the selected scope', () => {
+  $fleetRoster.set({
+    primaryConnectionId: 'alpha',
+    sources: [
+      { connectionId: 'alpha', kind: 'remote', label: 'Alpha', reachable: true },
+      { connectionId: 'beta', kind: 'remote', label: 'Beta', reachable: true }
+    ],
+    agents: [
+      {
+        connectionId: 'alpha',
+        profile: 'research',
+        connectionLabel: 'Alpha',
+        connectionKind: 'remote',
+        handle: 'alpha::research'
+      },
+      {
+        connectionId: 'beta',
+        profile: 'research',
+        connectionLabel: 'Beta',
+        connectionKind: 'remote',
+        handle: 'beta::research'
+      }
+    ]
+  } as NonNullable<typeof $fleetRoster.value>)
+  render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+  openScopeMenu()
+
+  const alphaDevice = screen.getByRole('menuitemradio', { name: 'Alpha · Device' })
+  expect(alphaDevice.className).toContain('new-session-scope-device')
+  const alphaBranch = screen.getByRole('group', { name: 'Alpha' })
+  expect(alphaBranch.className).toContain('new-session-scope-children')
+  const alphaAgent = within(alphaBranch).getByRole('menuitemradio', { name: 'research · Alpha' })
+  expect(alphaAgent.className).toContain('new-session-scope-agent')
+
+  fireEvent.click(alphaDevice)
+  expect($portalChatScope.get()).toBe(deviceScopeKey('alpha'))
+  expect($portalAgentDrill.get()).toEqual({ machine: 'alpha', agent: null })
+  expect(scopeButton().getAttribute('aria-label')).toBe('Chats from: Alpha')
+
+  openScopeMenu()
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Alpha' })).getByRole('menuitemradio', { name: 'research · Alpha' })
+  )
+  const alphaResearch = agentSidebarKey({ connectionId: 'alpha', profile: 'research' })
+  expect($portalChatScope.get()).toBe(alphaResearch)
+  expect($portalAgentDrill.get()).toEqual({ machine: 'alpha', agent: alphaResearch })
+
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'All agents' }))
+  expect($portalChatScope.get()).toBe('all')
+  expect($portalAgentDrill.get()).toEqual({ machine: null, agent: null })
 })
 
 it('starts blank with this gateway’s default agent and makes no automatic routing promise', () => {

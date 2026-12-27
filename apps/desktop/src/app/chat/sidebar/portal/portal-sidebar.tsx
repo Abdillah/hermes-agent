@@ -27,6 +27,7 @@ import {
 } from '@/store/agent-sidebar-preferences'
 import { $activeConnectionId } from '@/store/connections'
 import { setPinnedSessionOrder } from '@/store/layout'
+import { $portalAgentDrill } from '@/store/portal-agent-drill'
 import { machineOrderKey } from '@/store/portal-agent-order'
 import { $portalDensity } from '@/store/portal-density'
 import {
@@ -79,8 +80,15 @@ import { agentKey, agentOwner, sessionAgentKey, sessionAgentLabeler } from '../u
 import { AGENT_CHAT_CAP, AGENT_CHAT_STEP, computeAgentChatLimits, computeShowMoreStep } from './agent-chat-cap'
 import { arrangeAgentChats, orderProjectPage } from './agent-chat-order'
 import { bucketAgentSessions } from './agent-session-buckets'
-import { focusedChatAgentKey, resolveChatScopeKey } from './chat-scope'
+import {
+  type ChatScopeDevice,
+  deviceScopeMachineKey,
+  drillForChatScope,
+  focusedChatAgentKey,
+  resolveChatScopeKey
+} from './chat-scope'
 import { CreateAccountCard } from './create-account-card'
+import { useNewAgentOffers } from './new-agent-offers'
 import { PortalAgentProjects } from './portal-agent-projects'
 import { PortalBotAgentDialogs } from './portal-bot-agent-items'
 import { countPortalTopLevelClusters } from './portal-branch-groups'
@@ -704,8 +712,17 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
   const quiet = !loading && !search.pending && !search.failed
   const settled = quiet && rows.length === 0
   const needle = query.trim().toLowerCase()
-  // The Chats list's agent scope (design/20261227-chats-per-agent.md): a remembered choice on
-  // `$portalChatScope`, else the focused chat's agent on first run, else All agents. Search still
+  const newAgentOffers = useNewAgentOffers(agents)
+  const scopeDevices = useMemo<ChatScopeDevice[]>(
+    () =>
+      newAgentOffers.map(offer => ({
+        key: machineOrderKey(offer.connectionId),
+        label: offer.label
+      })),
+    [newAgentOffers]
+  )
+  // The Chats list's scope (design/20261227-chats-per-agent.md): a remembered agent or device scope
+  // on `$portalChatScope`, else the focused chat's agent on first run, else All agents. Search still
   // searches every agent — the scope filters browsing, not finding. Derive only the effective key
   // so moving focus under a fixed scope (or All agents) does not re-render the whole sidebar.
   const chatScopeKey = useStoresSelector([$portalChatScope, $focusedStoredSessionId, $sessionTiles], () =>
@@ -717,22 +734,58 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
         focused: $focusedStoredSessionId.get(),
         owner: agents.owner,
         tiles: $sessionTiles.get()
-      })
+      }),
+      scopeDevices
     )
   )
   const browseScopeKey = searching ? null : chatScopeKey
-  const scopedAgent = browseScopeKey ? agents.agents.find(agent => agentKey(agent) === browseScopeKey) : undefined
+  const scopedDeviceKey = deviceScopeMachineKey(browseScopeKey)
+  const scopedAgent =
+    browseScopeKey && !scopedDeviceKey ? agents.agents.find(agent => agentKey(agent) === browseScopeKey) : undefined
   const listedPinned = browseScopeKey
-    ? pinned.filter(row => sessionAgentKey(row, agents.owner) === browseScopeKey)
+    ? pinned.filter(row =>
+        scopedDeviceKey
+          ? machineOrderKey(row.connection_id || agents.owner) === scopedDeviceKey
+          : sessionAgentKey(row, agents.owner) === browseScopeKey
+      )
     : pinned
-  const listedAgents = useMemo(
-    () =>
-      browseScopeKey
-        ? { ...agents, agents: agents.agents.filter(agent => agentKey(agent) === browseScopeKey) }
-        : agents,
-    [agents, browseScopeKey]
-  )
-  const scopeMachineKey = scopedAgent ? machineOrderKey(scopedAgent.connectionId) : null
+  const listedAgents = useMemo(() => {
+    if (!browseScopeKey) {
+      return agents
+    }
+
+    const list = scopedDeviceKey
+      ? agents.agents.filter(agent => machineOrderKey(agent.connectionId) === scopedDeviceKey)
+      : scopedAgent
+        ? [scopedAgent]
+        : agents.agents
+
+    return { ...agents, agents: list }
+  }, [agents, browseScopeKey, scopedAgent, scopedDeviceKey])
+  const scopeMachineKey = scopedDeviceKey ?? (scopedAgent ? machineOrderKey(scopedAgent.connectionId) : null)
+
+  // Restored/falling scope auto-drills once to the matching level. The drill itself also writes the
+  // scope on user navigation (PortalAgentGroups), so selecting in the scope tree and drilling stay
+  // one state; a remembered All-agents drill path is left alone when the scope did not change.
+  const [appliedChatScope, setAppliedChatScope] = useState<null | string | undefined>(undefined)
+  useEffect(() => {
+    if (!props.drillDown || searching || appliedChatScope === chatScopeKey) {
+      return
+    }
+
+    const previous = appliedChatScope
+    setAppliedChatScope(chatScopeKey)
+
+    if (chatScopeKey === null) {
+      if (previous) {
+        $portalAgentDrill.set({ machine: null, agent: null })
+      }
+
+      return
+    }
+
+    $portalAgentDrill.set(drillForChatScope(chatScopeKey, agents.agents))
+  }, [agents.agents, appliedChatScope, chatScopeKey, props.drillDown, searching])
 
   // A search answers from every section: chats (pinned or under an agent), agents by name, and
   // group chats; only when none of them holds a match does it say so.
@@ -996,6 +1049,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
           <PortalSidebarSearchField onChange={setQuery} pending={search.pending} query={query} search={searchBox} />
         )}
         <SimplifiedNewSession
+          devices={scopeDevices}
           hidden={searchBox.open}
           onFallback={() => {
             $newChatProfile.set(null)

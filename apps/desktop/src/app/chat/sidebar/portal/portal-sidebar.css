@@ -317,6 +317,20 @@
   font-size: var(--portal-type-meta-size);
 }
 
+/* The scope tree: each device is a selectable row, with its agents indented one level below it
+   behind a tree rail. */
+:root[data-shell='portal'] .new-session-scope-children {
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: 1.125rem;
+  padding-inline-start: 0.25rem;
+  border-inline-start: 1px solid var(--portal-stroke-divider);
+}
+
+:root[data-shell='portal'] .new-session-scope-agent {
+  min-height: 2.375rem;
+}
+
 :root[data-shell='portal'] .new-session-option-body {
   display: flex;
   flex: 1;
@@ -1266,9 +1280,12 @@ button.portal-section-title:hover {
   color: var(--ui-text-primary);
 }
 
-.portal-session-item:is(:hover, :has(:focus-visible), [data-state='open'], :has(.portal-row-action[data-state='open'])):not(
-    :has(.portal-session-source-badge:is(:hover, :focus-visible, [data-state='open']))
-  )
+.portal-session-item:is(
+    :hover,
+    :has(:focus-visible),
+    [data-state='open'],
+    :has(.portal-row-action[data-state='open'])
+  ):not(:has(.portal-session-source-badge:is(:hover, :focus-visible, [data-state='open'])))
   > .portal-row-action {
   opacity: 1;
 }
@@ -1304,7 +1321,8 @@ button.portal-section-title:hover {
     padding-inline-end: 2.5rem;
   }
 
-  .portal-session-item[data-actions] :is(.portal-session-meta, [data-slot='canonical-group-meta'], [data-slot='group-chat-meta']) {
+  .portal-session-item[data-actions]
+    :is(.portal-session-meta, [data-slot='canonical-group-meta'], [data-slot='group-chat-meta']) {
     opacity: 1;
   }
 }
@@ -1956,7 +1974,10 @@ button.portal-section-title:hover {
 /* With a pointer, the menu and new chat stand over the count's end instead of taking room from it,
    the way a chat row's actions replace its age; the name gives way to them only while they show. */
 @media (hover: hover) and (pointer: fine) {
-  :root[data-portal-sidebar] .portal-sidebar [data-slot='agent-heading'] :is(.portal-agent-new, .portal-agent-menu-trigger) {
+  :root[data-portal-sidebar]
+    .portal-sidebar
+    [data-slot='agent-heading']
+    :is(.portal-agent-new, .portal-agent-menu-trigger) {
     position: absolute;
     z-index: 1;
     top: 50%;
@@ -1973,8 +1994,8 @@ button.portal-section-title:hover {
 
   :root[data-portal-sidebar] .portal-sidebar [data-slot='agent-heading'] .portal-agent-menu-trigger {
     inset-inline-end: calc(
-      var(--portal-sidebar-agent-pad-end) - 0.5rem + 2 * (var(--portal-target-min) + var(--portal-sidebar-agent-action-gap)) +
-        0.125rem
+      var(--portal-sidebar-agent-pad-end) - 0.5rem + 2 *
+        (var(--portal-target-min) + var(--portal-sidebar-agent-action-gap)) + 0.125rem
     );
   }
 

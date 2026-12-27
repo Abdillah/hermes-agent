@@ -29,6 +29,8 @@ import { $defaultProfileRoute } from '@/store/default-profile'
 import { recordAction } from '@/store/desktop-metrics'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $bindings, bindingsFor } from '@/store/keybinds'
+import { $portalAgentDrill } from '@/store/portal-agent-drill'
+import { machineOrderKey } from '@/store/portal-agent-order'
 import { clearPendingPortalProjectNewChat } from '@/store/portal-projects'
 import { $activeGatewayProfile, $newChatRoute, $profiles } from '@/store/profile'
 import { knownSessionOwner } from '@/store/session'
@@ -40,7 +42,16 @@ import { agentMachine } from '../../agent-settings/landing'
 import { type NewSessionSplitHandler, startNewSessionDrag } from '../new-session-drag'
 import { tileOwnerRoute } from '../session-tile-owner'
 
-import { ALL_AGENTS_SCOPE, focusedChatAgentKey, groupAgentsByMachine, resolveChatScopeKey } from './portal/chat-scope'
+import {
+  ALL_AGENTS_SCOPE,
+  type ChatScopeDevice,
+  deviceScopeKey,
+  deviceScopeMachineKey,
+  drillForChatScope,
+  focusedChatAgentKey,
+  groupAgentsByMachine,
+  resolveChatScopeKey
+} from './portal/chat-scope'
 import { useNewSessionCopy } from './simplified-new-session-copy'
 import {
   newSessionSplitTarget,
@@ -101,11 +112,15 @@ interface ClickModifiers {
 }
 
 export function SimplifiedNewSession({
+  devices,
   hidden = false,
   sessions,
   onFallback,
   onSplit
 }: {
+  /** Every device the sidebar lists, in its display order; the tree lists each one with its agents
+   *  indented underneath. Omitted standalone mounts fall back to the devices the agents live on. */
+  devices?: readonly ChatScopeDevice[]
   /** Render nothing while keeping the shortcut claim mounted (e.g. while sidebar search owns the slot). */
   hidden?: boolean
   sessions: SessionInfo[]
@@ -151,8 +166,6 @@ export function SimplifiedNewSession({
       tiles: $sessionTiles.get()
     })
   )
-  const chatScopeKey = resolveChatScopeKey(storedScope, agents, focusedKey)
-  const scopedAgent = chatScopeKey ? agents.find(agent => agentKey(agent) === chatScopeKey) : undefined
   const bindings = useStore($bindings)
   const shortcut = bindingsFor('session.new', bindings)[0]
   const [open, setOpen] = useState(false)
@@ -169,6 +182,13 @@ export function SimplifiedNewSession({
   const picked = useRef(false)
 
   const ranked = rankNewSessionAgents(agents, sessions, owner, viewedAgent)
+  const deviceOptions = devices ?? groupAgentsByMachine(ranked).map(({ key, label }) => ({ key, label }))
+  const machineGroups = groupAgentsByMachine(ranked, deviceOptions)
+  const chatScopeKey = resolveChatScopeKey(storedScope, agents, focusedKey, deviceOptions)
+  const scopedDeviceKey = deviceScopeMachineKey(chatScopeKey)
+  const scopedAgent =
+    chatScopeKey && !scopedDeviceKey ? agents.find(agent => agentKey(agent) === chatScopeKey) : undefined
+  const scopedDevice = scopedDeviceKey ? machineGroups.find(group => group.key === scopedDeviceKey) : undefined
 
   const savedLocalDefault =
     defaultRoute &&
@@ -179,13 +199,22 @@ export function SimplifiedNewSession({
 
   const defaultProfile = savedLocalDefault ?? profiles.find(item => item.is_default)?.name ?? 'default'
 
-  // The button's own target: the scoped agent when one is selected; otherwise the agent of the chat
-  // being viewed (so, after a pick, the agent just used), else the most recently used one.
-  const selected = scopedAgent ?? agents.find(agent => agentKey(agent) === viewedAgent) ?? ranked[0]
+  // The button's own target: the scoped agent when one is selected, or an agent on the scoped device;
+  // otherwise the agent of the chat being viewed (so, after a pick, the agent just used), else the
+  // most recently used one.
+  const scopedDeviceAgent = scopedDeviceKey
+    ? ranked.find(agent => machineOrderKey(agent.connectionId) === scopedDeviceKey)
+    : undefined
+  const selected =
+    scopedAgent ??
+    (scopedDeviceKey ? scopedDeviceAgent : (agents.find(agent => agentKey(agent) === viewedAgent) ?? ranked[0]))
 
-  const scopeLabel = scopedAgent ? qualifiedAgentLabel(scopedAgent.label, scopedAgent.gateway) : c.allAgents
+  const scopeLabel = scopedAgent
+    ? qualifiedAgentLabel(scopedAgent.label, scopedAgent.gateway)
+    : scopedDevice
+      ? scopedDevice.label
+      : c.allAgents
   const scopeValue = chatScopeKey ?? ALL_AGENTS_SCOPE
-  const machineGroups = groupAgentsByMachine(ranked)
 
   function changeOpen(next: boolean) {
     if (next && !open) {
@@ -249,10 +278,12 @@ export function SimplifiedNewSession({
     return true
   }
 
-  // Picking a scope only narrows the Chats list; New chat then creates for the scoped agent.
+  // Picking a scope narrows the Chats list and drills the sidebar to it: a device opens its agent
+  // list, an agent opens its session list, All agents returns to the device list.
   function pickScope(value: string) {
     picked.current = true
     $portalChatScope.set(value)
+    $portalAgentDrill.set(drillForChatScope(value, agents))
   }
 
   // The blank entry is an action, not a scope: it starts the default agent's chat as before.
@@ -320,10 +351,13 @@ export function SimplifiedNewSession({
                 {scopedAgent ? (
                   <AgentOrb connectionId={scopedAgent.connectionId} profile={scopedAgent.profile} size={20} />
                 ) : (
-                  <Codicon className="portal-new-session-scope-icon" name="comment-discussion" />
+                  <Codicon
+                    className="portal-new-session-scope-icon"
+                    name={scopedDevice ? 'device-desktop' : 'comment-discussion'}
+                  />
                 )}
                 <span className="portal-new-session-scope">
-                  {scopedAgent ? scopedAgent.label : c.allAgents}
+                  {scopedAgent ? scopedAgent.label : scopedDevice ? scopedDevice.label : c.allAgents}
                   {scopedAgent && scopedAgent.label !== scopedAgent.gateway && (
                     <span className="portal-new-session-scope-machine"> · {scopedAgent.gateway}</span>
                   )}
@@ -350,24 +384,40 @@ export function SimplifiedNewSession({
               </DropdownMenuRadioItem>
               {machineGroups.map(group => (
                 <DropdownMenuGroup key={group.key}>
-                  <DropdownMenuLabel className="new-session-picker-label">{group.label}</DropdownMenuLabel>
-                  {group.agents.map(agent => (
-                    <DropdownMenuRadioItem
-                      aria-label={qualifiedAgentLabel(agent.label, agent.gateway)}
-                      className="new-session-option"
-                      key={agent.id}
-                      textValue={agent.label}
-                      value={agentKey(agent)}
-                    >
-                      <span className="new-session-option-body">
-                        <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={22} />
-                        <span className="new-session-option-name">{agent.label}</span>
-                        {agent.label === agent.gateway ? null : (
-                          <span className="new-session-option-meta">{agent.gateway}</span>
-                        )}
+                  <DropdownMenuRadioItem
+                    aria-label={`${group.label} · ${c.device}`}
+                    className="new-session-option new-session-scope-device"
+                    textValue={group.label}
+                    value={deviceScopeKey(group.key)}
+                  >
+                    <span className="new-session-option-body">
+                      <span aria-hidden className="new-session-option-tile">
+                        <Codicon name="device-desktop" />
                       </span>
-                    </DropdownMenuRadioItem>
-                  ))}
+                      <span className="new-session-option-name">{group.label}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                  {group.agents.length > 0 && (
+                    <div aria-label={group.label} className="new-session-scope-children" role="group">
+                      {group.agents.map(agent => (
+                        <DropdownMenuRadioItem
+                          aria-label={qualifiedAgentLabel(agent.label, agent.gateway)}
+                          className="new-session-option new-session-scope-agent"
+                          key={agent.id}
+                          textValue={agent.label}
+                          value={agentKey(agent)}
+                        >
+                          <span className="new-session-option-body">
+                            <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={22} />
+                            <span className="new-session-option-name">{agent.label}</span>
+                            {agent.label === agent.gateway ? null : (
+                              <span className="new-session-option-meta">{agent.gateway}</span>
+                            )}
+                          </span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </div>
+                  )}
                 </DropdownMenuGroup>
               ))}
             </DropdownMenuRadioGroup>
