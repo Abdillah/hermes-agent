@@ -958,3 +958,48 @@ describe('the full-title tooltip on truncated chat rows', () => {
     expect(screen.getByRole('menu')).toBeTruthy()
   })
 })
+
+describe('the chat row’s second line', () => {
+  it('shows the first-message preview when it differs from the title', () => {
+    const session = makeCwdSession('/www/app', {
+      id: 'preview-different',
+      preview: 'Fix the login flow',
+      title: 'Auth migration'
+    })
+
+    const { container } = mount([session])
+
+    expect(screen.getByText('Auth migration')).toBeTruthy()
+    expect(container.querySelector('[data-slot="session-preview"]')?.textContent).toBe('Fix the login flow')
+    expect(container.querySelector('.portal-session-row')?.getAttribute('data-preview')).toBe('true')
+  })
+
+  it('falls back to compact metadata when the preview duplicates the title', () => {
+    const session = makeCwdSession('/www/app', {
+      id: 'preview-same',
+      message_count: 3,
+      model: 'openai/gpt-5',
+      preview: 'Auth migration',
+      title: 'Auth migration'
+    })
+
+    const { container } = mount([session])
+
+    expect(container.querySelector('[data-slot="session-preview"]')?.textContent).toBe('gpt-5 · 3 messages')
+  })
+
+  it('renders no second line when neither a distinct preview nor metadata exists', () => {
+    const session = makeCwdSession('/www/app', {
+      id: 'bare-row',
+      message_count: 0,
+      model: null,
+      preview: null,
+      title: 'Bare chat'
+    })
+
+    const { container } = mount([session])
+
+    expect(container.querySelector('[data-slot="session-preview"]')).toBeNull()
+    expect(container.querySelector('.portal-session-row')?.hasAttribute('data-preview')).toBe(false)
+  })
+})

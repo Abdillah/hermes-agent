@@ -996,6 +996,38 @@ button.portal-section-title:hover {
   text-align: start;
 }
 
+.portal-session-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.0625rem;
+}
+
+.portal-session-text > .portal-session-title {
+  flex: 0 0 auto;
+}
+
+/* The row's second line: the first user message when it differs from the title, else compact
+   metadata (branch · model · counts). One quiet line, ellipsized like the title. */
+.portal-session-preview {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--portal-sidebar-meta);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-sidebar-caption);
+  letter-spacing: var(--portal-tracking-ui);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A two-line chat row gets a touch more height than the one-line pitch so the preview breathes. */
+.portal-sidebar .portal-session-row[data-preview] {
+  min-height: calc(var(--portal-sidebar-chat-row) + 0.375rem);
+}
+
 .portal-sidebar .portal-session-open:focus-visible {
   outline: none;
 }

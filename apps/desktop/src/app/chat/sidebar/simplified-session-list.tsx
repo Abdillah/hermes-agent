@@ -89,6 +89,7 @@ import { PortalTypeLabel } from './portal/portal-type-label'
 import { deleteProvisionalChat, NEW_SESSION_DRAFT_ID } from './provisional-chats'
 import { type OutsideDrop, ReorderableList, shellOwnsPress, useSortableBindings } from './reorderable-list'
 import { SessionActionsMenu, SessionContextMenu } from './session-actions-menu'
+import { sessionRowDetails } from './session-row-details'
 import { resolveSessionRowClick } from './session-row-gesture'
 import { SessionRowSlot } from './session-row-slots'
 import { sessionRowKey } from './simplified-session-identity'
@@ -475,6 +476,24 @@ function formatRowAge(row: SessionInfo, now: number, t: Translations): { absolut
   return { absolute: formatMessageTimestamp(timestamp, t.assistant.thread), age, iso: timestamp.toISOString() }
 }
 
+/** The row's quiet second line: the first user message when it says something the title doesn't,
+ *  else the compact metadata the list already carries (branch · model · message/tool counts). */
+function sessionRowSubtitle(row: SessionInfo, title: string, t: Translations): string | null {
+  const preview = row.preview?.replace(/\s+/g, ' ').trim()
+  const displayTitle = title.replace(/\s+/g, ' ').trim()
+
+  if (preview && preview !== displayTitle) {
+    return preview
+  }
+
+  const { metadata } = sessionRowDetails(row, {
+    messageCount: t.sidebar.messageCount,
+    toolCallCount: t.sidebar.toolCallCount
+  })
+
+  return metadata || null
+}
+
 interface SessionRowTrailingMetaProps {
   activeSubagents: number
   dotState: SessionDotState
@@ -704,6 +723,7 @@ function StoredSessionRow({
   const title = branchParent
     ? branchDisplayTitle(liveBranchMessage ? { ...row, first_branch_message: liveBranchMessage } : row, branchParent)
     : sessionTitle(row)
+  const subtitle = sessionRowSubtitle(row, title, t)
   // Search and project rows may not be in the loaded slices that feed the global dots.
   const unread = useStoreSelector($unreadWriteGuard, guard => guardedUnread(row, guard.get(row.id)))
   const dotState = useStoreSelector($sessionDotStateById, states => states[row.id] ?? (unread ? 'unread' : 'idle'))
@@ -786,6 +806,7 @@ function StoredSessionRow({
       aria-current={selected ? 'page' : undefined}
       className="portal-session-row"
       data-archived={archived.attr}
+      data-preview={subtitle ? 'true' : undefined}
       data-working={liveTurn ? 'true' : undefined}
       onClick={event =>
         activateSessionRow({
@@ -884,7 +905,14 @@ function StoredSessionRow({
         }}
       >
         <BranchArrow branchParent={branchParent} />
-        {popoverEligible ? titleSpan : <OverflowTip label={title}>{titleSpan}</OverflowTip>}
+        <span className="portal-session-text" data-slot="session-text">
+          {popoverEligible ? titleSpan : <OverflowTip label={title}>{titleSpan}</OverflowTip>}
+          {subtitle && (
+            <span className="portal-session-preview" data-slot="session-preview" title={subtitle}>
+              {subtitle}
+            </span>
+          )}
+        </span>
       </RowButton>
       {branchTag && (
         <Tip
