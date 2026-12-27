@@ -384,6 +384,17 @@ async function openSwitcher() {
   return trigger
 }
 
+function selectOptionNames(select: HTMLElement): (string | null)[] {
+  return within(select)
+    .getAllByRole('option')
+    .map(option => option.textContent)
+}
+
+function chooseOption(select: HTMLElement, name: string) {
+  const option = within(select).getByRole('option', { name }) as HTMLOptionElement
+  fireEvent.change(select, { target: { value: option.value } })
+}
+
 describe('WorkspacesView', () => {
   it('renders the standard overlay chrome with a working close button', async () => {
     const onClose = vi.fn()
@@ -465,7 +476,7 @@ describe('WorkspacesView', () => {
     expect(fake.bindGatewayGroupRoom).toHaveBeenCalled()
   })
 
-  it('offers chats from every agent and device beyond the sidebar recents page, grouped by agent', async () => {
+  it('opens an Add a chat dialog that filters chats by Agent first, then Chat', async () => {
     listAllProfileSessions.mockResolvedValue({
       sessions: [
         {
@@ -516,23 +527,38 @@ describe('WorkspacesView', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
-    const select = await screen.findByRole('combobox', { name: 'Add a chat' })
+    const dialog = await screen.findByRole('dialog')
+    const agentSelect = within(dialog).getByRole('combobox', { name: 'Agent' })
+    const chatSelect = within(dialog).getByRole('combobox', { name: 'Chat' })
 
-    await waitFor(() => expect(within(select).getByRole('option', { name: 'Remote research notes' })).toBeTruthy())
-    expect(within(select).getByRole('option', { name: 'Local research notes' })).toBeTruthy()
-    expect(within(select).getAllByRole('option', { name: 'Second chat' })).toHaveLength(1)
-    expect([...select.querySelectorAll('optgroup')].map(group => group.getAttribute('label'))).toEqual(
-      expect.arrayContaining(['Maia · This device', 'researcher', 'Researcher · Homelab'])
+    await waitFor(() =>
+      expect(selectOptionNames(agentSelect)).toEqual(
+        expect.arrayContaining(['Maia · This device', 'researcher', 'Researcher · Homelab'])
+      )
     )
+    expect(selectOptionNames(chatSelect)).toEqual(['Second chat'])
+
+    chooseOption(agentSelect, 'researcher')
+    expect(selectOptionNames(chatSelect)).toEqual(['Local research notes'])
+
+    chooseOption(agentSelect, 'Researcher · Homelab')
+    expect(selectOptionNames(chatSelect)).toEqual(['Remote research notes'])
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(false)
   })
 
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {
     renderPage()
     await screen.findByText('Launch research')
     fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
-    const select = await screen.findByRole('combobox', { name: 'Add a chat' })
-    fireEvent.change(select, { target: { value: 'ses-2' } })
+    const dialog = await screen.findByRole('dialog')
+    const chatSelect = within(dialog).getByRole('combobox', { name: 'Chat' })
+    chooseOption(chatSelect, 'Second chat')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
+    expect(screen.queryByRole('dialog')).toBeNull()
     const methods = fake.calls.map(call => call.method)
     expect(methods.indexOf('workspaces.set_member_goal')).toBeLessThan(methods.indexOf('workspaces.add_member'))
     const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
@@ -545,12 +571,15 @@ describe('WorkspacesView', () => {
     expect(add.connection).toBe('local')
   })
 
-  it('adding a remote room takes over authority before filing under the workspace device', async () => {
+  it('adding a remote room opens the Agent/Room dialog and takes over authority before filing', async () => {
     renderPage()
     await screen.findByText('Launch research')
     fireEvent.click(screen.getByRole('button', { name: 'Add a room' }))
-    const select = await screen.findByRole('combobox', { name: 'Add a room' })
-    fireEvent.change(select, { target: { value: 'room-remote' } })
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('combobox', { name: 'Agent' })).toBeTruthy()
+    const roomSelect = within(dialog).getByRole('combobox', { name: 'Room' })
+    expect(selectOptionNames(roomSelect)).toEqual(['Remote Room'])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
     const canonical = fake.calls.filter(call => call.via === 'canonical').map(call => call.method)
     expect(canonical).toEqual([

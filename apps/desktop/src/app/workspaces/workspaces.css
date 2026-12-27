@@ -275,10 +275,6 @@
   flex-direction: column;
 }
 
-.workspaces-add-select {
-  margin-top: 0.25rem;
-}
-
 .workspaces-danger {
   display: flex;
 }

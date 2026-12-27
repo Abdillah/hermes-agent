@@ -184,9 +184,10 @@ resolution mapping, not bare names.
   failure.
 - **Sidebar items:** Chats grouped by agent (status dot + compact relative
   time + Remove) and Rooms in a separate list (people icon, handles, time,
-  Remove), with add-chat/add-room pickers. Resolved chat rows open in the
-  center chat pane without leaving the Workspaces shell; room rows open the
-  existing room view.
+  Remove), with add-chat/add-room dialogs. Each dialog filters first by
+  **Agent**, then by **Chat** (or **Room**) for the chosen agent. Resolved
+  chat rows open in the center chat pane without leaving the Workspaces
+  shell; room rows open the existing room view.
 - **Ghost rows:** members whose owner route no longer resolves (deleted session,
   disbanded room, unreachable gateway) render dimmed with `resource_id` label,
   stored profile as agent label, and a Remove action. No silent pruning.

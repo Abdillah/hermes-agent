@@ -36,6 +36,7 @@ import { $activeGatewayProfile } from '@/store/profile'
 import { $selectedStoredSessionId, $sessions, sessionPinId } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 
+import type { WorkspacePickerAgent } from './add-member-dialog'
 import { CreateWorkspaceForm } from './create-form'
 import { WorkspaceInspector } from './inspector'
 import {
@@ -271,15 +272,68 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
     [agentForMember]
   )
 
-  const agentLabelForSession = useCallback(
-    (row: SessionInfo): string => {
+  const chatAgentForSession = useCallback(
+    (row: SessionInfo): WorkspacePickerAgent => {
       const agent = agents.find(
         candidate =>
           candidate.profile === (row.profile || 'default') &&
           installIdFor(candidate.connectionId) === installIdFor(row.connection_id)
       )
 
-      return agent ? qualifiedAgentLabel(agent.label, agent.gateway) : row.profile || 'default'
+      return agent
+        ? { id: agent.id, label: qualifiedAgentLabel(agent.label, agent.gateway) }
+        : {
+            id: `session:${installIdFor(row.connection_id)}:${row.profile || 'default'}`,
+            label: row.profile || 'default'
+          }
+    },
+    [agents, installIdFor]
+  )
+
+  const roomAgentChoices = useCallback(
+    (room: GatewayGroupRoom): WorkspacePickerAgent[] => {
+      const choices = new Map<string, WorkspacePickerAgent>()
+      const remember = (agent: (typeof agents)[number]) => {
+        if (!choices.has(agent.id)) {
+          choices.set(agent.id, { id: agent.id, label: qualifiedAgentLabel(agent.label, agent.gateway) })
+        }
+      }
+      const bindingInstallId = installIdFor(room.binding.connectionId)
+
+      for (const member of room.members) {
+        const target = member.target as
+          | { installation_id?: string; kind?: string; peer_id?: string; profile?: string }
+          | undefined
+        const peerInstallId =
+          target?.kind === 'peer' ? String(target.installation_id || target.peer_id || '').replace(/^install:/, '') : ''
+        const installId = peerInstallId || bindingInstallId
+        const profile =
+          (typeof target?.profile === 'string' && target.profile.trim()) ||
+          member.profile ||
+          member.handle ||
+          member.member_id
+        const agent = agents.find(
+          candidate => candidate.profile === profile && installIdFor(candidate.connectionId) === installId
+        )
+        if (agent) {
+          remember(agent)
+        }
+      }
+
+      if (choices.size === 0) {
+        const profile = room.binding.profile || 'default'
+        const agent = agents.find(
+          candidate => candidate.profile === profile && installIdFor(candidate.connectionId) === bindingInstallId
+        )
+        if (agent) {
+          remember(agent)
+        } else {
+          const id = `room:${bindingInstallId}:${profile}`
+          choices.set(id, { id, label: profile })
+        }
+      }
+
+      return [...choices.values()]
     },
     [agents, installIdFor]
   )
@@ -752,7 +806,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       {portal && (
         <WorkspacesSidebar
           agentLabel={agentLabel}
-          chatGroupLabel={agentLabelForSession}
+          chatAgent={chatAgentForSession}
           copy={copy}
           entries={entries}
           errors={errors}
@@ -768,6 +822,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
           onSelectWorkspace={selectWorkspace}
           resolveChat={rowForChatMember}
           resolveRoom={roomForMember}
+          roomAgents={roomAgentChoices}
           rooms={rooms}
           selectedEntry={selectedEntry}
           selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}

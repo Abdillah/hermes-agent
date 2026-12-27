@@ -8,6 +8,7 @@ import type { SessionInfo } from '@/hermes'
 import type { GatewayGroupRoom } from '@/plugins/hermes-bots/canonical-group-registry'
 import { sessionPinId } from '@/store/session'
 
+import { AddMemberDialog, type WorkspacePickerAgent, type WorkspacePickerItem } from './add-member-dialog'
 import { type WorkspaceEntry, workspaceMemberKey, type WorkspaceWireMember } from './model'
 import { WorkspaceSwitcher } from './switcher'
 import { type WorkspacesCopy } from './workspaces-copy'
@@ -33,7 +34,7 @@ function compactAgo(epochSeconds: number | null | undefined): string {
 
 interface WorkspacesSidebarProps {
   agentLabel: (member: WorkspaceWireMember) => string
-  chatGroupLabel: (row: SessionInfo) => string
+  chatAgent: (row: SessionInfo) => WorkspacePickerAgent
   copy: WorkspacesCopy
   entries: readonly WorkspaceEntry[]
   errors: readonly string[]
@@ -49,6 +50,7 @@ interface WorkspacesSidebarProps {
   onSelectWorkspace: (entry: WorkspaceEntry) => void
   resolveChat: (member: WorkspaceWireMember) => SessionInfo | undefined
   resolveRoom: (member: WorkspaceWireMember) => GatewayGroupRoom | undefined
+  roomAgents: (room: GatewayGroupRoom) => readonly WorkspacePickerAgent[]
   rooms: readonly GatewayGroupRoom[]
   selectedEntry: WorkspaceEntry | null
   selectedMemberKey: string | null
@@ -95,7 +97,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
       {props.selectedEntry ? (
         <WorkspaceMembers
           agentLabel={props.agentLabel}
-          chatGroupLabel={props.chatGroupLabel}
+          chatAgent={props.chatAgent}
           copy={copy}
           entry={props.selectedEntry}
           key={props.selectedEntry.key}
@@ -107,6 +109,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
           onSelectRoom={(member, room) => props.onSelectRoom(props.selectedEntry!, member, room)}
           resolveChat={props.resolveChat}
           resolveRoom={props.resolveRoom}
+          roomAgents={props.roomAgents}
           rooms={props.rooms}
           selectedMemberKey={props.selectedMemberKey}
           sessions={props.sessions}
@@ -120,7 +123,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
 
 interface WorkspaceMembersProps {
   agentLabel: (member: WorkspaceWireMember) => string
-  chatGroupLabel: (row: SessionInfo) => string
+  chatAgent: (row: SessionInfo) => WorkspacePickerAgent
   copy: WorkspacesCopy
   entry: WorkspaceEntry
   onAddChat: (row: SessionInfo) => void
@@ -131,9 +134,14 @@ interface WorkspaceMembersProps {
   onSelectRoom: (member: WorkspaceWireMember, room: GatewayGroupRoom) => void
   resolveChat: (member: WorkspaceWireMember) => SessionInfo | undefined
   resolveRoom: (member: WorkspaceWireMember) => GatewayGroupRoom | undefined
+  roomAgents: (room: GatewayGroupRoom) => readonly WorkspacePickerAgent[]
   rooms: readonly GatewayGroupRoom[]
   selectedMemberKey: string | null
   sessions: readonly SessionInfo[]
+}
+
+function chatPickerId(row: SessionInfo): string {
+  return `${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`
 }
 
 function WorkspaceMembers(props: WorkspaceMembersProps) {
@@ -141,8 +149,7 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
   const { workspace: ws } = entry
   const [chatsOpen, setChatsOpen] = useState(true)
   const [roomsOpen, setRoomsOpen] = useState(true)
-  const [showAddChat, setShowAddChat] = useState(false)
-  const [showAddRoom, setShowAddRoom] = useState(false)
+  const [addMode, setAddMode] = useState<'chat' | 'room' | null>(null)
 
   const chatMembers = ws.members.filter(member => member.kind === 'chat')
   const roomMembers = ws.members.filter(member => member.kind === 'room')
@@ -152,14 +159,14 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
     row => !row.hidden && !row.archived && !isDelegatedSubagent(row) && !memberChatRoots.has(sessionPinId(row))
   )
   const addableRooms = props.rooms.filter(room => !memberRoomIds.has(room.room.room_id))
-
-  const addableChatGroups = new Map<string, SessionInfo[]>()
-  for (const row of addableChats) {
-    const label = props.chatGroupLabel(row)
-    const group = addableChatGroups.get(label) ?? []
-    group.push(row)
-    addableChatGroups.set(label, group)
-  }
+  const chatPickerItems: WorkspacePickerItem[] = addableChats.map(row => ({
+    agent: props.chatAgent(row),
+    id: chatPickerId(row),
+    label: row.title || row.preview || row.id
+  }))
+  const roomPickerItems: WorkspacePickerItem[] = addableRooms.flatMap(room =>
+    props.roomAgents(room).map(agent => ({ agent, id: room.key, label: room.name }))
+  )
 
   const chatsByAgent = new Map<string, WorkspaceWireMember[]>()
   for (const member of chatMembers) {
@@ -201,7 +208,7 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
           <span className="workspaces-section-action">
             <Button
               aria-label={copy.addChat}
-              onClick={() => setShowAddChat(value => !value)}
+              onClick={() => setAddMode('chat')}
               size="icon-xs"
               type="button"
               variant="ghost"
@@ -261,32 +268,22 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                 ))}
               </div>
             )}
-            {showAddChat && addableChats.length > 0 && (
-              <select
-                aria-label={copy.addChat}
-                className="workspaces-select workspaces-add-select"
-                defaultValue=""
-                onChange={e => {
-                  const row = addableChats.find(candidate => candidate.id === e.target.value)
+            {addMode === 'chat' && chatPickerItems.length > 0 && (
+              <AddMemberDialog
+                addLabel={copy.add}
+                agentFieldLabel={copy.agentField}
+                cancelLabel={copy.cancel}
+                itemFieldLabel={copy.chatField}
+                items={chatPickerItems}
+                onAdd={id => {
+                  const row = addableChats.find(candidate => chatPickerId(candidate) === id)
                   if (row) {
                     props.onAddChat(row)
                   }
-                  setShowAddChat(false)
                 }}
-              >
-                <option disabled value="">
-                  {copy.addChat}
-                </option>
-                {[...addableChatGroups.entries()].map(([label, rows]) => (
-                  <optgroup key={label} label={label}>
-                    {rows.map(row => (
-                      <option key={`${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`} value={row.id}>
-                        {row.title || row.preview || row.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+                onClose={() => setAddMode(null)}
+                title={copy.addChat}
+              />
             )}
           </>
         )}
@@ -306,7 +303,7 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
           <span className="workspaces-section-action">
             <Button
               aria-label={copy.addRoom}
-              onClick={() => setShowAddRoom(value => !value)}
+              onClick={() => setAddMode('room')}
               size="icon-xs"
               type="button"
               variant="ghost"
@@ -360,28 +357,22 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                 })}
               </div>
             )}
-            {showAddRoom && addableRooms.length > 0 && (
-              <select
-                aria-label={copy.addRoom}
-                className="workspaces-select workspaces-add-select"
-                defaultValue=""
-                onChange={e => {
-                  const room = addableRooms.find(candidate => candidate.room.room_id === e.target.value)
+            {addMode === 'room' && roomPickerItems.length > 0 && (
+              <AddMemberDialog
+                addLabel={copy.add}
+                agentFieldLabel={copy.agentField}
+                cancelLabel={copy.cancel}
+                itemFieldLabel={copy.roomField}
+                items={roomPickerItems}
+                onAdd={id => {
+                  const room = addableRooms.find(candidate => candidate.key === id)
                   if (room) {
                     props.onAddRoom(room)
                   }
-                  setShowAddRoom(false)
                 }}
-              >
-                <option disabled value="">
-                  {copy.addRoom}
-                </option>
-                {addableRooms.map(room => (
-                  <option key={room.key} value={room.room.room_id}>
-                    {room.name}
-                  </option>
-                ))}
-              </select>
+                onClose={() => setAddMode(null)}
+                title={copy.addRoom}
+              />
             )}
           </>
         )}
