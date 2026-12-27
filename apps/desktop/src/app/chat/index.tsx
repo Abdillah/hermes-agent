@@ -706,7 +706,10 @@ const ChatViewContent = memo(function ChatViewContent({
     messagesEmpty,
     resumeExhausted: connection.blocksFullPane,
     routeSessionMismatch,
-    routedSessionView: isRoutedSessionView
+    // Workspaces opens the primary chat on its own `/workspaces` route (no session in the URL):
+    // a selected session there is still resuming and must paint the session placeholder rather
+    // than a blank thread. A brand-new draft has no selected id and keeps the landing state.
+    routedSessionView: isRoutedSessionView || (isPrimary && Boolean(selectedSessionId))
   })
 
   const composerEmpty = composerShowsEmpty(messagesEmpty, routedHasHistory, loadingSession)

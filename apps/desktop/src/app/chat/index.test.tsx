@@ -26,10 +26,10 @@ vi.mock('@/components/assistant-ui/thread', async () => {
   const React = await import('react')
 
   return {
-    Thread: () => {
+    Thread: ({ loading }: { loading?: string }) => {
       threadRenderCount.current += 1
 
-      return React.createElement('div', { 'data-testid': 'thread' })
+      return React.createElement('div', { 'data-loading': loading ?? '', 'data-testid': 'thread' })
     }
   }
 })
@@ -72,6 +72,46 @@ function assistantMessage(id: string, text: string): ChatMessage {
   }
 }
 
+function viewProps() {
+  return {
+    gateway: null,
+    onAddContextRef: vi.fn(),
+    onAddUrl: vi.fn(),
+    onAttachDroppedItems: vi.fn(),
+    onAttachImageBlob: vi.fn(),
+    onBranchInNewChat: vi.fn(),
+    onCancel: vi.fn(),
+    onDeleteSelectedSession: vi.fn(),
+    onEdit: vi.fn(),
+    onPasteClipboardImage: vi.fn(),
+    onPickFiles: vi.fn(),
+    onPickFolders: vi.fn(),
+    onPickImages: vi.fn(),
+    onReload: vi.fn(),
+    onRemoveAttachment: vi.fn(),
+    onRetryResume: vi.fn(),
+    onSteer: vi.fn(),
+    onSubmit: vi.fn(),
+    onThreadMessagesChange: vi.fn(),
+    onToggleSelectedPin: vi.fn(),
+    onTranscribeAudio: vi.fn()
+  }
+}
+
+function renderChat(path: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  })
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <ChatView {...viewProps()} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+
 describe('ChatView render isolation', () => {
   beforeEach(() => {
     threadRenderCount.current = 0
@@ -107,30 +147,7 @@ describe('ChatView render isolation', () => {
   })
 
   it('does not re-render chat history when an unrelated parent idle tick updates', () => {
-    const props = {
-      gateway: null,
-      onAddContextRef: vi.fn(),
-      onAddUrl: vi.fn(),
-      onAttachDroppedItems: vi.fn(),
-      onAttachImageBlob: vi.fn(),
-      onBranchInNewChat: vi.fn(),
-      onCancel: vi.fn(),
-      onDeleteSelectedSession: vi.fn(),
-      onEdit: vi.fn(),
-      onPasteClipboardImage: vi.fn(),
-      onPickFiles: vi.fn(),
-      onPickFolders: vi.fn(),
-      onPickImages: vi.fn(),
-      onReload: vi.fn(),
-      onRemoveAttachment: vi.fn(),
-      onRetryResume: vi.fn(),
-      onSteer: vi.fn(),
-      onSubmit: vi.fn(),
-      onThreadMessagesChange: vi.fn(),
-      onToggleSelectedPin: vi.fn(),
-      onTranscribeAudio: vi.fn()
-    }
-
+    const props = viewProps()
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } }
     })
@@ -160,5 +177,26 @@ describe('ChatView render isolation', () => {
     // memo(ChatView) with stable props must absorb the parent's idle tick —
     // the transcript (Thread) must not re-render. This is PR #38470's contract.
     expect(threadRenderCount.current).toBe(1)
+  })
+
+  it('shows the session loader while a Workspaces chat is resuming outside a session route', () => {
+    $activeSessionId.set(null)
+    $messages.set([])
+    $selectedStoredSessionId.set('stored-1')
+
+    renderChat('/workspaces')
+
+    expect(screen.getByTestId('thread').getAttribute('data-loading')).toBe('session')
+  })
+
+  it('keeps the landing state for a new draft outside a session route', () => {
+    $activeSessionId.set(null)
+    $messages.set([])
+    $selectedStoredSessionId.set(null)
+    $sessions.set([])
+
+    renderChat('/workspaces')
+
+    expect(screen.getByTestId('thread').getAttribute('data-loading')).toBe('')
   })
 })

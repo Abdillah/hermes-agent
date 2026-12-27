@@ -398,6 +398,13 @@
   flex: 1;
 }
 
+/* The Workspaces center reuses ChatView directly, outside the pane tree. Its titlebar band assumes
+   the pane tree's `--titlebar-height: 0` and collapses to a clipped sliver under the page frame's
+   6px inset; the workspace sidebar already names the open chat, so drop the band here. */
+:root[data-shell='portal'] .workspaces-center [data-chat-surface] > header {
+  display: none;
+}
+
 :root[data-shell='portal'] .workspaces-create {
   flex: 1;
   overflow-y: auto;
