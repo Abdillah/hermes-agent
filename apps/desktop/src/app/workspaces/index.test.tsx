@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type * as Nanostores from 'nanostores'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -219,15 +219,25 @@ describe('WorkspacesView', () => {
     expect(fake.calls.some(c => c.method === 'workspaces.list')).toBe(true)
   })
 
-  it('entered view separates chats (agent-named) from rooms, ghosts included', async () => {
-    renderPage()
+  it('entered view separates flat chats (each attributed to its agent) from rooms, ghosts included', async () => {
+    const { container } = renderPage()
     await openLaunch()
-    // Resolved chat member shows agent label + title; ghost member shows resource id.
+    // Resolved chat member shows agent label + title; ghost member shows resource id + stored agent.
     expect(await screen.findByText('Launch research')).toBeTruthy()
-    expect(screen.getAllByText('Maia').length).toBeGreaterThanOrEqual(2) // owner picker + member agent badge
+    expect(screen.getAllByText('Maia').length).toBeGreaterThanOrEqual(2) // owner picker + member agent attribution
     expect(screen.getByText('root-ghost')).toBeTruthy()
-    // Room member in its own section (resolved to its live name).
-    expect(screen.getByText('Local Room')).toBeTruthy()
+    expect(screen.getByText('ghost-agent')).toBeTruthy()
+    // Chats stay one flat list: no per-agent group headers.
+    expect(container.querySelector('.workspaces-chat-group')).toBeNull()
+    const sections = [...container.querySelectorAll<HTMLElement>('.workspaces-section')]
+    const chatsSection = sections.find(section => within(section).queryByRole('button', { name: /Chats/ }))!
+    const roomsSection = sections.find(section => within(section).queryByRole('button', { name: /Rooms/ }))!
+    expect(within(chatsSection).getByText('Launch research')).toBeTruthy()
+    expect(within(chatsSection).getByText('root-ghost')).toBeTruthy()
+    expect(within(chatsSection).getByText('ghost-agent')).toBeTruthy()
+    // Room members stay in their own section (resolved to their live name).
+    expect(within(roomsSection).getByText('Local Room')).toBeTruthy()
+    expect(within(roomsSection).queryByText('Launch research')).toBeNull()
     expect(screen.getAllByRole('button', { name: 'Remove' }).length).toBeGreaterThanOrEqual(3)
   })
 

@@ -237,6 +237,14 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
     [sessions, installIdFor]
   )
 
+  const labelForSession = useCallback(
+    (row: SessionInfo): string => {
+      const agent = agents.find(a => a.profile === (row.profile || 'default') && installIdFor(a.connectionId) === installIdFor(row.connection_id))
+      return agent?.label ?? row.profile ?? ''
+    },
+    [agents, installIdFor]
+  )
+
   const setGoalForChat = useCallback(
     async (ws: WorkspaceWire, row: SessionInfo) => {
       const agent = agents.find(a => a.profile === row.profile && installIdFor(a.connectionId) === installIdFor(row.connection_id))
@@ -556,6 +564,7 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
             resolveChat={rowForChatMember}
             resolveRoom={(m) => rooms.find(r => r.room.room_id === m.resource_id && installIdFor(r.binding.connectionId) === m.connection_id)}
             rooms={rooms}
+            sessionLabel={labelForSession}
             sessions={sessions.filter(r => !r.hidden && !r.archived)}
             workspace={selected}
           />
@@ -665,6 +674,7 @@ function WorkspaceDetail(props: {
   resolveChat: (m: WorkspaceWireMember) => SessionInfo | undefined
   resolveRoom: (m: WorkspaceWireMember) => RoomRow | undefined
   rooms: RoomRow[]
+  sessionLabel: (row: SessionInfo) => string
   sessions: SessionInfo[]
   workspace: WorkspaceWire
 }) {
@@ -691,14 +701,6 @@ function WorkspaceDetail(props: {
   const memberRoomIds = new Set(roomMembers.map(m => m.resource_id))
   const addableChats = props.sessions.filter(r => !memberRoots.has(sessionPinId(r)))
   const addableRooms = props.rooms.filter(r => !memberRoomIds.has(r.room.room_id))
-
-  const chatsByAgent = new Map<string, WorkspaceWireMember[]>()
-  for (const m of chatMembers) {
-    const label = props.agentLabel(m)
-    const group = chatsByAgent.get(label) ?? []
-    group.push(m)
-    chatsByAgent.set(label, group)
-  }
 
   const removeButton = (onRemove: () => void) => (
     <Button
@@ -793,53 +795,48 @@ function WorkspaceDetail(props: {
                 <p className="workspaces-empty-line">{copy.noMembers}</p>
               </PageCard>
             ) : (
-              <PageCard className="workspaces-card workspaces-chat-groups">
-                {[...chatsByAgent.entries()].map(([label, members]) => (
-                  <div className="workspaces-chat-group" key={label}>
-                    <div className="workspaces-chat-agent">
-                      <span className="workspaces-avatar">{label.slice(0, 1).toUpperCase()}</span>
-                      <span className="workspaces-chat-agent-name">{label}</span>
-                      <span className="workspaces-count">{members.length}</span>
-                    </div>
-                    {members.map(m => {
-                      const row = props.resolveChat(m)
-                      if (!row) {
-                        return (
-                          <div
-                            className="workspaces-row workspaces-row-ghost"
-                            key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
-                          >
-                            <span className="workspaces-row-id">{m.resource_id}</span>
-                            <span className="workspaces-row-meta">{compactAgo(undefined)}</span>
-                            {removeButton(() => props.onRemoveChat(m))}
-                          </div>
-                        )
-                      }
+              <PageCard className="workspaces-card">
+                <div className="workspaces-list">
+                  {chatMembers.map(m => {
+                    const row = props.resolveChat(m)
+                    const agentLabel = props.agentLabel(m)
+                    if (!row) {
                       return (
                         <div
-                          className="workspaces-row group"
+                          className="workspaces-row workspaces-row-ghost"
                           key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
                         >
-                          <span
-                            className="workspaces-dot"
-                            data-tone={row.is_active ? 'active' : row.unread ? 'unread' : undefined}
-                          />
-                          <button
-                            className="workspaces-row-title"
-                            onClick={() => props.onOpenChat(row)}
-                            type="button"
-                          >
-                            {row.title || row.preview || row.id}
-                          </button>
-                          <span className="workspaces-row-meta">
-                            {compactAgo(row.last_active ?? row.started_at)}
-                          </span>
+                          <span className="workspaces-row-id">{m.resource_id}</span>
+                          <span className="workspaces-row-meta workspaces-row-agent">{agentLabel}</span>
                           {removeButton(() => props.onRemoveChat(m))}
                         </div>
                       )
-                    })}
-                  </div>
-                ))}
+                    }
+                    const time = compactAgo(row.last_active ?? row.started_at)
+                    return (
+                      <div
+                        className="workspaces-row group"
+                        key={`${m.connection_id}:${m.profile}:${m.resource_id}`}
+                      >
+                        <span
+                          className="workspaces-dot"
+                          data-tone={row.is_active ? 'active' : row.unread ? 'unread' : undefined}
+                        />
+                        <button
+                          className="workspaces-row-title"
+                          onClick={() => props.onOpenChat(row)}
+                          type="button"
+                        >
+                          {row.title || row.preview || row.id}
+                        </button>
+                        <span className="workspaces-row-meta workspaces-row-agent">{agentLabel}</span>
+                        {time && <span aria-hidden className="workspaces-row-sep">·</span>}
+                        {time && <span className="workspaces-row-meta">{time}</span>}
+                        {removeButton(() => props.onRemoveChat(m))}
+                      </div>
+                    )
+                  })}
+                </div>
               </PageCard>
             )}
             {showAddChat && addableChats.length > 0 && (
@@ -857,7 +854,9 @@ function WorkspaceDetail(props: {
               >
                 <option disabled value="">{copy.addChat}</option>
                 {addableChats.map(r => (
-                  <option key={r.id} value={r.id}>{r.title || r.preview || r.id}</option>
+                  <option key={r.id} value={r.id}>
+                    {r.title || r.preview || r.id} · {props.sessionLabel(r)}
+                  </option>
                 ))}
               </select>
             )}
@@ -891,7 +890,7 @@ function WorkspaceDetail(props: {
               </PageCard>
             ) : (
               <PageCard className="workspaces-card">
-                <div className="workspaces-rooms">
+                <div className="workspaces-list">
                   {roomMembers.map(m => {
                     const room = props.resolveRoom(m)
                     const handles = room?.members.map(mm => mm.display_name || mm.handle || mm.member_id).filter(Boolean)
