@@ -9,6 +9,7 @@ import { StableNavigateProvider } from '@/app/stable-navigate'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
+import { $portalChatScope } from '@/store/agent-sidebar-preferences'
 import { $fleetRoster } from '@/store/fleet-roster'
 import { $activeGatewayProfile } from '@/store/profile'
 import {
@@ -143,6 +144,8 @@ describe('PortalSidebar session click', () => {
     $sessions.set(SESSIONS)
     $selectedStoredSessionId.set(null)
     $activeSessionId.set(null)
+    // The overview across every machine is the fixture these render counts guard.
+    $portalChatScope.set('all')
   })
 
   afterEach(() => {
@@ -150,6 +153,7 @@ describe('PortalSidebar session click', () => {
     $fleetRoster.set(null)
     $sessions.set([])
     $selectedStoredSessionId.set(null)
+    $portalChatScope.set(null)
     $connection.set(null)
     $gatewayState.set('idle')
   })
@@ -158,7 +162,8 @@ describe('PortalSidebar session click', () => {
     const pending = Promise.withResolvers<never>()
     const request = vi.spyOn(api, 'hermesApi').mockReturnValue(pending.promise)
     const { container } = mount()
-    const mark = () => rowOf(container, SESSIONS[0].id)?.querySelector('[data-slot="session-status"]')?.getAttribute('data-state')
+    const mark = () =>
+      rowOf(container, SESSIONS[0].id)?.querySelector('[data-slot="session-status"]')?.getAttribute('data-state')
 
     try {
       fireEvent.keyDown(screen.getByRole('button', { name: 'Session actions: Chat 0' }), { key: 'Enter' })

@@ -17,6 +17,7 @@ import {
   $sidebarStatusFilter
 } from '@/store/layout'
 import { notifyError } from '@/store/notifications'
+import { machineOrderKey } from '@/store/portal-agent-order'
 import { $portalNonExplicitShelfSessions, $portalProjectSessions } from '@/store/portal-projects'
 import {
   $portalCarriedSessions,
@@ -62,7 +63,13 @@ import { sessionOwnerKey, sessionRowKey, useAmbientOwnerConnectionId } from './s
 import { ambiguousSessionIds, onePinnedRowPerChat, simplifiedPins } from './simplified-session-model'
 import { useIaSearchMetrics } from './use-ia-search-metrics'
 import { useSidebarTurnActivity } from './use-sidebar-turn-activity'
-import { agentKey, sessionAgentKey, type SimplifiedAgent, useSimplifiedAgents, useSimplifiedOwner } from './use-simplified-agents'
+import {
+  agentKey,
+  sessionAgentKey,
+  type SimplifiedAgent,
+  useSimplifiedAgents,
+  useSimplifiedOwner
+} from './use-simplified-agents'
 import { useSimplifiedPinWrites } from './use-simplified-pin-writes'
 import { useSimplifiedSessionSearch } from './use-simplified-session-search'
 
@@ -347,10 +354,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const selectedPinnedId = useStoreSelector($selectedStoredSessionId, id =>
     id && pinnedBase.some(row => row.id === id) ? id : null
   )
-  const ambiguousIds = useMemo(
-    () => ambiguousSessionIds([...all, ...rows], ambientOwner),
-    [all, ambientOwner, rows]
-  )
+  const ambiguousIds = useMemo(() => ambiguousSessionIds([...all, ...rows], ambientOwner), [all, ambientOwner, rows])
   const shared = {
     contextSessions: all,
     searching: Boolean(query.trim()),
@@ -409,10 +413,22 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   }
 
   function resumePinned(id: string, row?: SessionInfo) {
-    // A pinned click only reveals the row's twin when its agent list is already open: expanding a
-    // group the user collapsed would overwrite that choice (HADESK-996).
+    // A pinned click dives to the session's level in the hierarchy: expand its device (machine)
+    // and its agent so the row's branch is revealed, then reveal the row itself (HADESK-996's
+    // keep-collapsed rule is superseded for Pinned: the dive is the point).
     if (row) {
       setRevealSession({ key: sessionRowKey(row) })
+      const connection = row.connection_id || owner
+      const machineKey = machineOrderKey(connection)
+      const gatewayId = JSON.stringify(['gateway', machineKey])
+      const agent = sessionAgentKey(row, owner)
+
+      setExpanded(current => ({
+        ...current,
+        [agent]: true,
+        [gatewayId]: true,
+        ...(machineKey === 'local' ? { [JSON.stringify(['gateway', null])]: true } : {})
+      }))
     }
 
     props.onResumeSession(id, row)

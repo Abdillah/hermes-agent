@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { $apiRequestScope } from '@/api/client'
+import { $portalChatScope } from '@/store/agent-sidebar-preferences'
 import { bindDesktopMetrics, captureDesktopMetricsGate, resetDesktopMetricsForTests } from '@/store/desktop-metrics'
 import {
   immediateMetricsLocks,
@@ -36,6 +37,7 @@ beforeEach(async () => {
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
   window.localStorage.clear()
   resetDesktopMetricsForTests()
+  $portalChatScope.set(null)
   $shellChoice.set(true)
   $apiRequestScope.set({ connectionId: null, profile: 'default' })
   bindDesktopMetrics(null, '|default')
@@ -50,9 +52,18 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  $portalChatScope.set(null)
   $shellChoice.set(false)
   resetDesktopMetricsForTests()
 })
+
+function openScopeMenu() {
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^Chats from:/ }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse'
+  })
+}
 
 it('measures the split Connections destination under the one capabilities area', () => {
   expect(iaArea('connections')).toBe('capabilities')
@@ -169,22 +180,22 @@ it('does not attribute a newly settled search to the previous profile while metr
 
 it('distinguishes a default selection from dismissing the new-session picker', async () => {
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+  openScopeMenu()
   // A pick is the action: the blank chat starts at once and counts as a default start.
-  fireEvent.click(screen.getByRole('option', { name: /Start blank chat/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /Start blank chat/ }))
   expect((await actions())['ia.new_session.default|click']).toBe(1)
   expect(profile.newSessionInProfile).toHaveBeenCalledWith('default')
   expect((await actions())['ia.new_session.dismissed|click']).toBeUndefined()
-  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
-  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+  openScopeMenu()
+  fireEvent.keyDown(window.document.activeElement ?? window.document.body, { key: 'Escape' })
   expect((await actions())['ia.new_session.dismissed|click']).toBe(1)
   expect((await actions())['ia.new_session.picker_opened|click']).toBe(2)
   expect(profile.newSessionInProfile).toHaveBeenCalledTimes(1)
 })
 
-it('counts opening the picker from the sidebar with the keyboard as a sidebar entry', async () => {
+it('counts opening the picker from the sidebar as a sidebar entry', async () => {
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+  openScopeMenu()
   expect((await actions())['ia.new_session.sidebar|click']).toBe(1)
   expect((await actions())['ia.new_session.command|click']).toBeUndefined()
 })

@@ -30,7 +30,7 @@ import { isBotPinned } from '@/plugins/hermes-bots/hidden-bots'
 import { useBots } from '@/plugins/hermes-bots/i18n'
 import { screenBotOwnFirst } from '@/plugins/hermes-bots/screen-portal'
 import type { RosterRow } from '@/plugins/hermes-bots/types'
-import { $hiddenSidebarAgents, agentSidebarKey } from '@/store/agent-sidebar-preferences'
+import { $hiddenSidebarAgents } from '@/store/agent-sidebar-preferences'
 import { $activeConnectionId } from '@/store/connections'
 import { recordAction } from '@/store/desktop-metrics'
 import { $hydratingSecondaryConnections } from '@/store/gateway-kept-routes'
@@ -54,23 +54,18 @@ import {
 } from '@/store/portal-projects'
 import { $portalSidebarStyle, isCondensedSidebarStyle } from '@/store/portal-sidebar-style'
 import { $activeGatewayProfile } from '@/store/profile'
-import { $sessionProfilesTruncated, $sessionProfilesUsage, knownSessionOwner } from '@/store/session'
+import { $sessionProfilesTruncated, $sessionProfilesUsage } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { $sessionTiles } from '@/store/session-states'
 
 import { type NewSessionSplitHandler, startNewSessionDrag } from '../../new-session-drag'
 import { $pendingNewSessionTabs, newSessionTabKey } from '../../new-session-tab'
-import { tileOwnerRoute } from '../../session-tile-owner'
 import { useAgentSections } from '../agent-sections'
 import { ProfileGroupHeaderSlot } from '../gateway-groups'
 import { useHiddenAgentCopy } from '../hidden-agent-copy'
 import { SimplifiedBotChatRow, useBotModeLoaded } from '../simplified-bot-chat-row'
 import { SimplifiedGatewayHeader } from '../simplified-gateway-header'
-import {
-  newChatOpensNewTab,
-  newSessionSplitTarget,
-  startSimplifiedAgentSession
-} from '../simplified-new-session-model'
+import { newChatOpensNewTab, newSessionSplitTarget, startSimplifiedAgentSession } from '../simplified-new-session-model'
 import { sessionRowKey } from '../simplified-session-identity'
 import {
   agentKey,
@@ -81,6 +76,7 @@ import {
 } from '../use-simplified-agents'
 
 import { type AgentChatCount, agentChatCount } from './agent-chat-cap'
+import { viewedAgentKey } from './chat-scope'
 import type { NewAgentOffer } from './new-agent-offers'
 import { SearchHeldTip } from './portal-agent-collapse-tip'
 import { PortalAgentContextMenu, PortalAgentMenu } from './portal-agent-menu'
@@ -458,31 +454,6 @@ function AgentCard({
   )
 }
 
-/** The agent the focused chat belongs to: its tile's owner, else its row's, else the active one. */
-function viewedAgentKey(input: {
-  activeConnection: ReturnType<typeof $activeConnectionId.get>
-  activeProfile: ReturnType<typeof $activeGatewayProfile.get>
-  allSessions: SessionInfo[]
-  focused: null | string
-  owner: null | string
-  tiles: ReturnType<typeof $sessionTiles.get>
-}): string {
-  const { focused } = input
-  const viewedOwner = focused
-    ? (tileOwnerRoute(input.tiles, input.allSessions, focused) ?? knownSessionOwner(input.allSessions, focused))
-    : undefined
-
-  const viewedProfile =
-    typeof viewedOwner === 'string'
-      ? viewedOwner
-      : viewedOwner?.targetProfile || viewedOwner?.profile || input.activeProfile
-
-  const viewedConnection =
-    viewedOwner && typeof viewedOwner === 'object' ? viewedOwner.connectionId : (input.activeConnection ?? input.owner)
-
-  return agentSidebarKey({ connectionId: viewedConnection, profile: viewedProfile })
-}
-
 /** Listed agents per machine: hidden agents are not listed, so they do not count (HADESK-435). */
 function countListedAgents(agents: SimplifiedAgent[], hidden: ReadonlySet<string>) {
   const counts = new Map<string, number>()
@@ -650,7 +621,11 @@ function agentOrderFor(
 
       // The card's own verbs are not a drag handle (nor the arrow's slot, which takes the press while a
       // search holds the arrow disabled).
-      if (target.closest('.portal-agent-menu-trigger, .portal-agent-new, .portal-agent-collapse, .portal-agent-collapse-hold')) {
+      if (
+        target.closest(
+          '.portal-agent-menu-trigger, .portal-agent-new, .portal-agent-collapse, .portal-agent-collapse-hold'
+        )
+      ) {
         event.preventDefault()
 
         return
@@ -795,8 +770,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
   const machineKeys = orderedGroups
     .filter(
       ([, entry]) =>
-        entry.agents.length > 0 ||
-        (!query && (entry.total === 0 || (Boolean(props.filtering) && entry.visible > 0)))
+        entry.agents.length > 0 || (!query && (entry.total === 0 || (Boolean(props.filtering) && entry.visible > 0)))
     )
     .map(([key]) => key)
   const shownMachines = new Set(machineKeys)
@@ -1288,11 +1262,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
                 onToggle={query ? undefined : () => props.onToggle(gatewayId, open)}
                 open={open}
               />
-              <PortalDisclosure
-                className="portal-machine-agents-clip"
-                open={open}
-                ownerSelector=".portal-machine-row"
-              >
+              <PortalDisclosure className="portal-machine-agents-clip" open={open} ownerSelector=".portal-machine-row">
                 {() => (
                   <div className="portal-machine-agents">
                     {group.length > 0 ? (

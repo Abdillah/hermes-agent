@@ -40,6 +40,8 @@ interface SimplifiedAgentListProps {
   hideMessaging?: boolean
   revealSession?: { key: string } | null
   agents: ReturnType<typeof useSimplifiedAgents>
+  /** When the Chats list is scoped to one agent, only that agent's machine is listed. */
+  scopeMachineKey?: null | string
   allSessions: SessionInfo[]
   expanded: Record<string, boolean>
   /** Chats shown in Pinned, omitted from resting agent lists so all-pinned agents show no dead fold. */
@@ -239,9 +241,7 @@ function NewAgentFallback({ offers, onPick }: NewAgentFallbackProps) {
   )
 
   if (offers.length === 1) {
-    return (
-      <Tip label={only.tip}>{button(only.tip, only.owner && (() => onPick(only.owner)), only.waiting)}</Tip>
-    )
+    return <Tip label={only.tip}>{button(only.tip, only.owner && (() => onPick(only.owner)), only.waiting)}</Tip>
   }
 
   return (
@@ -275,7 +275,10 @@ export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
   const [creating, setCreating] = useState<AgentSettingsOwner | null>(null)
   useFleetRoster(true)
 
-  const offers = useNewAgentOffers(props.agents)
+  const allOffers = useNewAgentOffers(props.agents)
+  const offers = props.scopeMachineKey
+    ? allOffers.filter(offer => machineOrderKey(offer.connectionId) === props.scopeMachineKey)
+    : allOffers
   const query = props.query.trim()
   // The badge counts what the section lists: hidden agents live in their own row below it.
   const listed = props.agents.agents.filter(agent => !hidden.includes(agentKey(agent))).length
@@ -286,9 +289,7 @@ export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
     !query &&
     offers.some(
       offer =>
-        !props.agents.agents.some(
-          agent => machineOrderKey(agent.connectionId) === machineOrderKey(offer.connectionId)
-        )
+        !props.agents.agents.some(agent => machineOrderKey(agent.connectionId) === machineOrderKey(offer.connectionId))
     )
   // A status/archive filter keeps each non-hidden agent's machine row (with its empty-filter hint),
   // so only a search needs a match to draw one.

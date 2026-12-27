@@ -1,13 +1,22 @@
 import { useStore } from '@nanostores/react'
-import { Select as SelectPrimitive } from 'radix-ui'
 import { type ReactElement, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { AgentOrb } from '@/components/ui/agent-orb'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { KbdCombo } from '@/components/ui/kbd'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator } from '@/components/ui/select'
 import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
 import { useResizeObserver } from '@/hooks/use-resize-observer'
@@ -15,7 +24,7 @@ import { useI18n } from '@/i18n'
 import { ChevronDown, Message as IconMessage } from '@/lib/icons'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { useStoresSelector } from '@/lib/use-session-slice'
-import { agentSidebarKey } from '@/store/agent-sidebar-preferences'
+import { $portalChatScope, agentSidebarKey } from '@/store/agent-sidebar-preferences'
 import { $defaultProfileRoute } from '@/store/default-profile'
 import { recordAction } from '@/store/desktop-metrics'
 import { recordIaAction } from '@/store/ia-metrics'
@@ -31,6 +40,7 @@ import { agentMachine } from '../../agent-settings/landing'
 import { type NewSessionSplitHandler, startNewSessionDrag } from '../new-session-drag'
 import { tileOwnerRoute } from '../session-tile-owner'
 
+import { ALL_AGENTS_SCOPE, focusedChatAgentKey, groupAgentsByMachine, resolveChatScopeKey } from './portal/chat-scope'
 import { useNewSessionCopy } from './simplified-new-session-copy'
 import {
   newSessionSplitTarget,
@@ -131,6 +141,18 @@ export function SimplifiedNewSession({
       profile: viewedRoute?.targetProfile || (viewedRoute?.profile ?? profile)
     })
   })
+  const storedScope = useStore($portalChatScope)
+  // First-run scope fallback: the focused chat's own agent, or none (All agents) when no chat is focused.
+  const focusedKey = useStoresSelector([$focusedStoredSessionId, $sessionTiles], () =>
+    focusedChatAgentKey({
+      allSessions: sessions,
+      focused: $focusedStoredSessionId.get(),
+      owner,
+      tiles: $sessionTiles.get()
+    })
+  )
+  const chatScopeKey = resolveChatScopeKey(storedScope, agents, focusedKey)
+  const scopedAgent = chatScopeKey ? agents.find(agent => agentKey(agent) === chatScopeKey) : undefined
   const bindings = useStore($bindings)
   const shortcut = bindingsFor('session.new', bindings)[0]
   const [open, setOpen] = useState(false)
@@ -157,11 +179,13 @@ export function SimplifiedNewSession({
 
   const defaultProfile = savedLocalDefault ?? profiles.find(item => item.is_default)?.name ?? 'default'
 
-  // The button's own target: the agent of the chat being viewed (so, after a pick, the agent just
-  // used), else the most recently used one.
-  const selected = agents.find(agent => agentKey(agent) === viewedAgent) ?? ranked[0]
+  // The button's own target: the scoped agent when one is selected; otherwise the agent of the chat
+  // being viewed (so, after a pick, the agent just used), else the most recently used one.
+  const selected = scopedAgent ?? agents.find(agent => agentKey(agent) === viewedAgent) ?? ranked[0]
 
-  const targetLabel = selected ? qualifiedAgentLabel(selected.label, selected.gateway) : c.newSessionIn
+  const scopeLabel = scopedAgent ? qualifiedAgentLabel(scopedAgent.label, scopedAgent.gateway) : c.allAgents
+  const scopeValue = chatScopeKey ?? ALL_AGENTS_SCOPE
+  const machineGroups = groupAgentsByMachine(ranked)
 
   function changeOpen(next: boolean) {
     if (next && !open) {
@@ -225,19 +249,17 @@ export function SimplifiedNewSession({
     return true
   }
 
-  // A pick IS the action: it opens a new chat with that agent (or a blank one) at once, and never
-  // re-targets the button behind the user's back. A pick is a click, so it follows the same tab rule.
-  function pick(id: string) {
+  // Picking a scope only narrows the Chats list; New chat then creates for the scoped agent.
+  function pickScope(value: string) {
     picked.current = true
-    const agent = agents.find(item => item.id === id)
+    $portalChatScope.set(value)
+  }
 
-    if (agent) {
-      recordIaAction('ia.new_session.specific')
-    } else {
-      recordIaAction('ia.new_session.default')
-    }
-
-    const target = agent ?? { connectionId: owner, profile: defaultProfile }
+  // The blank entry is an action, not a scope: it starts the default agent's chat as before.
+  function startBlank() {
+    picked.current = true
+    recordIaAction('ia.new_session.default')
+    const target = { connectionId: owner, profile: defaultProfile }
     clearPendingPortalProjectNewChat()
 
     if (!stackedAsTab({}, newSessionSplitTarget(target))) {
@@ -287,44 +309,71 @@ export function SimplifiedNewSession({
         {button}
       </NewSessionSplitSource>
       {agents.length > 1 && (
-        <Select
-          onOpenChange={changeOpen}
-          onValueChange={pick}
-          open={open}
-          // Never a held selection: picking the button's current agent must fire too.
-          value=""
-        >
-          <Tip className={open ? 'hidden' : undefined} label={`${c.newSessionIn}: ${targetLabel}`}>
-            <SelectPrimitive.Trigger asChild>
+        <DropdownMenu onOpenChange={changeOpen} open={open}>
+          <Tip className={open ? 'hidden' : undefined} label={`${c.chatScope}: ${scopeLabel}`}>
+            <DropdownMenuTrigger asChild>
               <Button
-                aria-label={`${c.newSessionIn}: ${targetLabel}`}
+                aria-label={`${c.chatScope}: ${scopeLabel}`}
                 className="portal-new-session-picker"
                 variant="ghost"
               >
-                {selected && <AgentOrb connectionId={selected.connectionId} profile={selected.profile} size={20} />}
+                {scopedAgent ? (
+                  <AgentOrb connectionId={scopedAgent.connectionId} profile={scopedAgent.profile} size={20} />
+                ) : (
+                  <Codicon className="portal-new-session-scope-icon" name="comment-discussion" />
+                )}
+                <span className="portal-new-session-scope">
+                  {scopedAgent ? scopedAgent.label : c.allAgents}
+                  {scopedAgent && scopedAgent.label !== scopedAgent.gateway && (
+                    <span className="portal-new-session-scope-machine"> · {scopedAgent.gateway}</span>
+                  )}
+                </span>
                 <ChevronDown aria-hidden className="portal-section-chevron" />
               </Button>
-            </SelectPrimitive.Trigger>
+            </DropdownMenuTrigger>
           </Tip>
-          <SelectContent align="end" className="new-session-picker" style={{ width: pickerWidth }}>
-            <SelectGroup>
-              <SelectLabel className="new-session-picker-label">{c.newSessionIn}</SelectLabel>
-              {ranked.map(agent => (
-                <SelectItem
-                  aria-label={qualifiedAgentLabel(agent.label, agent.gateway)}
-                  aria-labelledby={undefined}
-                  className="new-session-option"
-                  key={agent.id}
-                  textValue={agent.label}
-                  value={agent.id}
-                >
-                  <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={22} />
-                  <span className="new-session-option-name">{agent.label}</span>
-                  {agent.label === agent.gateway ? null : <span className="new-session-option-meta">{agent.gateway}</span>}
-                </SelectItem>
+          <DropdownMenuContent align="end" className="new-session-picker" style={{ width: pickerWidth }}>
+            <DropdownMenuLabel className="new-session-picker-label">{c.chatScope}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup onValueChange={pickScope} value={scopeValue}>
+              <DropdownMenuRadioItem
+                aria-label={c.allAgents}
+                className="new-session-option"
+                textValue={c.allAgents}
+                value={ALL_AGENTS_SCOPE}
+              >
+                <span className="new-session-option-body">
+                  <span aria-hidden className="new-session-option-tile">
+                    <Codicon name="comment-discussion" />
+                  </span>
+                  <span className="new-session-option-name">{c.allAgents}</span>
+                </span>
+              </DropdownMenuRadioItem>
+              {machineGroups.map(group => (
+                <DropdownMenuGroup key={group.key}>
+                  <DropdownMenuLabel className="new-session-picker-label">{group.label}</DropdownMenuLabel>
+                  {group.agents.map(agent => (
+                    <DropdownMenuRadioItem
+                      aria-label={qualifiedAgentLabel(agent.label, agent.gateway)}
+                      className="new-session-option"
+                      key={agent.id}
+                      textValue={agent.label}
+                      value={agentKey(agent)}
+                    >
+                      <span className="new-session-option-body">
+                        <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={22} />
+                        <span className="new-session-option-name">{agent.label}</span>
+                        {agent.label === agent.gateway ? null : (
+                          <span className="new-session-option-meta">{agent.gateway}</span>
+                        )}
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuGroup>
               ))}
-              <SelectSeparator />
-              <SelectItem className="new-session-option" textValue={c.blank} value="blank">
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="new-session-option" onSelect={startBlank} textValue={c.blank}>
+              <span className="new-session-option-body">
                 <span aria-hidden className="new-session-option-tile">
                   <Codicon name="circle-outline" />
                 </span>
@@ -332,10 +381,10 @@ export function SimplifiedNewSession({
                   {c.blank}
                   <span className="new-session-option-hint">{c.blankHint}</span>
                 </span>
-              </SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )

@@ -111,6 +111,15 @@ export const $portalAgentShowAll = persistentAtom<Record<string, boolean>>(
   booleanRecord
 )
 
+/** The Chats list's scope: `'all'` for every agent, an `agentSidebarKey` for one agent's sessions
+ *  only, or `null` when the user never chose (first run follows the focused chat's agent, else all).
+ *  Remembered per window like the composer's floating placement. */
+export const $portalChatScope = persistentAtom<null | string>(
+  'hermes.desktop.portalSidebar.chatScope.window.v1',
+  null,
+  Codecs.nullableText
+)
+
 export function setAgentShowAll(owner: AgentSidebarOwner, showAll: boolean): void {
   $portalAgentShowAll.set({ ...$portalAgentShowAll.get(), [agentSidebarKey(owner)]: showAll })
 }
@@ -129,6 +138,10 @@ function rekeyAgentEntry<T>($record: WritableAtom<Record<string, T>>, from: stri
 
 // Every per-agent record: a rename carries each one, a deletion drops each one.
 function rekeyAgentEntries(from: string, to?: string): void {
+  if ($portalChatScope.get() === from) {
+    $portalChatScope.set(to ?? null)
+  }
+
   rekeyAgentEntry($sidebarAgentExpanded, from, to)
   rekeyAgentEntry($portalAgentChatOrder, from, to)
   rekeyAgentEntry($portalAgentShowAll, from, to)

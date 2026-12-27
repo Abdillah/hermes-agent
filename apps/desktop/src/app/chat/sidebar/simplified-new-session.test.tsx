@@ -8,21 +8,25 @@ import { group, split } from '@/components/pane-shell/tree/model'
 import { LayoutTreeRoot } from '@/components/pane-shell/tree/renderer'
 import { $layoutTree, $narrowViewport } from '@/components/pane-shell/tree/store'
 import { registry } from '@/contrib/registry'
-import { agentSidebarKey } from '@/store/agent-sidebar-preferences'
+import { $portalChatScope, agentSidebarKey } from '@/store/agent-sidebar-preferences'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $defaultProfileRoute } from '@/store/default-profile'
 import { $fleetRoster } from '@/store/fleet-roster'
 import * as metrics from '@/store/ia-metrics'
 import { previewInterfaceMode } from '@/store/interface-mode'
 import { $portalAgentAvatars, setPortalAgentAvatar } from '@/store/portal-agent-avatar'
-import { $pendingPortalProjectForNewChat, armPortalProjectNewChat, clearPendingPortalProjectNewChat } from '@/store/portal-projects'
+import {
+  $pendingPortalProjectForNewChat,
+  armPortalProjectNewChat,
+  clearPendingPortalProjectNewChat
+} from '@/store/portal-projects'
 import * as profile from '@/store/profile'
 import { $selectedStoredSessionId } from '@/store/session'
 import { _resetUserSessionOpenForTests } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 import { requestSimplifiedNewSession } from '@/store/simplified-new-session'
-import { stubResizeObserver } from '@/test/jsdom'
+import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
 import { makeSessionInfo } from '@/test/session-info'
 
 import { type NewSessionPlacement, startNewSessionDrag } from '../new-session-drag'
@@ -35,7 +39,9 @@ vi.mock('../new-session-drag', () => ({ startNewSessionDrag: vi.fn() }))
 beforeEach(() => {
   $selectedStoredSessionId.set(null)
   $sessionTiles.set([])
+  $portalChatScope.set(null)
   $shellChoice.set(true)
+  stubMenuDomApis()
   $apiRequestScope.set({ connectionId: 'alpha', profile: 'research' })
   $connectionsRegistry.set(null)
   $defaultProfileRoute.set(null)
@@ -53,17 +59,23 @@ afterEach(() => {
   $portalAgentAvatars.set({})
   $selectedStoredSessionId.set(null)
   $sessionTiles.set([])
+  $portalChatScope.set(null)
   vi.restoreAllMocks()
   $shellChoice.set(false)
   $apiRequestScope.set({ connectionId: null, profile: null })
   $defaultProfileRoute.set(null)
   profile.$activeGatewayProfile.set('default')
   profile.$profiles.set([])
+  profile.$newChatRoute.set(null)
   $fleetRoster.set(null)
 })
 
-function openPicker() {
-  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+function scopeButton() {
+  return screen.getByRole('button', { name: /^Chats from:/ })
+}
+
+function openScopeMenu() {
+  fireEvent.pointerDown(scopeButton(), { button: 0, ctrlKey: false, pointerType: 'mouse' })
 }
 
 it.each([
@@ -101,7 +113,7 @@ it.each([
   expect(Boolean(screen.queryByRole('button', { name: 'New session' }))).toBe(staysOpen)
 })
 
-it('cancels without creating anything, and a pick opens a chat with exactly that gateway’s agent', () => {
+it('cancels without changing scope, and a scope pick retargets New chat without creating anything', () => {
   $fleetRoster.set({
     primaryConnectionId: 'alpha',
     sources: [],
@@ -116,19 +128,24 @@ it('cancels without creating anything, and a pick opens a chat with exactly that
     ]
   } as NonNullable<typeof $fleetRoster.value>)
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  expect(screen.getAllByRole('option')[0].textContent).toContain('research')
-  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+  openScopeMenu()
+  expect(screen.getByRole('menuitemradio', { name: 'All agents' }).getAttribute('aria-checked')).toBe('true')
+  fireEvent.keyDown(window.document.activeElement ?? window.document.body, { key: 'Escape' })
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /research · Beta/ }))
+  expect($portalChatScope.get()).toBeNull()
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /research · Beta/ }))
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  expect($portalChatScope.get()).toBe(agentSidebarKey({ connectionId: 'beta', profile: 'research' }))
+  expect(scopeButton().getAttribute('aria-label')).toContain('research · Beta')
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'beta', profile: 'research' })
 })
 
 it('starts blank with this gateway’s default agent and makes no automatic routing promise', () => {
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /Start blank chat/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitem', { name: /Start blank chat/ }))
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'default' })
 })
 
@@ -138,7 +155,7 @@ it('claims the shortcut only while the toggle is on and the picker is mounted', 
   act(() => {
     expect(requestSimplifiedNewSession()).toBe(true)
   })
-  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(screen.queryByRole('menu')).toBeNull()
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'research' })
   act(() => $shellChoice.set(false))
   expect(requestSimplifiedNewSession()).toBe(false)
@@ -260,34 +277,41 @@ it('supports older gateways without a registry connection identity', () => {
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInProfile).toHaveBeenCalledWith('research')
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
-  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(screen.queryByRole('menu')).toBeNull()
 })
 
 it('starts in the current agent with multiple agents without opening the picker', () => {
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(screen.queryByRole('menu')).toBeNull()
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'research' })
 })
 
-it('opens a chat with the picked agent at once and leaves the button on its own agent', () => {
+it('retargets New chat and the shortcut to the scoped agent without creating a chat on pick', () => {
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /^Hermes ·/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /^Hermes ·/ }))
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(scopeButton().getAttribute('aria-label')).toContain('Hermes')
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'default' })
-  expect(screen.queryByRole('listbox')).toBeNull()
-  // The pick did not re-target the button or the shortcut: both still use the viewed chat's agent.
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('research')
   act(() => {
-    requestSimplifiedNewSession()
+    expect(requestSimplifiedNewSession()).toBe(true)
   })
-  expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'research' })
+  expect(profile.newSessionInAgent).toHaveBeenCalledTimes(2)
+  expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'default' })
 })
 
-it('opens a chat when the picked agent is the one the button already targets', () => {
+it('restores All agents from the picker and leaves New chat on the viewed agent there', () => {
+  $portalChatScope.set(agentSidebarKey({ connectionId: 'alpha', profile: 'default' }))
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /^research ·/ }))
+  expect(scopeButton().getAttribute('aria-label')).toContain('Hermes')
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'All agents' }))
+  expect($portalChatScope.get()).toBe('all')
+  expect(scopeButton().getAttribute('aria-label')).toBe('Chats from: All agents')
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'research' })
 })
 
@@ -299,7 +323,7 @@ it('starts in the viewed session’s agent without moving the ambient profile', 
       sessions={[makeSessionInfo({ id: 'viewed-default', connection_id: 'alpha', profile: 'default' })]}
     />
   )
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('Hermes')
+  expect(scopeButton().getAttribute('aria-label')).toContain('Hermes')
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'default' })
   expect(profile.$activeGatewayProfile.get()).toBe('research')
@@ -328,22 +352,23 @@ it('uses a hidden chat’s exact tile owner and preserves its remote profile map
     ]
   } as NonNullable<typeof $fleetRoster.value>)
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('research · Beta')
+  expect(scopeButton().getAttribute('aria-label')).toContain('research · Beta')
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({
     connectionId: 'beta',
     profile: 'research',
     targetProfile: 'default'
   })
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /^Hermes ·/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /^Hermes ·/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'default' })
 })
 
 it('does not count a shortcut-created session as a dismissed picker', () => {
   const record = vi.spyOn(metrics, 'recordIaAction')
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
+  openScopeMenu()
   act(() => {
     requestSimplifiedNewSession()
   })
@@ -355,7 +380,7 @@ it('targets the agent pinned for the draft on screen, not the ambient profile', 
   profile.$newChatRoute.set({ connectionId: 'alpha', profile: 'default' })
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
 
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('Hermes')
+  expect(scopeButton().getAttribute('aria-label')).toBe('Chats from: All agents')
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'default' })
   profile.$newChatRoute.set(null)
@@ -364,21 +389,21 @@ it('targets the agent pinned for the draft on screen, not the ambient profile', 
 it('starts blank with the saved default agent on this machine and keeps remote defaults separate', () => {
   $defaultProfileRoute.set({ connectionId: 'alpha', profile: 'research' })
   const view = render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /Start blank chat/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitem', { name: /Start blank chat/ }))
   expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'research' })
 
   $defaultProfileRoute.set({ connectionId: 'beta', profile: 'research' })
   view.rerender(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /Start blank chat/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitem', { name: /Start blank chat/ }))
   expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'default' })
 
   $apiRequestScope.set({ connectionId: 'local', profile: 'default' })
   $defaultProfileRoute.set({ connectionId: null, profile: 'research' })
   view.rerender(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /Start blank chat/ }))
+  openScopeMenu()
+  fireEvent.click(screen.getByRole('menuitem', { name: /Start blank chat/ }))
   expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'local', profile: 'research' })
 })
 
@@ -407,17 +432,18 @@ it('leads the trigger and every agent row with that agent’s own orb', () => {
   const orbIn = (node: Element | null) => node?.querySelector<HTMLElement>('[data-slot="agent-orb"]')
   const indexOf = (row: Element) => orbIn(row)?.getAttribute('data-avatar-index')
 
-  const trigger = screen.getByRole('combobox')
-  expect(indexOf(trigger)).toBe('71')
-
-  openPicker()
-  const rows = screen.getAllByRole('option')
+  expect(orbIn(scopeButton())).toBeNull()
+  openScopeMenu()
+  const rows = screen.getAllByRole('menuitemradio').filter(row => orbIn(row))
   // connectionId + profile reach the resolver: three rows, same profile twice across two machines,
   // each carrying its own stored orb.
   expect(rows.map(indexOf)).toEqual(expect.arrayContaining(['71', '200', '42']))
   const remote = rows.find(row => row.textContent?.includes('Beta'))
   expect(remote && indexOf(remote)).toBe('200')
   expect(remote && orbIn(remote)?.getAttribute('data-inverted')).toBe('true')
+  // Scoping to an agent puts that agent's own orb on the trigger too.
+  fireEvent.click(rows.find(row => indexOf(row) === '71')!)
+  expect(indexOf(scopeButton())).toBe('71')
 })
 
 describe('New chat while main holds a chat (#166424)', () => {
@@ -441,12 +467,14 @@ describe('New chat while main holds a chat (#166424)', () => {
     expect(profile.newSessionInAgent).not.toHaveBeenCalled()
   })
 
-  it('stacks a picked agent as a new tab too', () => {
+  it('stacks a scoped agent as a new tab too', () => {
     $selectedStoredSessionId.set('open-chat')
     const onSplit = vi.fn()
     render(<SimplifiedNewSession onFallback={vi.fn()} onSplit={onSplit} sessions={[]} />)
-    openPicker()
-    fireEvent.click(screen.getByRole('option', { name: /^Hermes ·/ }))
+    openScopeMenu()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Hermes ·/ }))
+    expect(onSplit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
     expect(onSplit).toHaveBeenCalledExactlyOnceWith('center', {
       profile: 'default',
       route: { connectionId: 'alpha', profile: 'default' }
@@ -485,14 +513,18 @@ describe('New chat while main holds a chat (#166424)', () => {
     const onSplit = vi.fn()
     render(<SimplifiedNewSession onFallback={vi.fn()} onSplit={onSplit} sessions={[]} />)
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-    openPicker()
-    fireEvent.click(screen.getByRole('option', { name: /^Hermes ·/ }))
+    openScopeMenu()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^Hermes ·/ }))
     expect(onSplit).not.toHaveBeenCalled()
-    expect(profile.newSessionInAgent).toHaveBeenNthCalledWith(1, { connectionId: 'alpha', profile: 'research' })
+    expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'research' })
+    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
     expect(profile.newSessionInAgent).toHaveBeenNthCalledWith(2, { connectionId: 'alpha', profile: 'default' })
 
     fireEvent.click(screen.getByRole('button', { name: 'New session' }), { ctrlKey: true })
-    expect(onSplit).toHaveBeenCalledExactlyOnceWith('center', research)
+    expect(onSplit).toHaveBeenCalledExactlyOnceWith('center', {
+      profile: 'default',
+      route: { connectionId: 'alpha', profile: 'default' }
+    })
   })
 
   it('leaves the session.new shortcut on the main chat', () => {

@@ -58,6 +58,31 @@ it('moves local preferences on profile rename and deletes only the exact target 
   expect(prefs.$hiddenSidebarAgents.get()).toEqual([prefs.agentSidebarKey({ connectionId: null, profile: 'final' })])
 })
 
+it('persists the Chats scope per window and carries or drops it with its agent', async () => {
+  let prefs = await import('./agent-sidebar-preferences')
+  const owner = { connectionId: null, profile: 'research' }
+  const renamed = { connectionId: null, profile: 'renamed' }
+  expect(prefs.$portalChatScope.get()).toBeNull()
+  prefs.$portalChatScope.set(prefs.agentSidebarKey(owner))
+  expect(window.localStorage.getItem('hermes.desktop.portalSidebar.chatScope.window.v1')).toBe(
+    prefs.agentSidebarKey(owner)
+  )
+
+  vi.resetModules()
+  prefs = await import('./agent-sidebar-preferences')
+  expect(prefs.$portalChatScope.get()).toBe(prefs.agentSidebarKey(owner))
+
+  prefs.migrateAgentSidebarPreferences(owner, 'renamed')
+  expect(prefs.$portalChatScope.get()).toBe(prefs.agentSidebarKey(renamed))
+
+  prefs.dropAgentSidebarPreferences(renamed)
+  expect(prefs.$portalChatScope.get()).toBeNull()
+  expect(window.localStorage.getItem('hermes.desktop.portalSidebar.chatScope.window.v1')).toBeNull()
+
+  prefs.$portalChatScope.set('all')
+  expect(prefs.$portalChatScope.get()).toBe('all')
+})
+
 it("carries an agent's Show all through a rename and drops it with the agent, so a recreated agent starts folded", async () => {
   const prefs = await import('./agent-sidebar-preferences')
   const owner = { connectionId: null, profile: 'research' }
