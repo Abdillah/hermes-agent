@@ -30,7 +30,7 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
 import { requestGatewayForAgent } from '@/store/gateway'
 import { $sidebarOpen } from '@/store/layout'
-import { $portalWorkspaceSelected } from '@/store/portal-workspaces'
+import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $selectedStoredSessionId, $sessions, sessionPinId } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
@@ -61,11 +61,6 @@ const PrimaryChatSurface = lazyView(async () => (await import('@/app/chat/primar
 interface WorkspacesViewProps {
   actions: WiringActions
   onClose: () => void
-}
-
-interface SelectedMemberTarget {
-  memberKey: string
-  roomKey?: string
 }
 
 function WorkspacesPanelToggle({ open }: { open: boolean }) {
@@ -133,6 +128,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const activeGatewayProfile = useStore($activeGatewayProfile)
   const currentSessionId = useStore($selectedStoredSessionId)
   const persistedWorkspace = useStore($portalWorkspaceSelected)
+  const lastMembers = useStore($portalWorkspaceLastMember)
   const widthClass = useStore($widthClass)
   const sidebarDocked = useStore($sidebarOpen)
   const openSheet = useStore($shellSheet)
@@ -180,7 +176,6 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [selectedMembers, setSelectedMembers] = useState<Record<string, SelectedMemberTarget>>({})
   const [notice, setNotice] = useState<string | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(widthClass === 'wide')
   const [reconciledWorkspace, setReconciledWorkspace] = useState<string | null>(null)
@@ -426,14 +421,15 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
 
   const clearSelectionIfMember = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
     const memberKey = workspaceMemberKey(member)
-    setSelectedMembers(previous => {
-      if (previous[entry.key]?.memberKey !== memberKey) {
-        return previous
-      }
-      const next = { ...previous }
-      delete next[entry.key]
-      return next
-    })
+    const current = $portalWorkspaceLastMember.get()
+
+    if (current[entry.key]?.memberKey !== memberKey) {
+      return
+    }
+
+    const next = { ...current }
+    delete next[entry.key]
+    $portalWorkspaceLastMember.set(next)
   }
 
   const removeChat = async (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
@@ -629,35 +625,36 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
 
   const selectChat = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
     setCreating(false)
-    setSelectedMembers(previous => ({
-      ...previous,
+    $portalWorkspaceLastMember.set({
+      ...$portalWorkspaceLastMember.get(),
       [entry.key]: { memberKey: workspaceMemberKey(member) }
-    }))
+    })
     dismissPanelSheet()
   }
 
   const selectRoom = (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => {
     setCreating(false)
     const roomKey = bindGatewayGroupRoom(room)
-    setSelectedMembers(previous => ({
-      ...previous,
+    $portalWorkspaceLastMember.set({
+      ...$portalWorkspaceLastMember.get(),
       [entry.key]: { memberKey: workspaceMemberKey(member), roomKey }
-    }))
+    })
     dismissPanelSheet()
   }
 
   const clearSelectedMember = (workspaceKey: string) => {
-    setSelectedMembers(previous => {
-      if (!previous[workspaceKey]) {
-        return previous
-      }
-      const next = { ...previous }
-      delete next[workspaceKey]
-      return next
-    })
+    const current = $portalWorkspaceLastMember.get()
+
+    if (!current[workspaceKey]) {
+      return
+    }
+
+    const next = { ...current }
+    delete next[workspaceKey]
+    $portalWorkspaceLastMember.set(next)
   }
 
-  const selectedTarget = selectedEntry ? selectedMembers[selectedEntry.key] : undefined
+  const selectedTarget = selectedEntry ? lastMembers[selectedEntry.key] : undefined
   const selectedMember =
     selectedEntry && selectedTarget
       ? (selectedEntry.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
@@ -698,11 +695,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       if (persistedWorkspace === entry.key) {
         $portalWorkspaceSelected.set(null)
       }
-      setSelectedMembers(previous => {
-        const next = { ...previous }
-        delete next[entry.key]
-        return next
-      })
+      clearSelectedMember(entry.key)
       await load()
     } catch (error) {
       setErrors([error instanceof Error ? error.message : String(error)])

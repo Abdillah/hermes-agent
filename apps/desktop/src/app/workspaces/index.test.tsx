@@ -11,7 +11,7 @@ import type { SessionInfo } from '@/hermes'
 import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
 import { setSidebarOpen } from '@/store/layout'
-import { $portalWorkspaceSelected } from '@/store/portal-workspaces'
+import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import type * as SessionStore from '@/store/session'
 import { $shellChoice } from '@/store/shell-variant'
 
@@ -351,6 +351,7 @@ vi.mock('@/store/connection-registry-state', async importOriginal => {
 beforeEach(() => {
   $shellChoice.set(true)
   $portalWorkspaceSelected.set(null)
+  $portalWorkspaceLastMember.set({})
   $shellSheet.set(null)
   $widthClass.set('wide')
   setSidebarOpen(true)
@@ -366,6 +367,7 @@ afterEach(() => {
   setSidebarOpen(true)
   $shellChoice.set(null)
   $portalWorkspaceSelected.set(null)
+  $portalWorkspaceLastMember.set({})
 })
 
 function renderPage() {
@@ -474,6 +476,33 @@ describe('WorkspacesView', () => {
     const room = await screen.findByTestId('workspace-room')
     expect(room.getAttribute('data-group')).toBe('canonical:local:default:room-1')
     expect(fake.bindGatewayGroupRoom).toHaveBeenCalled()
+  })
+
+  it('remembers the last opened chat across Workspaces remounts', async () => {
+    const first = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await waitFor(() => expect(first.actions.openWorkspaceChat).toHaveBeenCalledTimes(1))
+    first.unmount()
+
+    const second = renderPage()
+    await waitFor(() =>
+      expect(second.actions.openWorkspaceChat).toHaveBeenCalledWith(
+        'ses-1',
+        expect.objectContaining({ id: 'ses-1', _lineage_root_id: 'root-1' })
+      )
+    )
+    expect(await screen.findByTestId('workspace-chat')).toBeTruthy()
+  })
+
+  it('remembers the last opened room across Workspaces remounts', async () => {
+    const first = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Local Room' }))
+    await screen.findByTestId('workspace-room')
+    first.unmount()
+
+    renderPage()
+    const restored = await screen.findByTestId('workspace-room')
+    expect(restored.getAttribute('data-group')).toBe('canonical:local:default:room-1')
   })
 
   it('opens an Add a chat dialog that filters chats by Agent first, then Chat', async () => {
