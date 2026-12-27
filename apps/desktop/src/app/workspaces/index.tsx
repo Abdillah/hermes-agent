@@ -510,7 +510,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   }, [entries.length, errors.length, loaded, loading])
 
   const dismissPanelSheet = () => {
-    if (openSheet === 'page') {
+    if ($shellSheet.get() === 'page') {
       $shellSheet.set(null)
     }
   }
@@ -532,6 +532,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       ...previous,
       [entry.key]: { memberKey: workspaceMemberKey(member) }
     }))
+    dismissPanelSheet()
   }
 
   const selectRoom = (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => {
@@ -541,6 +542,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       ...previous,
       [entry.key]: { memberKey: workspaceMemberKey(member), roomKey }
     }))
+    dismissPanelSheet()
   }
 
   const clearSelectedMember = (workspaceKey: string) => {

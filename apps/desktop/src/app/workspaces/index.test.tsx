@@ -576,4 +576,43 @@ describe('WorkspacesView', () => {
     expect($shellSheet.get()).toBeNull()
     expect(container.querySelector('.page-sidebar-panel')).toBeNull()
   })
+
+  it('closes the compact sidebar sheet when New workspace opens the form', async () => {
+    $widthClass.set('compact')
+    const { container } = renderPage()
+    await screen.findByText('Pick a chat or room on the left to open it here.')
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect($shellSheet.get()).toBe('page')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }))
+    expect($shellSheet.get()).toBeNull()
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(screen.getByPlaceholderText('Launch prep')).toBeTruthy()
+  })
+
+  it('closes the compact sidebar sheet after switching workspace or opening a chat', async () => {
+    $widthClass.set('compact')
+    const { container } = renderPage()
+    await screen.findByText('Pick a chat or room on the left to open it here.')
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect($shellSheet.get()).toBe('page')
+
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Remote Lab' }))
+    await waitFor(() => expect($shellSheet.get()).toBeNull())
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(screen.getAllByText('Remote Lab').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect($shellSheet.get()).toBe('page')
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Launch' }))
+    await waitFor(() => expect($shellSheet.get()).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    expect($shellSheet.get()).toBe('page')
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    expect($shellSheet.get()).toBeNull()
+    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+  })
 })
