@@ -497,7 +497,7 @@ describe('WorkspacesView', () => {
           connection_id: 'local',
           title: 'Local research notes',
           preview: '',
-          source: 'desktop',
+          source: 'telegram',
           started_at: 3,
           message_count: 2
         },
@@ -517,14 +517,9 @@ describe('WorkspacesView', () => {
 
     renderPage()
     await screen.findByText('Launch research')
-    expect(listAllProfileSessions).toHaveBeenCalledWith(
-      500,
-      1,
-      'exclude',
-      'recent',
-      'all',
-      expect.objectContaining({ excludeSources: expect.arrayContaining(['cron', 'subagent', 'telegram']) })
-    )
+    expect(listAllProfileSessions).toHaveBeenCalledWith(500, 1, 'exclude', 'recent', 'all', {
+      excludeSources: ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
     const dialog = await screen.findByRole('dialog')

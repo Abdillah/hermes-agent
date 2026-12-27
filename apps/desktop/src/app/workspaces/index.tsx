@@ -19,7 +19,6 @@ import { listAllProfileSessions, type SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { lazyView } from '@/lib/lazy-view'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
-import { allMessagingSessionSourceIds } from '@/lib/session-source'
 import {
   bindGatewayGroupRoom,
   type GatewayGroupRoom,
@@ -141,10 +140,12 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
 
   // The sidebar's `$sessions` page is only the most recent window (50 rows merged across
   // profiles and devices), so a busy agent can crowd every other agent out of "Add a chat".
-  // Fetch a dedicated page for the Workspaces pickers and member resolution instead.
+  // Fetch a dedicated page for the Workspaces pickers and member resolution instead. Keep
+  // messaging-sourced chats: they are real conversations under their profile (the sidebar's
+  // recents slice excludes them only because it fetches messaging as a separate slice).
   useEffect(() => {
     let cancelled = false
-    const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool', ...allMessagingSessionSourceIds()]
+    const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
 
     void listAllProfileSessions(500, 1, 'exclude', 'recent', 'all', { excludeSources: excludedSources })
       .then(result => {
