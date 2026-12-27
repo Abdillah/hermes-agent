@@ -7,7 +7,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/compon
 import { RowButton } from '@/components/ui/row-button'
 import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
-import { ChevronDown, MoreHorizontal, Plus } from '@/lib/icons'
+import { ChevronDown, ChevronLeft, MoreHorizontal, Plus } from '@/lib/icons'
 import { isBrowserHostedDesktop } from '@/lib/platform'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import type { MachineState } from '@/store/machine-status'
@@ -35,6 +35,10 @@ interface SimplifiedGatewayHeaderProps {
   agentCount?: number
   /** Absent while a search holds the machine open: the row then stands as a disabled disclosure. */
   onToggle?: () => void
+  /** Drill-down entry: clicking the row opens this device's agent list (no fold caret). */
+  onOpen?: () => void
+  /** Drill-down parent: clicking the row returns to the previous level; draws a leading chevron. */
+  onBack?: () => void
   onNewAgent: (owner: AgentSettingsOwner) => void
   /** Machine ordering, preserved from the old right-click menu (HADESK-226). */
   moveDownDisabled?: boolean
@@ -57,6 +61,8 @@ export function SimplifiedGatewayHeader({
   open,
   agentCount = 0,
   onToggle,
+  onOpen,
+  onBack,
   onNewAgent,
   moveDownDisabled = false,
   moveUpDisabled = false,
@@ -79,7 +85,9 @@ export function SimplifiedGatewayHeader({
       ? new URL(registered.url).host
       : registered?.host || (selected && isBrowserHostedDesktop() ? window.location.host : '')
 
+  const drill = Boolean(onOpen || onBack)
   const toggleLabel = open ? copy.collapseAgentsFor(label) : copy.expandAgentsFor(label)
+  const rowLabel = onBack ? `${t.common.back}: ${label}` : onOpen ? label : toggleLabel
   const menuLabel = copy.deviceActions(label)
   const status = useMachineStatusText()[state]
 
@@ -127,12 +135,13 @@ export function SimplifiedGatewayHeader({
           <RowButton
             aria-describedby={statusId}
             // aria-disabled, not disabled: the row stays on the arrow-key walk while it cannot fold.
-            aria-disabled={onToggle ? undefined : true}
-            aria-expanded={open}
-            aria-label={toggleLabel}
-            className="portal-machine-row"
-            onClick={onToggle}
+            aria-disabled={drill ? undefined : onToggle ? undefined : true}
+            aria-expanded={drill ? undefined : open}
+            aria-label={rowLabel}
+            className={`portal-machine-row${onBack ? ' portal-machine-back' : ''}`}
+            onClick={onBack ?? onOpen ?? onToggle}
           >
+            {onBack && <ChevronLeft aria-hidden className="portal-drill-chevron" />}
             {/* A Hermes Cloud machine (synced, or a hand-saved row the sync adopted) says so on its name. */}
             <Tip label={registered && isCloudMachineRow(registered) ? copy.cloudMachine : null}>
               <span className="portal-machine-name">{label}</span>
@@ -174,18 +183,20 @@ export function SimplifiedGatewayHeader({
               <Plus aria-hidden className="size-4" />
             </Button>
           </Tip>
-          <button
-            aria-disabled={onToggle ? undefined : true}
-            aria-expanded={open}
-            aria-label={toggleLabel}
-            className="portal-device-caret"
-            onClick={onToggle}
-            type="button"
-          >
-            <span className="portal-caret-flip" ref={caretRef}>
-              <ChevronDown aria-hidden />
-            </span>
-          </button>
+          {!drill && (
+            <button
+              aria-disabled={onToggle ? undefined : true}
+              aria-expanded={open}
+              aria-label={toggleLabel}
+              className="portal-device-caret"
+              onClick={onToggle}
+              type="button"
+            >
+              <span className="portal-caret-flip" ref={caretRef}>
+                <ChevronDown aria-hidden />
+              </span>
+            </button>
+          )}
         </div>
       </PopoverAnchor>
       <PopoverContent

@@ -125,7 +125,6 @@ export const SidebarSurface = memo(function SidebarSurface({
   const latestActions = useMemo(() => latestSidebarActions(actions), [actions])
 
   const portal = usePortalShell()
-  const Sidebar = portal ? PortalSidebar : ChatSidebar
   // Under a route overlay the redesign's sidebar is covered, and beside a page it is collapsed, but
   // never gone (route-cover.tsx, NavigationWithChatSidebar): it keeps the view it was showing, so moving
   // between pages and overlays never re-renders it.
@@ -137,7 +136,11 @@ export const SidebarSurface = memo(function SidebarSurface({
     setShownView(currentView)
   }
 
-  return <Sidebar currentView={covered ? shownView : currentView} {...latestActions} />
+  return portal ? (
+    <PortalSidebar currentView={covered ? shownView : currentView} {...latestActions} drillDown />
+  ) : (
+    <ChatSidebar currentView={covered ? shownView : currentView} {...latestActions} />
+  )
 })
 
 export const TerminalSurface = memo(function TerminalSurface() {

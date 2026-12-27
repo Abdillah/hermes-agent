@@ -6,6 +6,7 @@ import { Codicon } from '@/components/ui/codicon'
 import { RowButton } from '@/components/ui/row-button'
 import { OverflowTip, Tip } from '@/components/ui/tooltip'
 import { $pluginRecords } from '@/contrib/plugins-store'
+import { ChevronLeft } from '@/lib/icons'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { $openBotChat, $pendingBotOpen } from '@/plugins/hermes-bots/bot-state'
@@ -69,6 +70,8 @@ interface SimplifiedBotChatRowProps {
   /** Slim and rows (store/portal-sidebar-style.ts): the bare chat count shown in place of the second
    *  line ('' when there are none); `fallbackSummary` stays what a screen reader hears. */
   count?: string
+  /** Drill-down parent row: draws a leading chevron-left before the avatar. */
+  back?: boolean
   onOpen?: () => void
 }
 
@@ -76,6 +79,7 @@ export function SimplifiedBotChatRow({
   agent,
   appearance = 'card',
   ariaLabel,
+  back = false,
   summary,
   fallbackSummary,
   count,
@@ -142,6 +146,7 @@ export function SimplifiedBotChatRow({
           }
         }}
       >
+        {back && <ChevronLeft aria-hidden className="portal-drill-chevron" />}
         {appearance !== 'hidden' &&
           (loading ? (
             <span className="portal-agent-avatar">

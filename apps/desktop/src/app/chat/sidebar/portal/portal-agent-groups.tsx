@@ -114,6 +114,8 @@ interface PortalAgentGroupsProps {
   onResumeSession: (id: string, row?: SessionInfo) => void
   /** Create a new chat as its own tab (classic's occupied-"+" rule; ⌘/⌃-click always). */
   onNewSessionSplit?: NewSessionSplitHandler
+  /** Browse one level at a time: devices → agents → sessions (the redesigned Chats sidebar). */
+  drillDown?: boolean
   scrollRef: RefObject<HTMLDivElement | null>
 }
 
@@ -138,8 +140,15 @@ function AgentNewChatButton({ agent, ...props }: ComponentProps<typeof Button> &
   )
 }
 
-interface AgentCardProps extends Pick<PortalAgentGroupsProps, 'onNewSessionSplit' | 'onToggle' | 'onOpenAgent' | 'pending'> {
+interface AgentCardProps extends Pick<
+  PortalAgentGroupsProps,
+  'onNewSessionSplit' | 'onToggle' | 'onOpenAgent' | 'pending'
+> {
   agent: SimplifiedAgent
+  /** Drill-down: clicking this agent row opens its session list (no collapse caret). */
+  onEnter?: () => void
+  /** Drill-down parent row: clicking this agent row returns to the agent list (leading chevron). */
+  onBack?: () => void
   /** The agent key the focused chat belongs to: each card asks it for itself, so a click
    *  re-renders the card it leaves and the card it lands on, not the whole list. */
   viewedAgentKeyOf: (focused: null | string) => string
@@ -225,6 +234,8 @@ function useCondensedChatCount(chats: AgentChatCount): string | undefined {
  *  menu and a new chat (hover/focus affordances) and the disclosure, with its chats underneath. */
 function AgentCard({
   agent,
+  onEnter,
+  onBack,
   viewedAgentKeyOf,
   open,
   deviceOpen,
@@ -243,14 +254,17 @@ function AgentCard({
 }: AgentCardProps) {
   const { t } = useI18n()
   const c = useHiddenAgentCopy()
+  const drill = Boolean(onEnter || onBack)
+  const parent = Boolean(onBack)
+  const shownOpen = parent ? true : onEnter ? false : open
   const selected = useStoreSelector($focusedStoredSessionId, focused => viewedAgentKeyOf(focused) === agentKey(agent))
-  const caretRef = useCaretFlip(open)
-  const outlineRef = useAgentOutline(open, deviceOpen)
+  const caretRef = useCaretFlip(shownOpen)
+  const outlineRef = useAgentOutline(shownOpen, deviceOpen)
   const headingRef = useRevealWhenSelected<HTMLDivElement>(selected)
   const hydratingConnections = useStore($hydratingSecondaryConnections)
-  const toggleLabel = `${open ? t.common.collapse : t.common.expand}: ${agent.label}`
+  const toggleLabel = `${shownOpen ? t.common.collapse : t.common.expand}: ${agent.label}`
   const hydrating = chats.value === 0 && !chats.more && Boolean(agent.connectionId && hydratingConnections.has(agent.connectionId))
-  const collapsedLive = useCollapsedLiveSummary(open, collapsedSessions)
+  const collapsedLive = useCollapsedLiveSummary(shownOpen, collapsedSessions)
   const rollupSpoken = formatCollapsedRollupSpoken(collapsedLive.summary, t.sidebar.row)
   const collapsedRollup = collapsedLive.summary.dominant ? (
     <PortalCollapsedRollup
@@ -329,9 +343,17 @@ function AgentCard({
           </svg>
           <SimplifiedBotChatRow
             agent={agent}
-            ariaLabel={rollupSpoken ? `${agent.label}, ${rollupSpoken}` : undefined}
+            ariaLabel={
+              parent
+                ? `${t.common.back}: ${agent.label}`
+                : rollupSpoken
+                  ? `${agent.label}, ${rollupSpoken}`
+                  : undefined
+            }
+            back={parent}
             count={bareCount}
             fallbackSummary={summary}
+            onOpen={onBack ?? onEnter}
             summary={collapsedRollup}
           />
           <PortalAgentMenu
@@ -377,18 +399,18 @@ function AgentCard({
               }
             />
           </Tip>
-          {foldable && (
+          {!drill && foldable && (
             <SearchHeldTip held={forcedOpen} label={toggleLabel} reason={t.simplifiedAgents.clearSearchToCollapse}>
               {reasonId => (
                 <Button
                   aria-describedby={reasonId}
-                  aria-expanded={open}
+                  aria-expanded={shownOpen}
                   aria-label={toggleLabel}
                   className="portal-agent-collapse"
                   disabled={forcedOpen}
                   onClick={() => {
-                    recordIaAction(open ? 'ia.section.agent_collapsed' : 'ia.section.agent_expanded')
-                    onToggle(agentKey(agent), open)
+                    recordIaAction(shownOpen ? 'ia.section.agent_collapsed' : 'ia.section.agent_expanded')
+                    onToggle(agentKey(agent), shownOpen)
                   }}
                   size="icon-xs"
                   variant="ghost"
@@ -402,22 +424,24 @@ function AgentCard({
           )}
         </div>
       </PortalAgentContextMenu>
-      <PortalDisclosure
-        className="portal-agent-body-clip"
-        open={open}
-        ownerSelector=".portal-agent-collapse"
-      >
-        {() => (
-          <>
-            <ProfileGroupHeaderSlot
-              className="portal-agent-header-slot"
-              connectionId={agent.connectionId}
-              profile={agent.profile}
-            />
-            {cardBody(children)}
-          </>
-        )}
-      </PortalDisclosure>
+      {children !== undefined && (
+        <PortalDisclosure
+          className="portal-agent-body-clip"
+          open={shownOpen}
+          ownerSelector=".portal-agent-collapse"
+        >
+          {() => (
+            <>
+              <ProfileGroupHeaderSlot
+                className="portal-agent-header-slot"
+                connectionId={agent.connectionId}
+                profile={agent.profile}
+              />
+              {cardBody(children)}
+            </>
+          )}
+        </PortalDisclosure>
+      )}
     </div>
   )
 }
@@ -676,6 +700,12 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
   const [dragOverMachine, setDragOverMachine] = useState<null | string>(null)
   const [dragAgent, setDragAgent] = useState<null | { key: string; machineKey: string }>(null)
   const [dragOverAgent, setDragOverAgent] = useState<null | string>(null)
+  // Drill-down path: null machine = device list; machine = its agent list; + agent = its sessions.
+  const [drill, setDrill] = useState<{ machine: null | string; agent: null | string }>({ machine: null, agent: null })
+  const enterMachine = (machineKey: string) => setDrill({ machine: machineKey, agent: null })
+  const enterAgent = (key: string) => setDrill(current => ({ ...current, agent: key }))
+  const backToMachines = () => setDrill({ machine: null, agent: null })
+  const backToAgents = () => setDrill(current => ({ ...current, agent: null }))
 
   // A release or cancel outside the row must still disarm it, or the next press would start a drag.
   useEffect(() => {
@@ -759,6 +789,24 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     .map(([key]) => key)
   const shownMachines = new Set(machineKeys)
 
+  const drillActive = Boolean(props.drillDown) && !query
+  const focusedMachineKey = drillActive && drill.machine && shownMachines.has(drill.machine) ? drill.machine : null
+  const focusedMachine = focusedMachineKey ? orderedGroups.find(([key]) => key === focusedMachineKey)?.[1] : undefined
+  const focusedAgent =
+    focusedMachineKey && drill.agent && focusedMachine
+      ? focusedMachine.agents.find(one => agentKey(one) === drill.agent)
+      : undefined
+
+  useEffect(() => {
+    if (drillActive) {
+      const scroller = props.scrollRef.current
+
+      if (scroller) {
+        scroller.scrollTop = 0
+      }
+    }
+  }, [drillActive, drill.machine, drill.agent, props.scrollRef])
+
   const moveMachine = (machineKey: string, delta: -1 | 1) => {
     const next = moveMachineOrder(machineKeys, machineKey, delta)
 
@@ -779,25 +827,28 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     machineKey: string,
     siblings: SimplifiedAgent[],
     scope: string,
-    deviceOpen: boolean
+    deviceOpen: boolean,
+    drillMode?: 'enter' | 'parent'
   ) => {
     const collapsedSessions = query
       ? chatsOf(agent)
       : chatsOf(agent).filter(row => !props.pinnedKeys?.has(sessionRowKey(row)))
 
+    const body = () => (
+      <>
+        {/* Each row reads its agent's screen once: only for the machine the list was read from. */}
+        {botMode && machineOrderKey(agent.connectionId) === machineOrderKey(owner) && (
+          <AgentScreenRow agent={agent} />
+        )}
+        {props.renderSessions(chatsOf(agent), agent)}
+      </>
+    )
+
     return (
       <AgentCard
         agent={agent}
         chats={chatCountOf(agent)}
-        children={() => (
-          <>
-            {/* Each row reads its agent's screen once: only for the machine the list was read from. */}
-            {botMode && machineOrderKey(agent.connectionId) === machineOrderKey(owner) && (
-              <AgentScreenRow agent={agent} />
-            )}
-            {props.renderSessions(chatsOf(agent), agent)}
-          </>
-        )}
+        children={drillMode === 'enter' ? undefined : body}
         collapsedSessions={collapsedSessions}
         deviceOpen={deviceOpen}
         forcedOpen={Boolean(query)}
@@ -809,10 +860,12 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
           (!props.filtering &&
             activePortalProjects(agentPortalProjectsFor(allProjects, agentOwner(agent)).projects).length > 0)
         }
+        onBack={drillMode === 'parent' ? backToAgents : undefined}
+        onEnter={drillMode === 'enter' ? () => enterAgent(agentKey(agent)) : undefined}
         onNewSessionSplit={props.onNewSessionSplit}
         onOpenAgent={props.onOpenAgent}
         onToggle={props.onToggle}
-        open={Boolean(query) || (props.expanded[agentKey(agent)] ?? true)}
+        open={drillMode === 'parent' ? true : drillMode === 'enter' ? false : Boolean(query) || (props.expanded[agentKey(agent)] ?? true)}
         order={agentOrderFor(agentDragState, machineKey, siblings, agent, scope, pinnedAgents)}
         pending={props.pending}
         projectCount={
@@ -822,6 +875,219 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
         }
         viewedAgentKeyOf={viewedAgentKeyOf}
       />
+    )
+  }
+
+  const renderDrillAgents = (machineKey: string, group: SimplifiedAgent[]) => {
+    const blocks = sectionsOf?.(group).filter(block => block.rows.length > 0)
+
+    if (!blocks?.some(block => block.id)) {
+      return group.map(agent => renderCard(agent, machineKey, group, machineKey, true, 'enter'))
+    }
+
+    return blocks.map(block => (
+      <div
+        aria-label={block.name || b.sections.unassigned}
+        className="portal-agent-section"
+        data-open="true"
+        key={block.key}
+        role="group"
+      >
+        <PortalSectionHeader count={block.rows.length} label={block.name || b.sections.unassigned} />
+        {block.rows.map(agent =>
+          renderCard(agent, machineKey, block.rows, `${machineKey}:${block.key}`, true, 'enter')
+        )}
+      </div>
+    ))
+  }
+
+  const renderMachineEmpty = (machineKey: string, total: number) => {
+    const hasFilteredOut = Boolean(props.filtering && machineKey)
+
+    return (
+      <div className="portal-machine-empty" data-slot="gateway-empty">
+        <p className="portal-sidebar-empty">
+          {hasFilteredOut && total > 0 ? t.sidebar.noFilterMatches : t.profiles.noProfiles}
+        </p>
+        {hasFilteredOut && total > 0 && (
+          <Button
+            onClick={() => resetPortalSidebarFilters('click')}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            {t.sidebar.filter.resetToDefaults}
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  const renderDrill = () => {
+    if (!focusedMachineKey) {
+      return orderedGroups.map(([machineKey, entry]) => {
+        if (!shownMachines.has(machineKey)) {
+          return null
+        }
+
+        const machine = props.newAgent.find(offer => machineOrderKey(offer.connectionId) === machineKey)!
+        const machineIndex = machineKeys.indexOf(machineKey)
+        const machineDragging = dragMachine === machineKey
+        const machineDropHover = dragOverMachine === machineKey && !machineDragging
+
+        return (
+          <div
+            className={cn(DROP_TARGET, machineDragging && DRAGGING)}
+            data-drop-hover={machineDropHover ? 'true' : undefined}
+            data-open="false"
+            data-slot="gateway-group"
+            draggable={armedMachine === machineKey}
+            key={JSON.stringify(['gateway', machineKey])}
+            onDragEnd={() => {
+              machineDragOrigin.current = null
+              setArmedMachine(null)
+              setDragMachine(null)
+              setDragOverMachine(null)
+            }}
+            onDragLeave={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setDragOverMachine(current => (current === machineKey ? null : current))
+              }
+            }}
+            onDragOver={event => {
+              if (!event.dataTransfer.types.includes(MACHINE_DRAG_TYPE) || machineDragging) {
+                return
+              }
+
+              event.preventDefault()
+              setDragOverMachine(machineKey)
+            }}
+            onDragStart={event => {
+              const origin = machineDragOrigin.current
+
+              if (armedMachine !== machineKey || !origin || origin.machineKey !== machineKey) {
+                return
+              }
+
+              origin.dragging = true
+
+              if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+                origin.travelled = Math.max(
+                  origin.travelled,
+                  Math.hypot(event.clientX - origin.x, event.clientY - origin.y)
+                )
+              }
+              event.stopPropagation()
+              event.dataTransfer.effectAllowed = 'move'
+              event.dataTransfer.setData(MACHINE_DRAG_TYPE, machineKey)
+              setDragMachine(machineKey)
+            }}
+            onDrop={event => {
+              if (!event.dataTransfer.types.includes(MACHINE_DRAG_TYPE) || !dragMachine) {
+                return
+              }
+
+              event.preventDefault()
+              event.stopPropagation()
+
+              const next = reorderMachineList(machineKeys, dragMachine, machineKey)
+
+              if (next !== machineKeys) {
+                persistMachineOrder(machineKeys, next)
+              }
+
+              machineDragOrigin.current = null
+              setDragMachine(null)
+              setDragOverMachine(null)
+            }}
+            onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+              if (event.button !== 0 || !(event.target as HTMLElement).closest('.portal-machine-row')) {
+                machineDragOrigin.current = null
+                setArmedMachine(null)
+
+                return
+              }
+
+              machineDragOrigin.current = {
+                dragging: false,
+                machineKey,
+                travelled: 0,
+                x: event.clientX,
+                y: event.clientY
+              }
+              setArmedMachine(machineKey)
+            }}
+            onPointerMove={(event: PointerEvent<HTMLDivElement>) => {
+              const origin = machineDragOrigin.current
+
+              if (origin?.machineKey === machineKey && !origin.dragging) {
+                origin.travelled = Math.max(
+                  origin.travelled,
+                  Math.hypot(event.clientX - origin.x, event.clientY - origin.y)
+                )
+              }
+            }}
+            onPointerUp={() => {
+              if (machineDragOrigin.current?.dragging) {
+                return
+              }
+
+              machineDragOrigin.current = null
+              setArmedMachine(current => (current === machineKey ? null : current))
+            }}
+          >
+            <SimplifiedGatewayHeader
+              agentCount={listedAgentCounts.get(machineKey) ?? 0}
+              machine={machine}
+              moveDownDisabled={machineIndex >= machineKeys.length - 1}
+              moveUpDisabled={machineIndex <= 0}
+              onMove={machineKeys.length > 1 ? delta => moveMachine(machineKey, delta) : undefined}
+              onNewAgent={props.onNewAgent}
+              onOpen={() => enterMachine(machineKey)}
+              open={false}
+            />
+          </div>
+        )
+      })
+    }
+
+    const machine = props.newAgent.find(offer => machineOrderKey(offer.connectionId) === focusedMachineKey)!
+    const machineEntry = groups.get(focusedMachineKey)!
+
+    if (!focusedAgent) {
+      return (
+        <div data-open="true" data-slot="gateway-group" key={JSON.stringify(['gateway', focusedMachineKey])}>
+          <SimplifiedGatewayHeader
+            agentCount={listedAgentCounts.get(focusedMachineKey) ?? 0}
+            machine={machine}
+            onBack={backToMachines}
+            onNewAgent={props.onNewAgent}
+            open
+          />
+          <div className="portal-machine-agents">
+            {machineEntry.agents.length > 0 ? (
+              renderDrillAgents(focusedMachineKey, machineEntry.agents)
+            ) : (
+              renderMachineEmpty(focusedMachineKey, machineEntry.total)
+            )}
+          </div>
+        </div>
+      )
+    }
+
+    return (
+      <div className="portal-drill-level" data-level="3" key={agentKey(focusedAgent)}>
+        <div className="portal-machine-agents">
+          {renderCard(
+            focusedAgent,
+            focusedMachineKey,
+            [focusedAgent],
+            `${focusedMachineKey}:${agentKey(focusedAgent)}`,
+            true,
+            'parent'
+          )}
+        </div>
+      </div>
     )
   }
 
@@ -870,7 +1136,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
   return (
     <>
       <FadeScroll className="portal-section-scroll" maxHeight="none" ref={props.scrollRef}>
-        {orderedGroups.map(([machineKey, { connectionId, agents: group, total }]) => {
+        {drillActive ? renderDrill() : orderedGroups.map(([machineKey, { connectionId, agents: group, total }]) => {
           // All-hidden machines, and machines a search matched nothing on, keep no orphan heading:
           // Hidden agents below the list (or clearing search) is the way back.
           if (!shownMachines.has(machineKey)) {

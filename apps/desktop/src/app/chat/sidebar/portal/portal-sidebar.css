@@ -1383,6 +1383,18 @@ button.portal-section-title:hover {
   will-change: transform;
 }
 
+.portal-drill-chevron {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  color: var(--portal-sidebar-meta);
+}
+
+/* A drill-down parent row leads with the back chevron in place of the device-status dot. */
+.portal-machine-row.portal-machine-back::before {
+  content: none;
+}
+
 .portal-sidebar .portal-machine-row:focus-visible {
   outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
   outline-offset: var(--portal-focus-ring-offset);

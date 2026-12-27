@@ -458,7 +458,7 @@ function buildAgentChatLimits(
   })
 }
 
-export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
+export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { drillDown?: boolean }) {
   const gatewayState = useStore($gatewayState)
   const snapshotRefreshing = useStore($sidebarSnapshotRefreshing)
   const activeConnection = useStore($activeConnectionId)
@@ -760,6 +760,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
           <SimplifiedAgentList
             agents={agents}
             allSessions={all}
+            drillDown={props.drillDown ?? false}
             expanded={expanded}
             filtering={statusOrArchivedFiltering}
             hasMore={agentHasMore}

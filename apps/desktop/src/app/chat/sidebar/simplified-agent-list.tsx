@@ -51,6 +51,8 @@ interface SimplifiedAgentListProps {
   onResumeSession: (id: string, row?: SessionInfo) => void
   /** Create a new chat as its own tab when main already holds one (HADESK-437). */
   onNewSessionSplit?: NewSessionSplitHandler
+  /** One level at a time: devices → agents → sessions (the redesigned Chats sidebar). */
+  drillDown?: boolean
   renderSessions: (sessions: SessionInfo[], agent: SimplifiedAgent) => ReactNode
   hasMore?: (agent: SimplifiedAgent) => boolean
 }
@@ -317,6 +319,7 @@ export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
         <RevealRowContext.Provider value={props.revealSession ?? null}>
           <PortalAgentGroups
             {...props}
+            drillDown={props.drillDown}
             newAgent={offers}
             onNewAgent={setCreating}
             onOpenAgent={agent => void openAgent(agent)}
