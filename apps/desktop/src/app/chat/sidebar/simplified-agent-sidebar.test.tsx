@@ -2183,14 +2183,28 @@ describe('Portal sidebar', () => {
       expect(within(screen.getByRole('region', { name: 'Pinned' })).queryByText('Pinned alpha')).toBeNull()
     })
 
-    it('leaves the Group chats (Rooms) section unfiltered by the scope', () => {
+    it('filters Group chats by selected agent/device membership', () => {
       $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', name: 'Bot Mode', status: 'loaded' } })
       $groupChats.set({
-        Team: {
+        'Alpha team': {
           engine: 'desktop',
           log: [],
-          members: [{ connectionId: 'local', name: 'one' }],
-          roomId: 'team',
+          members: [{ connectionId: 'alpha', name: 'research', sourceScoped: true }],
+          roomId: 'alpha-team',
+          watermarks: {}
+        },
+        'Beta team': {
+          engine: 'desktop',
+          log: [],
+          members: [{ connectionId: 'beta', name: 'research', sourceScoped: true }],
+          roomId: 'beta-team',
+          watermarks: {}
+        },
+        'Local team': {
+          engine: 'desktop',
+          log: [],
+          members: [{ connectionId: 'local', name: 'default' }],
+          roomId: 'local-team',
           watermarks: {}
         }
       })
@@ -2200,7 +2214,40 @@ describe('Portal sidebar', () => {
 
       expect(gatewayHeadings(view)).toEqual(['Alpha'])
       expect(screen.getByText(botsText().roster.groupChats)).toBeTruthy()
-      expect(screen.getByText('Team')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Alpha team/ })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Beta team/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: /Local team/ })).toBeNull()
+
+      act(() => $portalChatScope.set(deviceScopeKey('beta')))
+      expect(screen.getByRole('button', { name: /Beta team/ })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Alpha team/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: /Local team/ })).toBeNull()
+
+      act(() => $portalChatScope.set('all'))
+      expect(screen.getByRole('button', { name: /Alpha team/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Beta team/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Local team/ })).toBeTruthy()
+    })
+
+    it('hides Pinned and Group chats when the selected scope has no matching members', () => {
+      $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', name: 'Bot Mode', status: 'loaded' } })
+      $groupChats.set({
+        'Beta team': {
+          engine: 'desktop',
+          log: [],
+          members: [{ connectionId: 'beta', name: 'research', sourceScoped: true }],
+          roomId: 'beta-team',
+          watermarks: {}
+        }
+      })
+      setMachineFixture()
+      $sessions.set($sessions.get().filter(row => !row.pinned))
+      $portalChatScope.set(alphaResearch)
+      mount()
+
+      expect(screen.queryByRole('region', { name: 'Pinned' })).toBeNull()
+      expect(screen.queryByText(botsText().roster.groupChats)).toBeNull()
+      expect(screen.queryByRole('button', { name: /Beta team/ })).toBeNull()
     })
 
     it('auto-drills a restored agent scope to that agent’s sessions', async () => {

@@ -42,9 +42,17 @@ import { useBots } from '@/plugins/hermes-bots/i18n'
 import type { RosterRow } from '@/plugins/hermes-bots/types'
 import { $portalGroupChatsSectionOpen } from '@/store/agent-sidebar-preferences'
 import { confirm } from '@/store/confirm'
+import { $connectionsRegistry } from '@/store/connection-registry-state'
+import { $fleetRoster } from '@/store/fleet-roster'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $seenGroupRooms } from '@/store/seen-group-rooms'
 
+import {
+  buildInstallConnectionMap,
+  canonicalGroupRoomOwners,
+  groupChatMatchesScope,
+  legacyGroupChatOwners
+} from './group-chat-scope'
 import { PortalSectionHeader } from './portal-section-header'
 
 /** The group chats a search answers with: every one while nothing is typed. */
@@ -95,15 +103,43 @@ function useSeenGatewayRooms(): GatewayGroupRoom[] {
 }
 
 /** Bot Mode's hooks (the gateway room list polls): call only while that plugin is loaded. */
-export function useGroupChatMatches(query: string): GroupChatMatches {
+export function useGroupChatMatches(query: string, scopeKey: null | string = null): GroupChatMatches {
   const meta = useStore($botMeta)
   const rooms = useStore($groupChats)
+  const roster = useStore($lastRoster)
+  const fleetRoster = useStore($fleetRoster)
+  const registry = useStore($connectionsRegistry)
   const gatewayRooms = useSeenGatewayRooms()
   const needle = query.trim().toLocaleLowerCase()
+  const installConnections = buildInstallConnectionMap([
+    ...roster.map(row => ({
+      connectionId: row.route?.connectionId ?? row.connectionId,
+      installId: row.installId
+    })),
+    ...(fleetRoster?.sources ?? []).map(source => ({
+      connectionId: source.connectionId,
+      installId: source.installId
+    })),
+    ...(registry?.connections ?? []).map(connection => ({
+      connectionId: connection.id,
+      installId: connection.installId
+    }))
+  ])
 
   return {
-    rooms: gatewayRooms.filter(room => room.name.toLocaleLowerCase().includes(needle)),
-    names: groupChatNames(meta, rooms).filter(name => name.toLocaleLowerCase().includes(needle))
+    rooms: gatewayRooms.filter(
+      room =>
+        room.name.toLocaleLowerCase().includes(needle) &&
+        groupChatMatchesScope(canonicalGroupRoomOwners(room, installConnections), scopeKey)
+    ),
+    names: groupChatNames(meta, rooms).filter(
+      name =>
+        name.toLocaleLowerCase().includes(needle) &&
+        groupChatMatchesScope(
+          legacyGroupChatOwners(groupChatMemberBots(name, roster, meta), installConnections),
+          scopeKey
+        )
+    )
   }
 }
 
@@ -153,9 +189,7 @@ export function PortalNewGroupChatAction({ variant = 'plus' }: PortalNewGroupCha
           {variant === 'chat-plus' ? <MessageSquarePlus aria-hidden /> : <Plus aria-hidden />}
         </Button>
       </Tip>
-      {creating && (
-        <CreateGroupChatDialog onClose={closeDialog} onCreated={onCreated} open roster={roster} />
-      )}
+      {creating && <CreateGroupChatDialog onClose={closeDialog} onCreated={onCreated} open roster={roster} />}
     </>
   )
 }
@@ -211,11 +245,7 @@ function LegacyGroupChatRow({ active, group, label, members, onDisband, onOpen }
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div className="portal-session-item" data-actions="">
-          <RowButton
-            aria-current={active ? 'page' : undefined}
-            className="portal-session-row"
-            onClick={onOpen}
-          >
+          <RowButton aria-current={active ? 'page' : undefined} className="portal-session-row" onClick={onOpen}>
             <Codicon className="portal-group-icon" name="organization" />
             <span className="portal-session-title">{group}</span>
             <span className="portal-session-meta" data-slot="group-chat-meta">
@@ -289,7 +319,12 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
   }
 
   return (
-    <section aria-label={b.roster.groupChats} className="portal-section" data-open={open} data-slot="group-chats-section">
+    <section
+      aria-label={b.roster.groupChats}
+      className="portal-section"
+      data-open={open}
+      data-slot="group-chats-section"
+    >
       <PortalSectionHeader
         action={<PortalNewGroupChatAction />}
         label={b.roster.groupChats}

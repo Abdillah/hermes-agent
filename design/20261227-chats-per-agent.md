@@ -17,14 +17,14 @@ Chats operates on **one agent at a time by default**: pick an agent and see only
 
 **Scoped view (one agent selected — the new default)**
 - The list collapses to that agent only, reusing the rows/sections already shipped:
-  - **Pinned** — visible at **every** scope level (always the first section). In a scoped view it lists the scoped agent's pins; in All-agents mode it lists all pins. **Clicking a pinned session dives to its session level** — expands/nests its device and agent (and opens the session), so the hierarchy reveals where that pin lives instead of only jumping away.
+  - **Pinned** — lists the scoped view's pins (this agent's pins, or the selected device's pins); in All-agents mode it lists all pins. **Hidden when the scope has no matching pins** (the drag-and-drop shelf stays mounted for pinning). **Clicking a pinned session dives to its session level** — expands/nests its device and agent (and opens the session), so the hierarchy reveals where that pin lives instead of only jumping away.
   - **Projects** — this agent's folders, the existing `PortalAgentProjects` subtree
   - **Chats** — loose sessions via `FocusedSessionList` (show-more paging unchanged; branch clusters unchanged)
-  - **Rooms (Group chats)** — **unchanged / not touched by this proposal**: the existing Group chats section stays exactly as today (same placement, same list, no scope filtering). Only *chats* get the per-agent scoping.
+  - **Rooms (Group chats)** — filtered to rooms with a member in the current scope (device or agent); **hidden when no room has a matching member**. In All-agents mode every room is listed.
   - **New chat** creates for the scoped agent (the avatar on the row *is* the switcher, so create and scope cannot disagree)
 
 **All-agents view (explicit choice, not default)**
-- Today's layout unchanged: Pinned → Group chats → machine → agent cards. Kept for cross-agent search and at-a-glance unread counts.
+- Today's layout with all pins and all Group chats: Pinned → Group chats → machine → agent cards. Kept for cross-agent search and at-a-glance unread counts.
 
 **Defaults & persistence**
 - Opening Chats restores the **last selected scope**, remembered per window (persisted atom, like other portal prefs). Decided 2026-12-27: remember-last wins over follow-focused-chat (which would jump the list whenever a background chat gains focus).
@@ -45,5 +45,5 @@ Chats operates on **one agent at a time by default**: pick an agent and see only
 ## 5. Open decisions
 
 - **Default scope:** **decided 2026-12-27 — remember last selected scope** (persisted per window); first run falls back to the focused chat's agent, else All agents.
-- **Pinned in scoped view:** visible at all levels (decided 2026-12-27) — scoped pins when an agent is selected, all pins in All-agents mode. Clicking a pinned session dives to its session level (expands its device + agent).
-- **Rooms:** **decided 2026-12-27 — Rooms are separated, exactly as now.** The Group chats section is not filtered or restyled by agent scoping; Workspace membership never feeds it. No open questions remain.
+- **Pinned in scoped view:** scoped pins when a device or agent is selected, all pins in All-agents mode; hidden when the scope has no matching pins (decided 2026-12-27, hidden-when-empty clarified 2026-12-28). Clicking a pinned session dives to its session level (expands its device + agent).
+- **Rooms:** **decided 2026-12-28 — filtered by scope membership.** A device scope lists rooms with a member on that device; an agent scope lists rooms containing that agent (member profile + connection/install id). The Group chats section hides when the filtered list is empty. This supersedes the earlier "Rooms are separated" decision. Workspace membership never feeds it.

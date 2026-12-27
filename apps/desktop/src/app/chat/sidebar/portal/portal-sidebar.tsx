@@ -176,8 +176,16 @@ function agentLoadMore(params: {
 }
 
 /** Group chats are Bot Mode's: their search runs only inside this, mounted while the plugin is loaded. */
-function BotModeGroupChats({ children, query }: { children: (groups: GroupChatMatches) => ReactNode; query: string }) {
-  return children(useGroupChatMatches(query))
+function BotModeGroupChats({
+  children,
+  query,
+  scope
+}: {
+  children: (groups: GroupChatMatches) => ReactNode
+  query: string
+  scope: null | string
+}) {
+  return children(useGroupChatMatches(query, scope))
 }
 
 /** An empty Pinned (HADESK-132): the section stands down, but its drop target stays mounted — out
@@ -1071,7 +1079,13 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
             {t.errors.genericFailure}
           </p>
         )}
-        {botModeLoaded ? <BotModeGroupChats query={query}>{sections}</BotModeGroupChats> : sections()}
+        {botModeLoaded ? (
+          <BotModeGroupChats query={query} scope={browseScopeKey}>
+            {sections}
+          </BotModeGroupChats>
+        ) : (
+          sections()
+        )}
         <PortalSidebarListStates
           empty={!searching && settled}
           error={Boolean(error)}

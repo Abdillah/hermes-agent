@@ -8,15 +8,23 @@ import { $botMeta, $lastRoster } from '@/plugins/hermes-bots/data'
 import { $groupChats } from '@/plugins/hermes-bots/group-chat'
 import { openGroupChat } from '@/plugins/hermes-bots/group-chat-view'
 import * as BotsI18n from '@/plugins/hermes-bots/i18n'
+import { agentSidebarKey } from '@/store/agent-sidebar-preferences'
+import { $connectionsRegistry } from '@/store/connection-registry-state'
+import { $fleetRoster } from '@/store/fleet-roster'
 import { wipeSessionListsForGatewaySwitch } from '@/store/gateway-switch'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $seenGroupRooms } from '@/store/seen-group-rooms'
 import { $connection } from '@/store/session'
 
+import { deviceScopeKey } from './chat-scope'
 import { PortalGroupChats, PortalNewGroupChatAction, useGroupChatMatches } from './portal-group-chats'
 
 function GroupChats() {
   return <PortalGroupChats matches={useGroupChatMatches('')} />
+}
+
+function ScopedGroupChats({ scope }: { scope: null | string }) {
+  return <PortalGroupChats matches={useGroupChatMatches('', scope)} />
 }
 
 // What the room read could not reach: null for a one-profile read, else the unread profiles.
@@ -26,14 +34,16 @@ vi.mock('@/plugins/hermes-bots/canonical-group-registry', async original => {
   const rooms = vi.fn((): GroupRegistry.GatewayGroupRoom[] => [])
 
   return {
-    ...await original<typeof GroupRegistry>(),
+    ...(await original<typeof GroupRegistry>()),
     useGatewayGroupRoomRead: () => ({ rooms: rooms(), unreadProfiles: coverage.unread }),
     useGatewayGroupRooms: rooms
   }
 })
 vi.mock('@/plugins/hermes-bots/group-chat-view', () => ({ openGroupChat: vi.fn() }))
 
-const dialog = vi.hoisted(() => ({ props: null as null | { onClose: () => void; onCreated: (key: string, origin: 'key') => void } }))
+const dialog = vi.hoisted(() => ({
+  props: null as null | { onClose: () => void; onCreated: (key: string, origin: 'key') => void }
+}))
 
 vi.mock('@/plugins/hermes-bots/create-dialog', () => ({
   CreateGroupChatDialog: (props: NonNullable<typeof dialog.props>) => {
@@ -48,21 +58,46 @@ vi.mock('@/plugins/hermes-bots/i18n', async original => {
   return { ...module, useBots: () => module.BOTS_LOCALES.en }
 })
 
-afterEach(() => { cleanup(); $botMeta.set({}); $lastRoster.set([]); $groupChats.set({}); $seenGroupRooms.set([]); vi.clearAllMocks() })
+afterEach(() => {
+  cleanup()
+  $botMeta.set({})
+  $lastRoster.set([])
+  $fleetRoster.set(null)
+  $connectionsRegistry.set(null)
+  $groupChats.set({})
+  $seenGroupRooms.set([])
+  vi.mocked(useGatewayGroupRooms).mockReturnValue([])
+  vi.clearAllMocks()
+})
 
 it('opens same-named rooms using their exact gateway authority and retains desktop rooms', () => {
   const rooms = ['alpha', 'beta'].map(connectionId => ({
     binding: { connectionId, profile: 'default', roomId: 'room', roomName: 'Team' },
-    key: `canonical:${connectionId}:default:room`, name: 'Team', members: [], updatedAt: 0,
+    key: `canonical:${connectionId}:default:room`,
+    name: 'Team',
+    members: [],
+    updatedAt: 0,
     room: { room_id: 'room', name: 'Team', members: [] }
   }))
 
   vi.mocked(useGatewayGroupRooms).mockReturnValue(rooms)
-  $groupChats.set({ 'Across gateways': { log: [], watermarks: {}, roomId: 'desktop-room', engine: 'desktop', members: [
-    { name: 'one', connectionId: 'alpha', sourceScoped: true },
-    { name: 'two', connectionId: 'beta', sourceScoped: true }
-  ] } })
-  render(<RootTooltipProvider><GroupChats /></RootTooltipProvider>)
+  $groupChats.set({
+    'Across gateways': {
+      log: [],
+      watermarks: {},
+      roomId: 'desktop-room',
+      engine: 'desktop',
+      members: [
+        { name: 'one', connectionId: 'alpha', sourceScoped: true },
+        { name: 'two', connectionId: 'beta', sourceScoped: true }
+      ]
+    }
+  })
+  render(
+    <RootTooltipProvider>
+      <GroupChats />
+    </RootTooltipProvider>
+  )
   const groups = screen.getAllByRole('button', { name: 'Team' })
   fireEvent.click(groups[1])
   expect(openGroupChat).toHaveBeenLastCalledWith('canonical:beta:default:room', 'key')
@@ -75,17 +110,33 @@ it('opens same-named rooms using their exact gateway authority and retains deskt
 
 it('counts members from the published roster', () => {
   $lastRoster.set(['one', 'two'].map(name => ({ name, connectionId: 'local' })))
-  $groupChats.set({ Pair: { log: [], watermarks: {}, roomId: 'pair', engine: 'desktop', members: [
-    { name: 'one', connectionId: 'local', sourceScoped: true },
-    { name: 'two', connectionId: 'local', sourceScoped: true }
-  ] } })
-  render(<RootTooltipProvider><GroupChats /></RootTooltipProvider>)
+  $groupChats.set({
+    Pair: {
+      log: [],
+      watermarks: {},
+      roomId: 'pair',
+      engine: 'desktop',
+      members: [
+        { name: 'one', connectionId: 'local', sourceScoped: true },
+        { name: 'two', connectionId: 'local', sourceScoped: true }
+      ]
+    }
+  })
+  render(
+    <RootTooltipProvider>
+      <GroupChats />
+    </RootTooltipProvider>
+  )
   expect(screen.getByRole('button', { name: /Pair/ }).textContent).toContain('2')
 })
 
 it('leaves no section behind while there is nothing to list (HADESK-132)', () => {
   vi.mocked(useGatewayGroupRooms).mockReturnValue([])
-  render(<RootTooltipProvider><GroupChats /></RootTooltipProvider>)
+  render(
+    <RootTooltipProvider>
+      <GroupChats />
+    </RootTooltipProvider>
+  )
   expect(screen.queryByText('Group chats')).toBeNull()
   expect(screen.queryByRole('button', { name: 'New group chat' })).toBeNull()
 })
@@ -93,7 +144,11 @@ it('leaves no section behind while there is nothing to list (HADESK-132)', () =>
 const nextFrame = () => act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
 
 it('a dismissed group dialog hands focus back to its "+"; a created group chat keeps it', async () => {
-  render(<RootTooltipProvider><PortalNewGroupChatAction /></RootTooltipProvider>)
+  render(
+    <RootTooltipProvider>
+      <PortalNewGroupChatAction />
+    </RootTooltipProvider>
+  )
   const plus = screen.getByRole('button', { name: 'New group chat' })
 
   fireEvent.click(plus)
@@ -119,12 +174,21 @@ it('a dismissed group dialog hands focus back to its "+"; a created group chat k
 describe('rooms seen under an agent that was active earlier', () => {
   const roomOf = (profile: string, roomId: string, name: string) => ({
     binding: { connectionId: 'local', profile, roomId, roomName: name },
-    key: `canonical:local:${profile}:${roomId}`, name, members: [], updatedAt: 0,
+    key: `canonical:local:${profile}:${roomId}`,
+    name,
+    members: [],
+    updatedAt: 0,
     room: { room_id: roomId, name, members: [] }
   })
 
   function Names() {
-    return <p>{useGroupChatMatches('').rooms.map(room => `${room.name}@${room.binding.profile}`).join(', ') || 'none'}</p>
+    return (
+      <p>
+        {useGroupChatMatches('')
+          .rooms.map(room => `${room.name}@${room.binding.profile}`)
+          .join(', ') || 'none'}
+      </p>
+    )
   }
 
   const listed = () => screen.getByRole('paragraph').textContent
@@ -223,14 +287,20 @@ describe('rooms seen under an agent that was active earlier', () => {
 
   it('leave with an agent that is no longer in the roster', () => {
     $connection.set({ connectionId: 'local' } as never)
-    $lastRoster.set([{ connectionId: 'local', name: 'default' }, { connectionId: 'local', name: 'ops' }] as never)
+    $lastRoster.set([
+      { connectionId: 'local', name: 'default' },
+      { connectionId: 'local', name: 'ops' }
+    ] as never)
     const view = show('default', [roomOf('default', 'r1', 'Launch crew')])
     show('ops', [], view)
     expect(listed()).toBe('Launch crew@default')
 
     // An agent of the same name on another machine is not this room's agent.
     act(() =>
-      $lastRoster.set([{ connectionId: 'local', name: 'ops' }, { connectionId: 'elsewhere', name: 'default' }] as never)
+      $lastRoster.set([
+        { connectionId: 'local', name: 'ops' },
+        { connectionId: 'elsewhere', name: 'default' }
+      ] as never)
     )
     expect(listed()).toBe('none')
   })
@@ -317,4 +387,144 @@ it('swaps a Desktop group chat’s member count for the row ellipsis in the same
   // not a bare text node, is what the swap rule can reach (portal-sidebar.css).
   expect(meta?.textContent?.trim()).toBe(BotsI18n.botsText().group.memberCount(2))
   expect(action).toBeTruthy()
+})
+
+describe('scope membership filtering', () => {
+  const alphaResearch = agentSidebarKey({ connectionId: 'alpha', profile: 'research' })
+  const betaResearch = agentSidebarKey({ connectionId: 'beta', profile: 'research' })
+
+  function setMachineInstallIds() {
+    $fleetRoster.set({
+      agents: [],
+      primaryConnectionId: 'alpha',
+      sources: [
+        { connectionId: 'alpha', kind: 'remote', label: 'Alpha', reachable: true, installId: 'backend-alpha' },
+        { connectionId: 'beta', kind: 'remote', label: 'Beta', reachable: true, installId: 'backend-beta' }
+      ]
+    } as NonNullable<typeof $fleetRoster.value>)
+  }
+
+  function canonicalRoom(
+    connectionId: string,
+    name: string,
+    members: GroupRegistry.GatewayGroupRoom['members']
+  ): GroupRegistry.GatewayGroupRoom {
+    return {
+      binding: { connectionId, profile: 'default', roomId: name, roomName: name },
+      key: `canonical:${connectionId}:default:${name}`,
+      members,
+      name,
+      room: { room_id: name, name, members },
+      updatedAt: 1
+    }
+  }
+
+  function view(scope: null | string) {
+    return (
+      <RootTooltipProvider>
+        <ScopedGroupChats scope={scope} />
+      </RootTooltipProvider>
+    )
+  }
+
+  it('filters gateway rooms by member profile and connection/install id', () => {
+    setMachineInstallIds()
+    vi.mocked(useGatewayGroupRooms).mockReturnValue([
+      canonicalRoom('alpha', 'Alpha research', [
+        {
+          member_id: 'research',
+          profile: 'research',
+          handle: 'research',
+          target: { kind: 'local', profile: 'research' }
+        }
+      ]),
+      canonicalRoom('alpha', 'Mixed room', [
+        { member_id: 'default', profile: 'default', handle: 'hermes', target: { kind: 'local', profile: 'default' } },
+        {
+          member_id: 'research-beta',
+          profile: 'research',
+          handle: 'research',
+          target: { kind: 'peer', installation_id: 'install:backend-beta', profile: 'research' }
+        }
+      ])
+    ])
+
+    const rendered = render(view(alphaResearch))
+    expect(screen.getByRole('button', { name: 'Alpha research' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Mixed room' })).toBeNull()
+
+    rendered.rerender(view(betaResearch))
+    expect(screen.queryByRole('button', { name: 'Alpha research' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Mixed room' })).toBeTruthy()
+
+    rendered.rerender(view(deviceScopeKey('alpha')))
+    expect(screen.getByRole('button', { name: 'Alpha research' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Mixed room' })).toBeTruthy()
+
+    rendered.rerender(view(deviceScopeKey('beta')))
+    expect(screen.queryByRole('button', { name: 'Alpha research' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Mixed room' })).toBeTruthy()
+
+    rendered.rerender(view(null))
+    expect(screen.getByRole('button', { name: 'Alpha research' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Mixed room' })).toBeTruthy()
+  })
+
+  it('filters Desktop rooms by stored members, places mirrored members by install id, and hides empty sections', () => {
+    setMachineInstallIds()
+    $groupChats.set({
+      'Alpha desk': {
+        engine: 'desktop',
+        log: [],
+        members: [{ connectionId: 'alpha', name: 'research', sourceScoped: true }],
+        roomId: 'alpha-desk',
+        watermarks: {}
+      },
+      'Beta mirrored': {
+        engine: 'desktop',
+        log: [],
+        members: [
+          {
+            connectionId: 'local',
+            installId: 'backend-beta',
+            mirrored: true,
+            name: 'research',
+            remoteSource: true,
+            sourceScoped: true
+          }
+        ],
+        roomId: 'beta-mirrored',
+        watermarks: {}
+      },
+      'Local desk': {
+        engine: 'desktop',
+        log: [],
+        members: [{ connectionId: 'local', name: 'default' }],
+        roomId: 'local-desk',
+        watermarks: {}
+      }
+    })
+
+    const rendered = render(view(alphaResearch))
+    expect(screen.getByRole('button', { name: /Alpha desk/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Beta mirrored/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Local desk/ })).toBeNull()
+
+    rendered.rerender(view(betaResearch))
+    expect(screen.queryByRole('button', { name: /Alpha desk/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Beta mirrored/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Local desk/ })).toBeNull()
+
+    rendered.rerender(view(deviceScopeKey('beta')))
+    expect(screen.queryByRole('button', { name: /Alpha desk/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Beta mirrored/ })).toBeTruthy()
+
+    rendered.rerender(view(deviceScopeKey('local')))
+    expect(screen.queryByRole('button', { name: /Alpha desk/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Beta mirrored/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Local desk/ })).toBeTruthy()
+
+    rendered.rerender(view(agentSidebarKey({ connectionId: 'gamma', profile: 'research' })))
+    expect(screen.queryByText(BotsI18n.botsText().roster.groupChats)).toBeNull()
+  })
 })
