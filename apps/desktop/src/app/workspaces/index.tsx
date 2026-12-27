@@ -297,22 +297,23 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
 
   if (!owner) {
     return (
-      <div className="mx-auto max-w-3xl p-6 text-sm opacity-70">
-        <button onClick={onClose} type="button">×</button>
-        <p>—</p>
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm opacity-70 sm:p-6">
+          <p>—</p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">{copy.title}</h1>
-          <p className="mt-1 text-sm opacity-70">{copy.subtitle}</p>
-        </div>
-        <button aria-label="Close" className="px-2 text-lg opacity-70 hover:opacity-100" onClick={onClose} type="button">×</button>
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Keep in sync with OVERLAY_TOP_CLEARANCE in app/overlays/overlay-view.tsx */}
+      <header className="shrink-0 px-4 pt-[calc(var(--titlebar-height)/2-0.4375rem)] sm:px-6">
+        <h1 className="text-xl font-semibold">{copy.title}</h1>
+        <p className="mt-1 text-sm opacity-70">{copy.subtitle}</p>
       </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
 
       <label className="block text-xs uppercase opacity-60">
         {ownerAgent?.label}
@@ -377,6 +378,8 @@ export function WorkspacesView({ onClose }: WorkspacesViewProps) {
           workspace={selected}
         />
       )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -511,7 +514,7 @@ function WorkspaceDetail(props: {
               const label = props.agentLabel(m)
               return (
                 <li className="flex items-center gap-2 rounded border px-3 py-2 text-sm" key={`${m.connection_id}:${m.profile}:${m.resource_id}`}>
-                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs">{label}</span>
+                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-xs">{label}</span>
                   {row ? (
                     <button className="truncate text-left hover:underline" onClick={() => props.onOpenChat(row)} type="button">
                       {row.title || row.preview || row.id}
@@ -519,7 +522,7 @@ function WorkspaceDetail(props: {
                   ) : (
                     <span className="truncate opacity-50">{m.resource_id}</span>
                   )}
-                  <button className="ml-auto text-xs opacity-70 hover:opacity-100" onClick={() => props.onRemoveChat(m)} type="button">
+                  <button className="ml-auto shrink-0 text-xs opacity-70 hover:opacity-100" onClick={() => props.onRemoveChat(m)} type="button">
                     {copy.remove}
                   </button>
                 </li>
@@ -556,9 +559,9 @@ function WorkspaceDetail(props: {
               const room = props.resolveRoom(m)
               return (
                 <li className="flex items-center gap-2 rounded border px-3 py-2 text-sm" key={`${m.connection_id}:${m.profile}:${m.resource_id}`}>
-                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs">{props.agentLabel(m)}</span>
+                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-xs">{props.agentLabel(m)}</span>
                   <span className={room ? '' : 'opacity-50'}>{room?.name ?? m.resource_id}</span>
-                  <button className="ml-auto text-xs opacity-70 hover:opacity-100" onClick={() => props.onRemoveRoom(m)} type="button">
+                  <button className="ml-auto shrink-0 text-xs opacity-70 hover:opacity-100" onClick={() => props.onRemoveRoom(m)} type="button">
                     {copy.remove}
                   </button>
                 </li>
