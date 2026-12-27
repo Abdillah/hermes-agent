@@ -14,6 +14,9 @@ export interface SimplifiedAgentsCopy {
   /** The open Agents, Schedules or Settings destination toggles its page panel the same way. */
   hidePanel: string
   showPanel: string
+  /** Drill-down parent rows: return one level up (device list / agent list). */
+  backToDevices: string
+  backToAgents: string
   /** An agent card's second line when nothing else describes it. */
   noChats: string
   chatCount: (count: number) => string
@@ -51,6 +54,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'Show chats',
     hidePanel: 'Hide panel',
     showPanel: 'Show panel',
+    backToDevices: 'Back to devices',
+    backToAgents: 'Back to agents',
     noChats: 'No chats yet',
     chatCount: n => (n === 1 ? '1 chat' : `${n} chats`),
     chatCountAtLeast: n => `${n}+ chats`,
@@ -83,6 +88,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'Afficher les discussions',
     hidePanel: 'Masquer le panneau',
     showPanel: 'Afficher le panneau',
+    backToDevices: 'Retour aux appareils',
+    backToAgents: 'Retour aux agents',
     noChats: 'Aucune discussion',
     chatCount: n => (n === 1 ? '1 discussion' : `${n} discussions`),
     chatCountAtLeast: n => `${n}+ discussions`,
@@ -115,6 +122,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'Chats einblenden',
     hidePanel: 'Seitenleiste ausblenden',
     showPanel: 'Seitenleiste einblenden',
+    backToDevices: 'Zurück zu den Geräten',
+    backToAgents: 'Zurück zu den Agenten',
     noChats: 'Noch keine Chats',
     chatCount: n => (n === 1 ? '1 Chat' : `${n} Chats`),
     chatCountAtLeast: n => `${n}+ Chats`,
@@ -147,6 +156,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'Mostrar chats',
     hidePanel: 'Ocultar panel',
     showPanel: 'Mostrar panel',
+    backToDevices: 'Volver a los dispositivos',
+    backToAgents: 'Volver a los agentes',
     noChats: 'Aún no hay chats',
     chatCount: n => (n === 1 ? '1 chat' : `${n} chats`),
     chatCountAtLeast: n => `${n}+ chats`,
@@ -179,6 +190,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'チャットを表示',
     hidePanel: 'パネルを隠す',
     showPanel: 'パネルを表示',
+    backToDevices: 'デバイスに戻る',
+    backToAgents: 'エージェントに戻る',
     noChats: 'チャットはまだありません',
     chatCount: n => `${n} 件のチャット`,
     chatCountAtLeast: n => `${n} 件以上のチャット`,
@@ -210,6 +223,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: '显示对话',
     hidePanel: '隐藏面板',
     showPanel: '显示面板',
+    backToDevices: '返回设备',
+    backToAgents: '返回智能体',
     noChats: '还没有对话',
     chatCount: n => `${n} 个对话`,
     chatCountAtLeast: n => `${n}+ 个对话`,
@@ -241,6 +256,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: '顯示對話',
     hidePanel: '隱藏面板',
     showPanel: '顯示面板',
+    backToDevices: '返回裝置',
+    backToAgents: '返回代理程式',
     noChats: '尚無對話',
     chatCount: n => `${n} 個對話`,
     chatCountAtLeast: n => `${n}+ 個對話`,
@@ -272,6 +289,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'Показать чаты',
     hidePanel: 'Скрыть панель',
     showPanel: 'Показать панель',
+    backToDevices: 'Назад к устройствам',
+    backToAgents: 'Назад к агентам',
     noChats: 'Чатов пока нет',
     chatCount: n => `${n} ${RU_NOUN(n, 'чат', 'чата', 'чатов')}`,
     chatCountAtLeast: n => `${n}+ чатов`,
@@ -303,6 +322,8 @@ export const simplifiedAgentsCopy: Record<BundledLocale, SimplifiedAgentsCopy> =
     showChats: 'إظهار المحادثات',
     hidePanel: 'إخفاء اللوحة',
     showPanel: 'إظهار اللوحة',
+    backToDevices: 'العودة إلى الأجهزة',
+    backToAgents: 'العودة إلى الوكلاء',
     noChats: 'لا توجد محادثات بعد',
     chatCount: n => (n === 1 ? 'محادثة واحدة' : `${n} محادثات`),
     chatCountAtLeast: n => `أكثر من ${n} محادثة`,

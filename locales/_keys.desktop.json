@@ -7174,6 +7174,8 @@
     "sidebar.terminal",
     "sidebar.toolCallCount",
     "simplifiedAgents.agents",
+    "simplifiedAgents.backToAgents",
+    "simplifiedAgents.backToDevices",
     "simplifiedAgents.chatCount",
     "simplifiedAgents.chatCountAtLeast",
     "simplifiedAgents.chats",

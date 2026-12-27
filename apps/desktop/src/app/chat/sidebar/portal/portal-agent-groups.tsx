@@ -1,4 +1,5 @@
 import { useStore } from '@nanostores/react'
+import { atom } from 'nanostores'
 import {
   type ComponentProps,
   type Dispatch,
@@ -93,6 +94,14 @@ import { useRevealWhenSelected } from './portal-reveal'
 import { PortalSectionHeader } from './portal-section-header'
 import { useAgentOutline, useCaretFlip } from './portal-sidebar-motion'
 
+/** The drill-down path is remembered per renderer window: survives view switches, starts at the
+ *  device list in a fresh window. */
+const $portalAgentDrill = atom<{ machine: null | string; agent: null | string }>({ machine: null, agent: null })
+
+export function resetPortalAgentDrill(): void {
+  $portalAgentDrill.set({ machine: null, agent: null })
+}
+
 interface PortalAgentGroupsProps {
   agents: ReturnType<typeof useSimplifiedAgents>
   allSessions: SessionInfo[]
@@ -149,6 +158,8 @@ interface AgentCardProps extends Pick<
   onEnter?: () => void
   /** Drill-down parent row: clicking this agent row returns to the agent list (leading chevron). */
   onBack?: () => void
+  /** Drill-down parent row's accessible label (e.g. "Back to agents"). */
+  backLabel?: string
   /** The agent key the focused chat belongs to: each card asks it for itself, so a click
    *  re-renders the card it leaves and the card it lands on, not the whole list. */
   viewedAgentKeyOf: (focused: null | string) => string
@@ -236,6 +247,7 @@ function AgentCard({
   agent,
   onEnter,
   onBack,
+  backLabel,
   viewedAgentKeyOf,
   open,
   deviceOpen,
@@ -345,7 +357,7 @@ function AgentCard({
             agent={agent}
             ariaLabel={
               parent
-                ? `${t.common.back}: ${agent.label}`
+                ? (backLabel ?? `${t.common.back}: ${agent.label}`)
                 : rollupSpoken
                   ? `${agent.label}, ${rollupSpoken}`
                   : undefined
@@ -701,11 +713,11 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
   const [dragAgent, setDragAgent] = useState<null | { key: string; machineKey: string }>(null)
   const [dragOverAgent, setDragOverAgent] = useState<null | string>(null)
   // Drill-down path: null machine = device list; machine = its agent list; + agent = its sessions.
-  const [drill, setDrill] = useState<{ machine: null | string; agent: null | string }>({ machine: null, agent: null })
-  const enterMachine = (machineKey: string) => setDrill({ machine: machineKey, agent: null })
-  const enterAgent = (key: string) => setDrill(current => ({ ...current, agent: key }))
-  const backToMachines = () => setDrill({ machine: null, agent: null })
-  const backToAgents = () => setDrill(current => ({ ...current, agent: null }))
+  const drill = useStore($portalAgentDrill)
+  const enterMachine = (machineKey: string) => $portalAgentDrill.set({ machine: machineKey, agent: null })
+  const enterAgent = (key: string) => $portalAgentDrill.set({ ...$portalAgentDrill.get(), agent: key })
+  const backToMachines = () => $portalAgentDrill.set({ machine: null, agent: null })
+  const backToAgents = () => $portalAgentDrill.set({ ...$portalAgentDrill.get(), agent: null })
 
   // A release or cancel outside the row must still disarm it, or the next press would start a drag.
   useEffect(() => {
@@ -847,6 +859,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     return (
       <AgentCard
         agent={agent}
+        backLabel={drillMode === 'parent' ? t.simplifiedAgents.backToAgents : undefined}
         chats={chatCountOf(agent)}
         children={drillMode === 'enter' ? undefined : body}
         collapsedSessions={collapsedSessions}
@@ -1059,6 +1072,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
         <div data-open="true" data-slot="gateway-group" key={JSON.stringify(['gateway', focusedMachineKey])}>
           <SimplifiedGatewayHeader
             agentCount={listedAgentCounts.get(focusedMachineKey) ?? 0}
+            backLabel={t.simplifiedAgents.backToDevices}
             machine={machine}
             onBack={backToMachines}
             onNewAgent={props.onNewAgent}

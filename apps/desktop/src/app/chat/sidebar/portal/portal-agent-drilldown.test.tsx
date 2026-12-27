@@ -16,7 +16,7 @@ import type * as BotChatRow from '../simplified-bot-chat-row'
 import { agentKey, type SimplifiedAgent } from '../use-simplified-agents'
 
 import { useNewAgentOffers } from './new-agent-offers'
-import { PortalAgentGroups } from './portal-agent-groups'
+import { PortalAgentGroups, resetPortalAgentDrill } from './portal-agent-groups'
 
 vi.mock('@hermes/plugin-sdk', async importOriginal => {
   const sdk = await importOriginal<typeof PluginSdk>()
@@ -107,6 +107,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetPortalAgentDrill()
   previewInterfaceMode(null)
   $activeSessionId.set(null)
   $selectedStoredSessionId.set(null)
@@ -132,7 +133,7 @@ it('drills device → agents → sessions with parent rows and chevron-left back
   fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
 
   // Level 2: only Studio's agents, no sessions; the device is the parent row.
-  expect(screen.getByRole('button', { name: 'Back: Studio' }).querySelector('.portal-drill-chevron')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Back to devices' }).querySelector('.portal-drill-chevron')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'default' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'research' })).toBeTruthy()
   expect(screen.queryByText('ops')).toBeNull()
@@ -143,7 +144,7 @@ it('drills device → agents → sessions with parent rows and chevron-left back
 
   // Level 3: the chosen agent is the parent row, its sessions show, siblings do not.
   fireEvent.click(screen.getByRole('button', { name: 'default' }))
-  const parent = screen.getByRole('button', { name: 'Back: default' })
+  const parent = screen.getByRole('button', { name: 'Back to agents' })
   expect(parent.querySelector('.portal-drill-chevron')).toBeTruthy()
   expect(screen.getByText('default chat')).toBeTruthy()
   expect(screen.queryByText('research chat')).toBeNull()
@@ -152,14 +153,14 @@ it('drills device → agents → sessions with parent rows and chevron-left back
 
   // Parent row returns one level: sessions → agents.
   fireEvent.click(parent)
-  expect(screen.getByRole('button', { name: 'Back: Studio' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Back to devices' })).toBeTruthy()
   expect(screen.queryByText('default chat')).toBeNull()
   expect(screen.getByRole('button', { name: 'default' })).toBeTruthy()
 
   // Device parent row returns to the device list.
-  fireEvent.click(screen.getByRole('button', { name: 'Back: Studio' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back to devices' }))
   expect(screen.getByRole('button', { name: 'Studio' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Back: Studio' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Back to devices' })).toBeNull()
 })
 
 it('keeps search flat across every level while a query is active', () => {

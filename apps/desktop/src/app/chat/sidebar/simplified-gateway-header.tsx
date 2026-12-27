@@ -39,6 +39,8 @@ interface SimplifiedGatewayHeaderProps {
   onOpen?: () => void
   /** Drill-down parent: clicking the row returns to the previous level; draws a leading chevron. */
   onBack?: () => void
+  /** Drill-down parent row's accessible label (names the destination, e.g. "Back to devices"). */
+  backLabel?: string
   onNewAgent: (owner: AgentSettingsOwner) => void
   /** Machine ordering, preserved from the old right-click menu (HADESK-226). */
   moveDownDisabled?: boolean
@@ -63,6 +65,7 @@ export function SimplifiedGatewayHeader({
   onToggle,
   onOpen,
   onBack,
+  backLabel,
   onNewAgent,
   moveDownDisabled = false,
   moveUpDisabled = false,
@@ -87,7 +90,7 @@ export function SimplifiedGatewayHeader({
 
   const drill = Boolean(onOpen || onBack)
   const toggleLabel = open ? copy.collapseAgentsFor(label) : copy.expandAgentsFor(label)
-  const rowLabel = onBack ? `${t.common.back}: ${label}` : onOpen ? label : toggleLabel
+  const rowLabel = onBack ? (backLabel ?? `${t.common.back}: ${label}`) : onOpen ? label : toggleLabel
   const menuLabel = copy.deviceActions(label)
   const status = useMachineStatusText()[state]
 
