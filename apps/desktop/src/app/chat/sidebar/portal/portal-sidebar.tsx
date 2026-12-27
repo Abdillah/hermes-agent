@@ -869,7 +869,6 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
             renderSessions={(sessions, agent) => {
               const owner = agentOwner(agent)
               const key = agentSidebarKey(owner)
-              const extraChats = extraChatsByAgent[key] ?? 0
               const baseLimit = dynamicLimits[key] ?? AGENT_CHAT_CAP
               const agentProjects = agentPortalProjectsFor(allProjects, owner)
               // A resting agent list leaves pinned chats to the Pinned section above it, so its
@@ -957,6 +956,9 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
               // Provisional rows sit outside the stored-chat cap, so Show more / Load more steps
               // measure stored top-level clusters only.
               const looseClusterCount = countPortalTopLevelClusters(looseSessions.filter(row => !row.provisional))
+              // Open each agent's loaded chats by default, as if Show more had already been
+              // clicked. A user's Show less sets an explicit 0 and still wins.
+              const extraChats = extraChatsByAgent[key] ?? Math.max(0, looseClusterCount - baseLimit)
 
               return (
                 <div className="portal-agent-sessions">
@@ -1002,12 +1004,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
                         setExtraChats: setExtraChatsByAgent
                       }),
                       showAll: false,
-                      onShowLess: () =>
-                        setExtraChatsByAgent(current => {
-                          const { [key]: _dropped, ...rest } = current
-
-                          return rest
-                        }),
+                      onShowLess: () => setExtraChatsByAgent(current => ({ ...current, [key]: 0 })),
                       onShowMore: () =>
                         setExtraChatsByAgent(current => {
                           const remaining = Math.max(0, looseClusterCount - (baseLimit + (current[key] ?? 0)))
@@ -1017,7 +1014,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar> & { dril
                       onToggle: () =>
                         setExtraChatsByAgent(current =>
                           (current[key] ?? 0) > 0
-                            ? Object.fromEntries(Object.entries(current).filter(([k]) => k !== key))
+                            ? { ...current, [key]: 0 }
                             : {
                                 ...current,
                                 [key]: Math.max(

@@ -621,17 +621,14 @@ describe('Portal sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand: Hermes' }))
     expect(await within(hermes()).findByRole('button', { name: 'Load more' })).toBeTruthy()
   })
-  it('states the folded chats on Show more and pages them in one click once expanded (HADESK-837)', async () => {
+  it('auto-expands loaded chats and pages older ones in one click (HADESK-837)', async () => {
     $sessions.set(Array.from({ length: 20 }, (_, i) => makeSessionInfo({ id: `older-${i}`, profile: 'default' })))
     $sessionProfilesTruncated.set({ default: true })
     const loadMore = vi.fn()
     mount({ onLoadMoreSessions: loadMore })
     const hermes = () => screen.getByRole('group', { name: /^Hermes ·/ })
-    const showMore = await within(hermes()).findByRole('button', { name: 'Show more (17+)' })
-    expect(within(hermes()).queryByRole('button', { name: 'Load more' })).toBeNull()
-    fireEvent.click(showMore)
-    fireEvent.click(await within(hermes()).findByRole('button', { name: 'Show more (7+)' }))
-    fireEvent.click(within(hermes()).getByRole('button', { name: 'Load more' }))
+    expect(within(hermes()).queryByRole('button', { name: /Show more/ })).toBeNull()
+    fireEvent.click(await within(hermes()).findByRole('button', { name: 'Load more' }))
     expect(loadMore).toHaveBeenCalledTimes(1)
   })
 
@@ -1656,7 +1653,7 @@ describe('Portal sidebar', () => {
     }
   })
 
-  it('keeps pinned chats in Pinned alone, out of their agent’s rows and cap', () => {
+  it('keeps pinned chats in Pinned alone, out of their agent’s auto-expanded rows and fold', () => {
     $sessions.set([
       ...Array.from({ length: 4 }, (_, index) =>
         makeSessionInfo({
@@ -1681,12 +1678,14 @@ describe('Portal sidebar', () => {
     expect(pins.getAllByText(/^Pinned \d$/)).toHaveLength(4)
     expect(agent.queryAllByText(/^Pinned \d$/)).toHaveLength(0)
     expect(agent.queryAllByRole('img', { name: 'Pinned' })).toHaveLength(0)
-    expect(agent.getAllByText(/^Recent \d$/)).toHaveLength(AGENT_CHAT_CAP)
-    expect(agent.getByText('9 chats')).toBeTruthy()
-
-    // The cap counts its five unpinned chats: Show more reveals the rest, still no pin among them.
-    fireEvent.click(agent.getByRole('button', { name: /Show more/ }))
+    // Auto-expanded like Show more already clicked: all five unpinned chats show, no pin among them.
     expect(agent.getAllByText(/^Recent \d$/)).toHaveLength(5)
+    expect(agent.getByText('9 chats')).toBeTruthy()
+    expect(agent.queryAllByText(/^Pinned \d$/)).toHaveLength(0)
+
+    // Show less still folds back to the resting cap.
+    fireEvent.click(agent.getByRole('button', { name: 'Show less' }))
+    expect(agent.getAllByText(/^Recent \d$/)).toHaveLength(AGENT_CHAT_CAP)
     expect(agent.queryAllByText(/^Pinned \d$/)).toHaveLength(0)
 
     // A search still lists a matching pinned chat under its agent, beside the Pinned hit.
@@ -1992,7 +1991,7 @@ describe('Portal sidebar', () => {
     }
   })
 
-  it('snaps Show more to all remaining stored chats when 12 stay hidden beside an open provisional draft', () => {
+  it('starts auto-expanded beside an open provisional draft, and Show more still snaps hidden chats', () => {
     $profiles.set([{ is_default: true, name: 'default' }] as typeof $profiles.value)
     $sessions.set(
       Array.from({ length: AGENT_CHAT_CAP + 12 }, (_, index) =>
@@ -2011,10 +2010,14 @@ describe('Portal sidebar', () => {
     try {
       view = mount()
 
-      // 3 baseline stored chats + provisional draft visible, 12 stored chats hidden (<= snap threshold).
+      // Auto-expanded: the provisional draft plus every loaded stored chat is visible.
       expect(view.container.querySelectorAll('.portal-session-row[data-provisional="true"]')).toHaveLength(1)
-      expect(screen.getAllByText(/^Stored chat \d+$/)).toHaveLength(AGENT_CHAT_CAP)
+      expect(screen.getAllByText(/^Stored chat \d+$/)).toHaveLength(AGENT_CHAT_CAP + 12)
+      expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull()
 
+      // Collapsing and expanding again snaps the 12 hidden chats in one step.
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+      expect(screen.getAllByText(/^Stored chat \d+$/)).toHaveLength(AGENT_CHAT_CAP)
       fireEvent.click(screen.getByRole('button', { name: /Show more/ }))
 
       expect(screen.getAllByText(/^Stored chat \d+$/)).toHaveLength(AGENT_CHAT_CAP + 12)
