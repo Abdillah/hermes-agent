@@ -93,6 +93,10 @@ vi.mock('@/plugins/hermes-bots/canonical-groups', () => ({
   canonicalGroupRequest: fake.canonicalGroupRequest
 }))
 
+vi.mock('@/plugins/hermes-bots/group-chat-view', () => ({
+  openGroupChat: vi.fn()
+}))
+
 vi.mock('@/plugins/hermes-bots/canonical-group-registry', () => ({
   useGatewayGroupRooms: () => [
     {
@@ -189,7 +193,8 @@ describe('WorkspacesView', () => {
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {
     renderPage()
     fireEvent.click(await screen.findByText('Launch'))
-    const select = (await screen.findAllByDisplayValue('—'))[0]
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a chat' }))
+    const select = (await screen.findAllByRole('combobox'))[1]
     fireEvent.change(select, { target: { value: 'ses-2' } })
     await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.add_member')).toBe(true))
     const methods = fake.calls.map(c => c.method)
@@ -201,8 +206,9 @@ describe('WorkspacesView', () => {
   it('adding a remote room takes over authority before filing under the owner', async () => {
     renderPage()
     fireEvent.click(await screen.findByText('Launch'))
-    // The room picker is the second placeholder select on the page.
-    const selects = await screen.findAllByDisplayValue('—')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a room' }))
+    // Comboboxes: [0] owner select, [1] room picker (chat picker closed).
+    const selects = await screen.findAllByRole('combobox')
     fireEvent.change(selects[selects.length - 1], { target: { value: 'room-remote' } })
     await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.add_member')).toBe(true))
     const canonical = fake.calls.filter(c => c.via === 'canonical').map(c => c.method)
