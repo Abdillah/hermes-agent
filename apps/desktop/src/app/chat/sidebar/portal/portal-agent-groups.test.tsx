@@ -31,6 +31,7 @@ import {
   $sessionProfilesTruncated,
   $sessionProfilesUsage
 } from '@/store/session'
+import { $userSessionOpenRevision, _resetUserSessionOpenForTests } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 import { stubMenuDomApis } from '@/test/jsdom'
 
@@ -217,6 +218,7 @@ afterEach(() => {
   $sessionProfilesUsage.set({})
   $sessionProfilesTruncated.set({})
   $sessionTiles.set([])
+  _resetUserSessionOpenForTests()
 })
 
 it('gives every machine its own New agent, each for its own machine', () => {
@@ -574,6 +576,7 @@ it('keeps a sub-threshold agent + press a normal new chat click (HADESK-418)', (
 it('stacks an agent + into a new tab once main already holds a chat', () => {
   $selectedStoredSessionId.set('open-chat')
   mount([agent('alpha', 'research', 'Alpha')])
+  const before = $userSessionOpenRevision.get()
 
   fireEvent.click(screen.getByRole('button', { name: 'New chat with this agent: research' }))
 
@@ -582,6 +585,7 @@ it('stacks an agent + into a new tab once main already holds a chat', () => {
     route: { connectionId: 'alpha', profile: 'research' }
   })
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
 })
 
 it('replaces the main chat in Simple mode even when it already holds a chat', () => {

@@ -19,6 +19,7 @@ import {
   setSessions,
   setUnlistedSessionOwnerRows
 } from '@/store/session'
+import { $userSessionOpenRevision, _resetUserSessionOpenForTests } from '@/store/session-open-intent'
 import { $removedSessionIds } from '@/store/session-removal'
 import { $sessionStates, $sessionTiles } from '@/store/session-states'
 import { makeSessionInfo } from '@/test/session-info'
@@ -28,6 +29,7 @@ import {
   collectCurrentProvisionalChats,
   deleteProvisionalChat,
   NEW_SESSION_DRAFT_ID,
+  openProvisionalChat,
   useProvisionalChats
 } from './provisional-chats'
 
@@ -51,6 +53,7 @@ const reset = () => {
   $draftTitles.set({})
   $removedSessionIds.set(new Set())
   $dismissedMainDraftKey.set(null)
+  _resetUserSessionOpenForTests()
 }
 
 beforeEach(reset)
@@ -171,6 +174,27 @@ describe('provisional new-chat rows (HADESK-587)', () => {
     const { result } = renderHook(() => useProvisionalChats())
 
     expect(result.current).toMatchObject([{ connection_id: 'remote-x', profile: 'default' }])
+  })
+})
+
+describe('opening a provisional row', () => {
+  it('notes the explicit user open so a narrow Chats drawer dismisses itself', () => {
+    const before = $userSessionOpenRevision.get()
+
+    openProvisionalChat(NEW_SESSION_DRAFT_ID)
+
+    expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
+  })
+
+  it('notes the explicit user open when focusing a draft tab too', () => {
+    const stub = makeSessionInfo({ id: 'draft-1', profile: 'research' })
+    setUnlistedSessionOwnerRows([stub])
+    $sessionTiles.set([{ storedSessionId: 'draft-1' }])
+    const before = $userSessionOpenRevision.get()
+
+    openProvisionalChat('draft-1')
+
+    expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
   })
 })
 

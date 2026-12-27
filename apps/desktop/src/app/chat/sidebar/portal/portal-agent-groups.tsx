@@ -56,6 +56,7 @@ import { $portalSidebarStyle, isCondensedSidebarStyle } from '@/store/portal-sid
 import { $activeGatewayProfile } from '@/store/profile'
 import { $sessionProfilesTruncated, $sessionProfilesUsage } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 
 import { type NewSessionSplitHandler, startNewSessionDrag } from '../../new-session-drag'
@@ -298,6 +299,7 @@ function AgentCard({
     // Classic's rule: once main holds a chat, the card's "+" stacks a fresh tab
     // instead of replacing it; ⌘/⌃-click always stacks (HADESK-437).
     if (newChatOpensNewTab(event) && onNewSessionSplit) {
+      noteUserSessionOpen()
       onNewSessionSplit('center', newSessionSplitTarget(agent))
 
       return

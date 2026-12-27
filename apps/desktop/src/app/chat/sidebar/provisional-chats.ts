@@ -36,6 +36,7 @@ import {
   $unlistedSessionOwnerRows
 } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { $removedSessionIds } from '@/store/session-removal'
 import { $sessionStates, $sessionTiles, type SessionTile } from '@/store/session-states'
 
@@ -349,8 +350,10 @@ export function deleteProvisionalChat(
  *  workspace for the fresh draft that has no session yet. */
 export function openProvisionalChat(id: string): void {
   if (id === NEW_SESSION_DRAFT_ID) {
+    noteUserSessionOpen()
     revealTreePane('workspace')
     noteActiveTreeGroup(null)
+
     return
   }
 
@@ -360,6 +363,7 @@ export function openProvisionalChat(id: string): void {
     return
   }
 
+  noteUserSessionOpen()
   const paneId = `${TILE_PANE_PREFIX}${tile.storedSessionId}`
   revealTreePane(paneId)
   const tree = $layoutTree.get()

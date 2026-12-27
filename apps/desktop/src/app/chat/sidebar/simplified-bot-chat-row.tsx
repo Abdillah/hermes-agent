@@ -18,6 +18,7 @@ import { hydrateRosterBot } from '@/plugins/hermes-bots/row-helpers'
 import { ID as BOT_MODE_ID } from '@/plugins/hermes-bots/shared'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 
 import { startSimplifiedAgentSession } from './simplified-new-session-model'
@@ -139,6 +140,7 @@ export function SimplifiedBotChatRow({
           if (onOpen) {
             onOpen()
           } else if (botMode) {
+            noteUserSessionOpen()
             // The toast names the agent as this row does, never by another name the roster holds.
             void openRosterBot(bot, { label: agent.label })
           } else {

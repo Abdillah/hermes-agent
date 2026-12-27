@@ -35,6 +35,7 @@ import { clearPendingPortalProjectNewChat } from '@/store/portal-projects'
 import { $activeGatewayProfile, $newChatRoute, $profiles } from '@/store/profile'
 import { knownSessionOwner } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 import { claimSimplifiedNewSession } from '@/store/simplified-new-session'
 
@@ -243,6 +244,7 @@ export function SimplifiedNewSession({
       return false
     }
 
+    noteUserSessionOpen()
     onSplit('center', target)
 
     return true

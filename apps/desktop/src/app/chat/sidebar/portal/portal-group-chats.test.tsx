@@ -15,6 +15,7 @@ import { wipeSessionListsForGatewaySwitch } from '@/store/gateway-switch'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $seenGroupRooms } from '@/store/seen-group-rooms'
 import { $connection } from '@/store/session'
+import { $userSessionOpenRevision, _resetUserSessionOpenForTests } from '@/store/session-open-intent'
 
 import { deviceScopeKey } from './chat-scope'
 import { PortalGroupChats, PortalNewGroupChatAction, useGroupChatMatches } from './portal-group-chats'
@@ -67,6 +68,7 @@ afterEach(() => {
   $groupChats.set({})
   $seenGroupRooms.set([])
   vi.mocked(useGatewayGroupRooms).mockReturnValue([])
+  _resetUserSessionOpenForTests()
   vi.clearAllMocks()
 })
 
@@ -106,6 +108,41 @@ it('opens same-named rooms using their exact gateway authority and retains deskt
   fireEvent.click(screen.getByRole('button', { name: /Across gateways/ }))
   expect(openGroupChat).toHaveBeenLastCalledWith('Across gateways', 'name')
   expect(screen.getByRole('button', { name: 'New group chat' })).toBeTruthy()
+})
+
+it('marks opening a group chat as a user session open so a narrow drawer dismisses', () => {
+  vi.mocked(useGatewayGroupRooms).mockReturnValue([
+    {
+      binding: { connectionId: 'local', profile: 'default', roomId: 'room', roomName: 'Team' },
+      key: 'canonical:local:default:room',
+      name: 'Team',
+      members: [],
+      updatedAt: 0,
+      room: { room_id: 'room', name: 'Team', members: [] }
+    }
+  ])
+  render(
+    <RootTooltipProvider>
+      <GroupChats />
+    </RootTooltipProvider>
+  )
+  const before = $userSessionOpenRevision.get()
+  fireEvent.click(screen.getByRole('button', { name: 'Team' }))
+  expect(openGroupChat).toHaveBeenCalledWith('canonical:local:default:room', 'key')
+  expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
+})
+
+it('marks a newly created group chat as a user session open so a narrow drawer dismisses', () => {
+  render(
+    <RootTooltipProvider>
+      <PortalNewGroupChatAction />
+    </RootTooltipProvider>
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'New group chat' }))
+  const before = $userSessionOpenRevision.get()
+  act(() => dialog.props?.onCreated('canonical:local:default:room', 'key'))
+  expect(openGroupChat).toHaveBeenCalledWith('canonical:local:default:room', 'key')
+  expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
 })
 
 it('counts members from the published roster', () => {

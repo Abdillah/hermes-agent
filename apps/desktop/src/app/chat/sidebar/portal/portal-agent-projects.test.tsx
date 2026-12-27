@@ -520,6 +520,7 @@ describe('PortalAgentProjects New chat (HADESK-437)', () => {
     $selectedStoredSessionId.set('open-chat')
     const onNewSessionSplit = vi.fn()
     renderProjectList({ onNewSessionSplit })
+    const previousRevision = $userSessionOpenRevision.get()
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat in Alpha' }))
 
@@ -530,6 +531,7 @@ describe('PortalAgentProjects New chat (HADESK-437)', () => {
       route: { connectionId: 'ham', profile: 'default' }
     })
     expect($startWorkSessionRequest.get()).toBeNull()
+    expect($userSessionOpenRevision.get()).toBeGreaterThan(previousRevision)
   })
 
   it('opens a pathless project’s New chat as a tab with its agent and armed project', () => {

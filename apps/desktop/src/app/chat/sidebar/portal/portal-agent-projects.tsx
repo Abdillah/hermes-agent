@@ -642,6 +642,7 @@ function PortalProjectRow({
     // replacing it; ⌘/⌃-click always stacks (HADESK-437). The tab create claims the armed project
     // so the chat still lands in this project.
     if (newChatOpensNewTab(event) && onNewSessionSplit) {
+      noteUserSessionOpen()
       onNewSessionSplit('center', {
         ...(project.path ? { cwd: project.path } : {}),
         ...newSessionSplitTarget(agent),

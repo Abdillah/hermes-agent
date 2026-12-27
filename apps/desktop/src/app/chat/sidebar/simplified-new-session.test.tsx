@@ -23,7 +23,7 @@ import {
 } from '@/store/portal-projects'
 import * as profile from '@/store/profile'
 import { $selectedStoredSessionId } from '@/store/session'
-import { _resetUserSessionOpenForTests } from '@/store/session-open-intent'
+import { $userSessionOpenRevision, _resetUserSessionOpenForTests } from '@/store/session-open-intent'
 import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 import { requestSimplifiedNewSession } from '@/store/simplified-new-session'
@@ -518,10 +518,12 @@ describe('New chat while main holds a chat (#166424)', () => {
   it('stacks a new tab instead of replacing the main chat', () => {
     $selectedStoredSessionId.set('open-chat')
     const onSplit = vi.fn()
+    const before = $userSessionOpenRevision.get()
     render(<SimplifiedNewSession onFallback={vi.fn()} onSplit={onSplit} sessions={[]} />)
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))
     expect(onSplit).toHaveBeenCalledExactlyOnceWith('center', research)
     expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+    expect($userSessionOpenRevision.get()).toBeGreaterThan(before)
   })
 
   it('stacks a scoped agent as a new tab too', () => {

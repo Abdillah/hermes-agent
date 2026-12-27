@@ -46,6 +46,7 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $seenGroupRooms } from '@/store/seen-group-rooms'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 
 import {
   buildInstallConnectionMap,
@@ -54,6 +55,12 @@ import {
   legacyGroupChatOwners
 } from './group-chat-scope'
 import { PortalSectionHeader } from './portal-section-header'
+
+/** Opening a group chat is an explicit user open, so a narrow Chats drawer dismisses itself. */
+function openGroupChatForUser(...args: Parameters<typeof openGroupChat>): void {
+  noteUserSessionOpen()
+  openGroupChat(...args)
+}
 
 /** The group chats a search answers with: every one while nothing is typed. */
 export interface GroupChatMatches {
@@ -172,7 +179,7 @@ export function PortalNewGroupChatAction({ variant = 'plus' }: PortalNewGroupCha
 
   const onCreated: typeof openGroupChat = (...args) => {
     created.current = true
-    openGroupChat(...args)
+    openGroupChatForUser(...args)
   }
 
   return (
@@ -337,13 +344,13 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
             <div className="portal-session-item" data-actions="" key={room.key}>
               <CanonicalGroupRow
                 active={active === room.key}
-                onOpen={() => openGroupChat(bindGatewayGroupRoom(room), 'key')}
+                onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(room), 'key')}
                 room={room}
               />
               <GroupChatRowActions
                 label={t.sidebar.row.sessionActions}
                 onDisband={() => requestDisband({ kind: 'canonical', room })}
-                onOpen={() => openGroupChat(bindGatewayGroupRoom(room), 'key')}
+                onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(room), 'key')}
               />
             </div>
           ))}
@@ -358,7 +365,7 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
                 label={t.sidebar.row.sessionActions}
                 members={members}
                 onDisband={() => requestDisband({ kind: 'legacy', members, name })}
-                onOpen={() => openGroupChat(name, 'name')}
+                onOpen={() => openGroupChatForUser(name, 'name')}
               />
             )
           })}

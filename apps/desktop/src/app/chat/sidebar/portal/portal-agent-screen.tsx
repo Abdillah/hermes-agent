@@ -17,6 +17,7 @@ import {
 } from '@/plugins/hermes-bots/screen-portal'
 import type { RosterRow } from '@/plugins/hermes-bots/types'
 import { notifyError } from '@/store/notifications'
+import { noteUserSessionOpen } from '@/store/session-open-intent'
 
 import { useBotModeLoaded } from '../simplified-bot-chat-row'
 import { useRestingHover } from '../use-resting-hover'
@@ -47,7 +48,13 @@ export async function openAgentScreen(connectionId: null | string, profile: stri
 
     openBotScreen(served ? { ...bot, targetProfile: served.targetProfile || served.profile } : bot, null)
 
-    return screenOpens()
+    const opened = screenOpens()
+
+    if (opened) {
+      noteUserSessionOpen()
+    }
+
+    return opened
   } catch (error) {
     notifyError(error, botsText().screen.menu)
 
