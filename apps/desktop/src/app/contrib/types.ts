@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 
+import type { SessionInfo } from '@/hermes'
+
 import type { ChatView } from '../chat'
 import type { ChatSidebar } from '../chat/sidebar'
 import type { CommandCenterSection } from '../command-center'
@@ -70,6 +72,8 @@ export interface WiringActions extends SidebarActions, ChatActions {
    *  Rendered surfaces subscribe to the active `$gateway` atom directly. */
   getGateway: () => ComponentProps<typeof ChatView>['gateway']
   openAgents: () => void
+  /** Resume a chat into the primary chat surface WITHOUT navigating (Workspaces center pane). */
+  openWorkspaceChat: (sessionId: string, row?: SessionInfo) => Promise<void>
   openCommandCenterSection: (section: CommandCenterSection) => void
   requestGateway: GatewayRequester
   selectModel: ComponentProps<typeof ModelMenuPanel>['onSelectModel']

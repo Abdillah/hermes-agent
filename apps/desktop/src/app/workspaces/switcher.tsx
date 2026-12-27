@@ -1,0 +1,149 @@
+import { useMemo, useRef, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { Codicon } from '@/components/ui/codicon'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSearch,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+
+import type { WorkspaceEntry } from './model'
+import { type WorkspacesCopy } from './workspaces-copy'
+
+const SEARCH_THRESHOLD = 6
+
+interface WorkspaceSwitcherProps {
+  copy: WorkspacesCopy
+  entries: readonly WorkspaceEntry[]
+  loading: boolean
+  onNew: () => void
+  onSelect: (entry: WorkspaceEntry) => void
+  selected: WorkspaceEntry | null
+}
+
+/** Workspace switcher (existing dropdown mechanism, like ConnectionSwitcher): every device's
+ *  workspaces in one complete radio list, grouped by device, with search when long and
+ *  "New workspace" at the foot. */
+export function WorkspaceSwitcher({ copy, entries, loading, onNew, onSelect, selected }: WorkspaceSwitcherProps) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const searchable = entries.length >= SEARCH_THRESHOLD
+  const normalizedQuery = query.trim().toLowerCase()
+
+  const groups = useMemo(() => {
+    const byOwner = new Map<string, { key: string; label: string; entries: WorkspaceEntry[] }>()
+    for (const entry of entries) {
+      const haystack = `${entry.workspace.name} ${entry.authority.deviceLabel}`.toLowerCase()
+      if (normalizedQuery && !haystack.includes(normalizedQuery)) {
+        continue
+      }
+      const group = byOwner.get(entry.authority.ownerKey)
+      if (group) {
+        group.entries.push(entry)
+      } else {
+        byOwner.set(entry.authority.ownerKey, {
+          key: entry.authority.ownerKey,
+          label: entry.authority.deviceLabel,
+          entries: [entry]
+        })
+      }
+    }
+    return [...byOwner.values()]
+  }, [entries, normalizedQuery])
+
+  const choose = (key: string) => {
+    const entry = entries.find(candidate => candidate.key === key)
+    if (entry) {
+      setOpen(false)
+      onSelect(entry)
+    }
+  }
+
+  const triggerLabel = selected ? `${copy.title}: ${selected.workspace.name}` : copy.title
+
+  return (
+    <DropdownMenu
+      onOpenChange={next => {
+        setOpen(next)
+        if (!next) {
+          setQuery('')
+        }
+      }}
+      open={open}
+    >
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-busy={loading || undefined}
+          aria-label={triggerLabel}
+          className="workspaces-switcher-trigger"
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <Codicon aria-hidden name="folder-library" size="0.875rem" />
+          <span className="workspaces-switcher-name">{selected?.workspace.name ?? (loading ? '…' : copy.title)}</span>
+          {selected && <span className="workspaces-switcher-device">{selected.authority.deviceLabel}</span>}
+          <Codicon aria-hidden className="workspaces-switcher-chevron" name="chevron-down" size="0.75rem" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className={searchable ? 'workspaces-switcher-menu w-64 overflow-hidden p-0' : 'workspaces-switcher-menu'}
+        collisionPadding={8}
+        side="bottom"
+      >
+        {searchable && (
+          <>
+            <DropdownMenuSearch
+              aria-label={copy.searchPlaceholder}
+              onValueChange={setQuery}
+              placeholder={copy.searchPlaceholder}
+              value={query}
+            />
+            <DropdownMenuSeparator className="m-0" />
+          </>
+        )}
+        <div className={searchable ? 'workspaces-switcher-scroll' : undefined} ref={listRef}>
+          <DropdownMenuRadioGroup onValueChange={choose} value={selected?.key ?? ''}>
+            {groups.map(group => (
+              <DropdownMenuGroup key={group.key}>
+                <DropdownMenuLabel className="workspaces-switcher-group">{group.label}</DropdownMenuLabel>
+                {group.entries.map(entry => (
+                  <DropdownMenuRadioItem
+                    aria-label={entry.workspace.name}
+                    className="workspaces-switcher-item"
+                    key={entry.key}
+                    textValue={`${entry.workspace.name} ${entry.authority.deviceLabel}`}
+                    value={entry.key}
+                  >
+                    <span className="workspaces-switcher-item-name">{entry.workspace.name}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuGroup>
+            ))}
+          </DropdownMenuRadioGroup>
+        </div>
+        <DropdownMenuSeparator className="m-0" />
+        <DropdownMenuItem
+          className="workspaces-switcher-new"
+          onSelect={() => {
+            setOpen(false)
+            onNew()
+          }}
+        >
+          <Codicon aria-hidden name="add" size="0.875rem" />
+          {copy.createTitle}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

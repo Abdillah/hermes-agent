@@ -2,108 +2,236 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type * as Nanostores from 'nanostores'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { WiringActions } from '@/app/contrib/types'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import type { SessionInfo } from '@/hermes'
 import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
 import { setSidebarOpen } from '@/store/layout'
+import { $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import type * as SessionStore from '@/store/session'
+import { $shellChoice } from '@/store/shell-variant'
 
 import { WorkspacesView } from './index'
 
-// Render test for the Workspaces page (design/20261226-workspaces.md M2): the
-// gateway is a stateful in-memory fake implementing the workspaces.* surface,
-// sessions/registry are seeded atoms, other-gateway rooms come from a mocked
-// canonical registry, and takeover RPCs are captured in order.
+// Render test for the Workspaces page (design/20261226-workspaces.md): the
+// gateway is a stateful in-memory fake implementing the workspaces.* surface
+// per connection/device, sessions/registry are seeded atoms, rooms come from a
+// mocked canonical registry, and takeover RPCs are captured in order.
 
-interface FakeMember { kind: string; connection_id: string; profile: string; resource_id: string; added_at: number }
-interface FakeWorkspace { id: string; slug: string; name: string; goal: string; archived: boolean; created_at: number; members: FakeMember[] }
+interface FakeMember {
+  kind: string
+  connection_id: string
+  profile: string
+  resource_id: string
+  added_at: number
+}
+interface FakeWorkspace {
+  id: string
+  slug: string
+  name: string
+  goal: string
+  archived: boolean
+  created_at: number
+  members: FakeMember[]
+}
 
 const fake = vi.hoisted(() => {
-  const calls: { via: string; method: string; params: Record<string, unknown> }[] = []
-  let workspaces: FakeWorkspace[] = []
+  const calls: { via: string; connection: string; profile: string; method: string; params: Record<string, unknown> }[] =
+    []
+  let local: FakeWorkspace[] = []
+  let remote: FakeWorkspace[] = []
   let seq = 0
   const reset = () => {
     calls.length = 0
     seq = 0
-    workspaces = [{
-      id: 'w_launch', slug: 'launch', name: 'Launch', goal: 'Ship Friday', archived: false, created_at: 1,
-      members: [
-        { kind: 'chat', connection_id: 'inst-local', profile: 'default', resource_id: 'root-1', added_at: 1 },
-        { kind: 'chat', connection_id: 'inst-missing', profile: 'ghost-agent', resource_id: 'root-ghost', added_at: 2 },
-        { kind: 'room', connection_id: 'inst-local', profile: 'default', resource_id: 'room-1', added_at: 3 }
-      ]
-    }]
+    local = [
+      {
+        id: 'w_launch',
+        slug: 'launch',
+        name: 'Launch',
+        goal: 'Ship Friday',
+        archived: false,
+        created_at: 1,
+        members: [
+          { kind: 'chat', connection_id: 'inst-local', profile: 'default', resource_id: 'root-1', added_at: 1 },
+          {
+            kind: 'chat',
+            connection_id: 'inst-missing',
+            profile: 'ghost-agent',
+            resource_id: 'root-ghost',
+            added_at: 2
+          },
+          { kind: 'room', connection_id: 'inst-local', profile: 'default', resource_id: 'room-1', added_at: 3 }
+        ]
+      }
+    ]
+    remote = [
+      {
+        id: 'w_remote',
+        slug: 'remote',
+        name: 'Remote Lab',
+        goal: 'Ship from Homelab',
+        archived: false,
+        created_at: 2,
+        members: []
+      }
+    ]
   }
   reset()
-  const requestGatewayForAgent = vi.fn(async (_c: unknown, _p: unknown, method: string, params: Record<string, unknown> = {}) => {
-    calls.push({ via: 'agent', method, params })
-    switch (method) {
-      case 'workspaces.list': return { workspaces }
-      case 'workspaces.create': {
-        const ws: FakeWorkspace = {
-          id: `w_${++seq}`, slug: 'x', name: String(params.name ?? ''), goal: String(params.goal ?? ''),
-          archived: false, created_at: 99, members: []
-        }
-        workspaces = [...workspaces, ws]
-        return { workspace: ws }
-      }
-      case 'workspaces.update': {
-        workspaces = workspaces.map(w => w.id === params.id ? { ...w, goal: String(params.goal ?? w.goal) } : w)
-        return { workspace: workspaces.find(w => w.id === params.id) }
-      }
-      case 'workspaces.delete': {
-        workspaces = workspaces.filter(w => w.id !== params.id)
-        return { workspaces }
-      }
-      case 'workspaces.add_member': {
-        workspaces = workspaces.map(w => w.id === params.id ? {
-          ...w, members: [...w.members, {
-            kind: String(params.kind), connection_id: String(params.connection_id),
-            profile: String(params.member_profile), resource_id: String(params.resource_id), added_at: 5
-          }]
-        } : w)
-        return { workspace: workspaces.find(w => w.id === params.id) }
-      }
-      case 'workspaces.remove_member': {
-        workspaces = workspaces.map(w => w.id === params.id ? {
-          ...w, members: w.members.filter(m =>
-            !(m.kind === params.kind && m.connection_id === params.connection_id &&
-              m.profile === params.member_profile && m.resource_id === params.resource_id))
-        } : w)
-        return { workspace: workspaces.find(w => w.id === params.id) }
-      }
-      case 'workspaces.set_member_goal': return {}
-      case 'workspaces.clear_member_goal': return {}
-      default: throw new Error(`unexpected rpc ${method}`)
+  const listFor = (connection: unknown) => (String(connection ?? 'local') === 'conn_homelab' ? remote : local)
+  const setListFor = (connection: unknown, next: FakeWorkspace[]) => {
+    if (String(connection ?? 'local') === 'conn_homelab') {
+      remote = next
+    } else {
+      local = next
     }
-  })
+  }
+  const requestGatewayForAgent = vi.fn(
+    async (connection: unknown, profile: unknown, method: string, params: Record<string, unknown> = {}) => {
+      const connectionId = String(connection ?? 'local')
+      calls.push({ via: 'agent', connection: connectionId, profile: String(profile ?? ''), method, params })
+      const list = listFor(connection)
+      switch (method) {
+        case 'workspaces.list':
+          return { workspaces: list }
+        case 'workspaces.create': {
+          const ws: FakeWorkspace = {
+            id: `w_${++seq}`,
+            slug: 'x',
+            name: String(params.name ?? ''),
+            goal: String(params.goal ?? ''),
+            archived: false,
+            created_at: 99,
+            members: []
+          }
+          setListFor(connection, [...list, ws])
+          return { workspace: ws }
+        }
+        case 'workspaces.update': {
+          let updated: FakeWorkspace | undefined
+          const next = list.map(w => {
+            if (w.id !== params.id) {
+              return w
+            }
+            updated = { ...w, goal: String(params.goal ?? w.goal) }
+            return updated
+          })
+          setListFor(connection, next)
+          return { workspace: updated }
+        }
+        case 'workspaces.delete': {
+          const next = list.filter(w => w.id !== params.id)
+          setListFor(connection, next)
+          return { workspaces: next }
+        }
+        case 'workspaces.add_member': {
+          let updated: FakeWorkspace | undefined
+          const next = list.map(w => {
+            if (w.id !== params.id) {
+              return w
+            }
+            updated = {
+              ...w,
+              members: [
+                ...w.members,
+                {
+                  kind: String(params.kind),
+                  connection_id: String(params.connection_id),
+                  profile: String(params.member_profile),
+                  resource_id: String(params.resource_id),
+                  added_at: 5
+                }
+              ]
+            }
+            return updated
+          })
+          setListFor(connection, next)
+          return { workspace: updated }
+        }
+        case 'workspaces.remove_member': {
+          let updated: FakeWorkspace | undefined
+          const next = list.map(w => {
+            if (w.id !== params.id) {
+              return w
+            }
+            updated = {
+              ...w,
+              members: w.members.filter(
+                m =>
+                  !(
+                    m.kind === params.kind &&
+                    m.connection_id === params.connection_id &&
+                    m.profile === params.member_profile &&
+                    m.resource_id === params.resource_id
+                  )
+              )
+            }
+            return updated
+          })
+          setListFor(connection, next)
+          return { workspace: updated }
+        }
+        case 'workspaces.set_member_goal':
+          return {}
+        case 'workspaces.clear_member_goal':
+          return {}
+        default:
+          throw new Error(`unexpected rpc ${method}`)
+      }
+    }
+  )
   const canonicalGroupRequest = vi.fn(async (_route: unknown, method: string, params: Record<string, unknown> = {}) => {
-    calls.push({ via: 'canonical', method, params })
-    if (method === 'groups.state') { return { driver_status: { working: false } } }
-    if (method === 'groups.log') { return { events: [], cursor: 0, latest_seq: 0, has_more: false, authority: { gateway_id: 'install:old', epoch: 1 } } }
-    if (method === 'groups.replicate') { return { stored_seq: 0, caught_up: true } }
-    if (method === 'groups.promote') { return { authority_gateway_id: 'install:inst-local', authority_epoch: 2 } }
-    if (method === 'groups.demote') { return { idempotent: false } }
+    calls.push({ via: 'canonical', connection: '', profile: '', method, params })
+    if (method === 'groups.state') {
+      return { driver_status: { working: false } }
+    }
+    if (method === 'groups.log') {
+      return {
+        events: [],
+        cursor: 0,
+        latest_seq: 0,
+        has_more: false,
+        authority: { gateway_id: 'install:old', epoch: 1 }
+      }
+    }
+    if (method === 'groups.replicate') {
+      return { stored_seq: 0, caught_up: true }
+    }
+    if (method === 'groups.promote') {
+      return { authority_gateway_id: 'install:inst-local', authority_epoch: 2 }
+    }
+    if (method === 'groups.demote') {
+      return { idempotent: false }
+    }
     return {}
   })
-  return { calls, reset, requestGatewayForAgent, canonicalGroupRequest }
+  const bindGatewayGroupRoom = vi.fn(
+    (room: { binding: { connectionId: string; profile: string }; room: { room_id: string } }) =>
+      `canonical:${room.binding.connectionId}:${room.binding.profile}:${room.room.room_id}`
+  )
+  return { bindGatewayGroupRoom, calls, canonicalGroupRequest, requestGatewayForAgent, reset }
 })
 
-vi.mock('@/store/gateway', () => ({ requestGatewayForAgent: fake.requestGatewayForAgent }))
+vi.mock('@/store/gateway', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  requestGatewayForAgent: fake.requestGatewayForAgent
+}))
+vi.mock('@/app/chat/primary-chat-view', () => ({ PrimaryChatSurface: () => <div data-testid="workspace-chat" /> }))
 
 vi.mock('@/plugins/hermes-bots/canonical-groups', () => ({
   canonicalGroupRequest: fake.canonicalGroupRequest
 }))
 
 vi.mock('@/plugins/hermes-bots/group-chat-view', () => ({
-  openGroupChat: vi.fn()
+  GroupChatWorkspace: ({ group }: { group: string }) => <div data-group={group} data-testid="workspace-room" />
 }))
 
 vi.mock('@/plugins/hermes-bots/canonical-group-registry', () => ({
+  bindGatewayGroupRoom: fake.bindGatewayGroupRoom,
   useGatewayGroupRooms: () => [
     {
       binding: { connectionId: 'conn_homelab', profile: 'default', roomId: 'room-remote', roomName: 'Remote Room' },
@@ -136,21 +264,59 @@ const STABLE_AGENTS_RESULT = {
 vi.mock('@/app/chat/sidebar/use-simplified-agents', () => ({
   useSimplifiedAgents: () => STABLE_AGENTS_RESULT,
   agentOwner: (a: { connectionId: string | null; profile: string; targetProfile?: string }) => ({
-    connectionId: a.connectionId, profile: a.targetProfile || a.profile
+    connectionId: a.connectionId,
+    profile: a.targetProfile || a.profile
   })
 }))
 
 const seeded = vi.hoisted(() => {
   const { atom } = require('nanostores') as typeof Nanostores
   const sessions = atom<SessionInfo[]>([
-    { id: 'ses-1', _lineage_root_id: 'root-1', profile: 'default', connection_id: 'local', title: 'Launch research', preview: '', source: 'desktop', started_at: 1, message_count: 3 } as SessionInfo,
-    { id: 'ses-2', _lineage_root_id: 'root-2', profile: 'default', connection_id: 'local', title: 'Second chat', preview: '', source: 'desktop', started_at: 2, message_count: 1 } as SessionInfo
+    {
+      id: 'ses-1',
+      _lineage_root_id: 'root-1',
+      profile: 'default',
+      connection_id: 'local',
+      title: 'Launch research',
+      preview: '',
+      source: 'desktop',
+      started_at: 1,
+      message_count: 3
+    } as SessionInfo,
+    {
+      id: 'ses-2',
+      _lineage_root_id: 'root-2',
+      profile: 'default',
+      connection_id: 'local',
+      title: 'Second chat',
+      preview: '',
+      source: 'desktop',
+      started_at: 2,
+      message_count: 1
+    } as SessionInfo
   ])
   const registry = atom({
-    version: 1, primary: 'local', secureTokenStorage: false, tokenSet: false,
+    version: 1,
+    primary: 'local',
+    secureTokenStorage: false,
+    tokenSet: false,
     connections: [
-      { id: 'local', kind: 'local', label: 'This device', installId: 'inst-local', tokenPreview: null, tokenSet: false },
-      { id: 'conn_homelab', kind: 'remote', label: 'Homelab', installId: 'inst-homelab', tokenPreview: null, tokenSet: true }
+      {
+        id: 'local',
+        kind: 'local',
+        label: 'This device',
+        installId: 'inst-local',
+        tokenPreview: null,
+        tokenSet: false
+      },
+      {
+        id: 'conn_homelab',
+        kind: 'remote',
+        label: 'Homelab',
+        installId: 'inst-homelab',
+        tokenPreview: null,
+        tokenSet: true
+      }
     ]
   })
   const connection = atom<null>(null)
@@ -158,7 +324,7 @@ const seeded = vi.hoisted(() => {
   return { sessions, registry, connection }
 })
 
-vi.mock('@/store/session', async (importOriginal) => {
+vi.mock('@/store/session', async importOriginal => {
   const actual = await importOriginal<typeof SessionStore>()
 
   return {
@@ -169,10 +335,18 @@ vi.mock('@/store/session', async (importOriginal) => {
   }
 })
 
-vi.mock('@/store/connection-registry-state', async (importOriginal) => {
+vi.mock('@/store/connection-registry-state', async importOriginal => {
   const actual = await importOriginal<typeof ConnectionRegistryStore>()
 
   return { ...actual, $connectionsRegistry: seeded.registry }
+})
+
+beforeEach(() => {
+  $shellChoice.set(true)
+  $portalWorkspaceSelected.set(null)
+  $shellSheet.set(null)
+  $widthClass.set('wide')
+  setSidebarOpen(true)
 })
 
 afterEach(() => {
@@ -181,27 +355,34 @@ afterEach(() => {
   $shellSheet.set(null)
   $widthClass.set('wide')
   setSidebarOpen(true)
+  $shellChoice.set(null)
+  $portalWorkspaceSelected.set(null)
 })
 
 function renderPage() {
-  return render(
+  const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
+  const view = render(
     <MemoryRouter>
-      <WorkspacesView onClose={vi.fn()} />
+      <WorkspacesView actions={actions} onClose={vi.fn()} />
     </MemoryRouter>
   )
+  return { actions, ...view }
 }
 
-async function openLaunch() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Launch' }))
+async function openSwitcher() {
+  const trigger = await screen.findByRole('button', { name: /^Workspaces: / })
+  fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' })
+  return trigger
 }
 
 describe('WorkspacesView', () => {
   it('renders the standard overlay chrome with a working close button', async () => {
     const onClose = vi.fn()
+    const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
 
     render(
       <MemoryRouter>
-        <WorkspacesView onClose={onClose} />
+        <WorkspacesView actions={actions} onClose={onClose} />
       </MemoryRouter>
     )
 
@@ -210,78 +391,147 @@ describe('WorkspacesView', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('lists workspaces for the selected owner with member counts', async () => {
+  it('loads and lists workspaces from every device without an owner gate', async () => {
     renderPage()
-    const row = await screen.findByRole('button', { name: 'Launch' })
-    expect(row).toBeTruthy()
-    expect(row.textContent).toContain('3')
-    expect(await screen.findByText(/Ship Friday/)).toBeTruthy()
-    expect(fake.calls.some(c => c.method === 'workspaces.list')).toBe(true)
+    // Every device's shared workspaces DB is queried once (one profile per connection).
+    await waitFor(() => {
+      const lists = fake.calls.filter(call => call.method === 'workspaces.list')
+      expect(lists.map(call => call.connection).sort()).toEqual(['conn_homelab', 'local'])
+    })
+
+    await openSwitcher()
+    const localItem = await screen.findByRole('menuitemradio', { name: 'Launch' })
+    const remoteItem = await screen.findByRole('menuitemradio', { name: 'Remote Lab' })
+    expect(localItem.getAttribute('aria-checked')).toBe('true')
+    expect(remoteItem).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: /Maia|owner/i })).toBeNull()
+
+    const menu = screen.getByRole('menu')
+    expect(within(menu).getAllByText('This device').length).toBeGreaterThan(0)
+    expect(within(menu).getAllByText('Homelab').length).toBeGreaterThan(0)
   })
 
-  it('entered view separates flat chats (each attributed to its agent) from rooms, ghosts included', async () => {
-    const { container } = renderPage()
-    await openLaunch()
-    // Resolved chat member shows agent label + title; ghost member shows resource id + stored agent.
+  it('shows the selected workspace chats (grouped by agent, ghosts included) and rooms in the sidebar', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(await screen.findByText('Launch research')).toBeTruthy()
-    expect(screen.getAllByText('Maia').length).toBeGreaterThanOrEqual(2) // owner picker + member agent attribution
+    expect(screen.getAllByText('Maia').length).toBeGreaterThan(0)
     expect(screen.getByText('root-ghost')).toBeTruthy()
-    expect(screen.getByText('ghost-agent')).toBeTruthy()
-    // Chats stay one flat list: no per-agent group headers.
-    expect(container.querySelector('.workspaces-chat-group')).toBeNull()
-    const sections = [...container.querySelectorAll<HTMLElement>('.workspaces-section')]
-    const chatsSection = sections.find(section => within(section).queryByRole('button', { name: /Chats/ }))!
-    const roomsSection = sections.find(section => within(section).queryByRole('button', { name: /Rooms/ }))!
-    expect(within(chatsSection).getByText('Launch research')).toBeTruthy()
-    expect(within(chatsSection).getByText('root-ghost')).toBeTruthy()
-    expect(within(chatsSection).getByText('ghost-agent')).toBeTruthy()
-    // Room members stay in their own section (resolved to their live name).
-    expect(within(roomsSection).getByText('Local Room')).toBeTruthy()
-    expect(within(roomsSection).queryByText('Launch research')).toBeNull()
+    expect(screen.getByText('Local Room')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Remove' }).length).toBeGreaterThanOrEqual(3)
+    // Right inspector carries goal + details only, never the member rows.
+    expect(await screen.findByText(/Ship Friday/)).toBeTruthy()
+    expect(screen.getByText('Device')).toBeTruthy()
+    expect(screen.getByText('Created')).toBeTruthy()
+  })
+
+  it('switches workspaces from the switcher radio list', async () => {
+    renderPage()
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Remote Lab' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Workspaces: Remote Lab' })).toBeTruthy()
+    })
+    expect(await screen.findByText(/Ship from Homelab/)).toBeTruthy()
+    expect($portalWorkspaceSelected.get()).toContain('w_remote')
+  })
+
+  it('opens a workspace chat in the center chat surface without navigating away', async () => {
+    const { actions } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await waitFor(() => {
+      expect(actions.openWorkspaceChat).toHaveBeenCalledWith(
+        'ses-1',
+        expect.objectContaining({ id: 'ses-1', _lineage_root_id: 'root-1' })
+      )
+    })
+    expect(await screen.findByTestId('workspace-chat')).toBeTruthy()
+  })
+
+  it('opens a room member in the center room view', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Local Room' }))
+    const room = await screen.findByTestId('workspace-room')
+    expect(room.getAttribute('data-group')).toBe('canonical:local:default:room-1')
+    expect(fake.bindGatewayGroupRoom).toHaveBeenCalled()
   })
 
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {
     renderPage()
-    await openLaunch()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a chat' }))
-    const select = (await screen.findAllByRole('combobox'))[1]
+    await screen.findByText('Launch research')
+    fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
+    const select = await screen.findByRole('combobox', { name: 'Add a chat' })
     fireEvent.change(select, { target: { value: 'ses-2' } })
-    await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.add_member')).toBe(true))
-    const methods = fake.calls.map(c => c.method)
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
+    const methods = fake.calls.map(call => call.method)
     expect(methods.indexOf('workspaces.set_member_goal')).toBeLessThan(methods.indexOf('workspaces.add_member'))
-    const add = fake.calls.find(c => c.method === 'workspaces.add_member')!
-    expect(add.params).toMatchObject({ kind: 'chat', member_profile: 'default', resource_id: 'root-2', connection_id: 'inst-local' })
+    const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
+    expect(add.params).toMatchObject({
+      kind: 'chat',
+      member_profile: 'default',
+      resource_id: 'root-2',
+      connection_id: 'inst-local'
+    })
+    expect(add.connection).toBe('local')
   })
 
-  it('adding a remote room takes over authority before filing under the owner', async () => {
+  it('adding a remote room takes over authority before filing under the workspace device', async () => {
     renderPage()
-    await openLaunch()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a room' }))
-    // Comboboxes: [0] owner select, [1] room picker (chat picker closed).
-    const selects = await screen.findAllByRole('combobox')
-    fireEvent.change(selects[selects.length - 1], { target: { value: 'room-remote' } })
-    await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.add_member')).toBe(true))
-    const canonical = fake.calls.filter(c => c.via === 'canonical').map(c => c.method)
-    expect(canonical).toEqual(['groups.state', 'groups.stop', 'groups.log', 'groups.replicate', 'groups.promote', 'groups.demote'])
-    const add = fake.calls.find(c => c.method === 'workspaces.add_member')!
+    await screen.findByText('Launch research')
+    fireEvent.click(screen.getByRole('button', { name: 'Add a room' }))
+    const select = await screen.findByRole('combobox', { name: 'Add a room' })
+    fireEvent.change(select, { target: { value: 'room-remote' } })
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
+    const canonical = fake.calls.filter(call => call.via === 'canonical').map(call => call.method)
+    expect(canonical).toEqual([
+      'groups.state',
+      'groups.stop',
+      'groups.log',
+      'groups.replicate',
+      'groups.promote',
+      'groups.demote'
+    ])
+    const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
     expect(add.params).toMatchObject({ kind: 'room', connection_id: 'inst-local', resource_id: 'room-remote' })
+    expect(add.connection).toBe('local')
   })
 
-  it('creates a workspace from the sidebar action', async () => {
+  it('creates a workspace on the active/current device from the sidebar action', async () => {
     renderPage()
-    await screen.findByRole('button', { name: 'Launch' })
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
     fireEvent.change(screen.getByPlaceholderText('Launch prep'), { target: { value: 'Trip' } })
-    fireEvent.change(screen.getByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/), { target: { value: 'Book flights' } })
+    fireEvent.change(screen.getByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/), {
+      target: { value: 'Book flights' }
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
-    await waitFor(() => expect(fake.calls.some(c => c.method === 'workspaces.create')).toBe(true))
-    expect((await screen.findAllByText('Trip')).length).toBeGreaterThan(0)
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.create')).toBe(true))
+    const create = fake.calls.find(call => call.method === 'workspaces.create')!
+    expect(create.connection).toBe('local')
+    expect(create.profile).toBe('default')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Workspaces: Trip' })).toBeTruthy()
+    })
+  })
+
+  it('saves a workspace goal and rewrites the member goal snapshots on the owner gateways', async () => {
+    renderPage()
+    await screen.findByText('Launch research')
+    const goalButtons = screen.getAllByRole('button', { name: 'Goal' })
+    fireEvent.click(goalButtons[goalButtons.length - 1])
+    const textarea = await screen.findByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/)
+    fireEvent.change(textarea, { target: { value: 'Ship Thursday' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.update')).toBe(true))
+    const update = fake.calls.find(call => call.method === 'workspaces.update')!
+    expect(update.params).toMatchObject({ id: 'w_launch', goal: 'Ship Thursday' })
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.set_member_goal')).toBe(true))
+    expect(await screen.findByText('Ship Thursday')).toBeTruthy()
   })
 
   it('toggles the sidebar panel from the overlay chrome at wide widths', async () => {
     const { container } = renderPage()
-    await screen.findByRole('button', { name: 'Launch' })
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
@@ -294,15 +544,17 @@ describe('WorkspacesView', () => {
   it('opens the page sidebar sheet from the compact navigation menu button', async () => {
     $widthClass.set('compact')
     const { container } = renderPage()
-    await screen.findByText(/Ship Friday/)
+    await screen.findByText('Pick a chat or room on the left to open it here.')
     expect(container.querySelector('.page-sidebar-panel')).toBeNull()
 
     const menu = screen.getByRole('button', { name: en.simplifiedAgents.showPanel })
     expect(menu.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(menu)
     expect($shellSheet.get()).toBe('page')
-    expect(await screen.findByRole('button', { name: 'Launch' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }).getAttribute('aria-expanded')).toBe('true')
+    expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }).getAttribute('aria-expanded')).toBe(
+      'true'
+    )
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
     expect($shellSheet.get()).toBeNull()
@@ -312,12 +564,12 @@ describe('WorkspacesView', () => {
   it('toggles the sidebar sheet from the chrome toggle at medium widths', async () => {
     $widthClass.set('medium')
     const { container } = renderPage()
-    await screen.findByText(/Ship Friday/)
+    await screen.findByText('Pick a chat or room on the left to open it here.')
     expect(container.querySelector('.page-sidebar-panel')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
     expect($shellSheet.get()).toBe('page')
-    expect(await screen.findByRole('button', { name: 'Launch' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
     expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))

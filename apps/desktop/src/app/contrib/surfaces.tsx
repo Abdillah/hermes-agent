@@ -14,7 +14,6 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import { ContribBoundary, ContribRender } from '@/contrib/react/boundary'
 import { useContributions } from '@/contrib/react/use-contributions'
 import { $activeConnectionId } from '@/store/connections'
-import { $gateway } from '@/store/gateway'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $freshDraftReady, $gatewayState } from '@/store/session'
@@ -22,7 +21,7 @@ import { $focusedSessionIsTile } from '@/store/session-focus'
 import { $setupGuideOnboarding } from '@/store/shell-policy'
 import { usePortalShell } from '@/store/shell-variant'
 
-import { ChatView } from '../chat'
+import { PrimaryChatSurface } from '../chat/primary-chat-view'
 import { ChatSidebar } from '../chat/sidebar'
 import { PortalSidebar } from '../chat/sidebar/portal/portal-sidebar'
 import { SplashCoveredRoutes } from '../discovery/splash-layer'
@@ -50,15 +49,12 @@ import {
 import { backupSettingsHrefForLegacy } from '../settings/backup-palette'
 import { useStatusSnapshot } from '../shell/hooks/use-status-snapshot'
 import { useStatusbarItems } from '../shell/hooks/use-statusbar-items'
-import { ModelMenuPanel } from '../shell/model-menu-panel'
-import { ReasoningMenuPanel } from '../shell/reasoning-menu-panel'
 import { type SetStatusbarItemGroup, StatusbarControls } from '../shell/statusbar-controls'
 
-import { latestChatActions, latestSidebarActions } from './latest-actions'
+import { latestSidebarActions } from './latest-actions'
 import { setStatusbarItemGroup, useStatusbarContributions } from './panes'
 import { useStatusRequester } from './status-requester'
 import type { SidebarActions, WiringActions } from './types'
-
 
 export function LegacySessionRedirect() {
   const { sessionId } = useParams()
@@ -227,57 +223,11 @@ export const StatusbarSurface = memo(function StatusbarSurface({
  *  ChatView subscribes to its own session atoms, so streaming never
  *  round-trips through the controller. */
 export const ChatRoutesSurface = memo(function ChatRoutesSurface({ actions }: { actions: WiringActions }) {
-  const activeConnectionId = useStore($activeConnectionId)
-  const activeGatewayProfile = useStore($activeGatewayProfile)
-  const gateway = useStore($gateway)
-  const gatewayState = useStore($gatewayState)
   const routeSnapshot = useContributions(ROUTES_AREA)
   const routeContributions = contributedRoutes(routeSnapshot)
-
-  const modelMenuContent = useMemo(
-    () =>
-      gatewayState === 'open' ? (
-        <ModelMenuPanel
-          gateway={gateway || undefined}
-          onFollowDefaultModel={actions.followDefaultModel}
-          onSelectModel={actions.selectModel}
-          ownerConnectionId={activeConnectionId || undefined}
-          profile={activeGatewayProfile}
-          requestGateway={actions.requestGateway}
-        />
-      ) : null,
-    [actions, activeConnectionId, activeGatewayProfile, gateway, gatewayState]
-  )
-
-  const reasoningMenuContent = useMemo(
-    () =>
-      gatewayState === 'open' ? (
-        <ReasoningMenuPanel
-          gateway={gateway || undefined}
-          onSelectModel={actions.selectModel}
-          ownerConnectionId={activeConnectionId || undefined}
-          profile={activeGatewayProfile}
-          requestGateway={actions.requestGateway}
-        />
-      ) : null,
-    [actions, activeConnectionId, activeGatewayProfile, gateway, gatewayState]
-  )
-
-  const chatActions = useMemo(() => latestChatActions(actions), [actions])
   const portal = usePortalShell()
 
-  const chatView = (
-    <ChatView
-      gateway={gateway}
-      modelMenuContent={modelMenuContent}
-      modelOptionsOwnerConnectionId={activeConnectionId || undefined}
-      modelOptionsProfile={activeGatewayProfile}
-      onChangeCwd={actions.changeSessionCwd}
-      reasoningMenuContent={reasoningMenuContent}
-      requestModelOptionsForOwner={actions.requestGateway}
-      {...chatActions}
-    />
-  )
+  const chatView = <PrimaryChatSurface actions={actions} />
 
   // FULL-PAGE views (not chat): a page is not a tab-able surface, so the zone's
   // tab strip stands down while one is showing. That is `paneChrome.headerVeto`

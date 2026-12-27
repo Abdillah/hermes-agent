@@ -166,9 +166,27 @@ resolution mapping, not bare names.
 
 - **Rail:** `workspaces` added to the `anchored` array in
   `simplified-global-nav.tsx:835`, immediately after Chats.
-- **Page:** workspace list aggregated across owners; entered view has two
-  **separate** lists — *Chats* (rows prefixed with agent name, reusing the
-  Pinned section's `showAgent` labeling) and *Group chats* (existing room rows).
+- **Shell:** Chats-style three-column overlay — the workspace sidebar on the
+  left (workspace switcher toolbar, creator/action toolbar, and the selected
+  workspace's member items), the **real chat surface** in the center (or the
+  existing `GroupChatWorkspace` room view when a room row is selected), and a
+  right-hand **goal + details inspector** (no member/item lists; device/owner
+  metadata may appear as details). Classic sidebar remains unchanged.
+- **All workspaces, no owner gate:** every connection/device's shared
+  `projects.db` workspaces are loaded and merged (one probe per device, keyed
+  by owner/device identity + workspace id); no upfront owner/device selector
+  hides workspaces. The workspace switcher reuses the existing
+  `DropdownMenu` radio-list mechanism (searchable when long, grouped by
+  device, `New workspace` at the foot); selection is remembered per window.
+  New workspaces are assigned to the active/current device automatically.
+  Mutations route back to each workspace's source authority; partial
+  device-read failures leave the reachable workspaces usable and show the
+  failure.
+- **Sidebar items:** Chats grouped by agent (status dot + compact relative
+  time + Remove) and Rooms in a separate list (people icon, handles, time,
+  Remove), with add-chat/add-room pickers. Resolved chat rows open in the
+  center chat pane without leaving the Workspaces shell; room rows open the
+  existing room view.
 - **Ghost rows:** members whose owner route no longer resolves (deleted session,
   disbanded room, unreachable gateway) render dimmed with `resource_id` label,
   stored profile as agent label, and a Remove action. No silent pruning.

@@ -23,6 +23,12 @@ export interface WorkspacesCopy {
   emptyWorkspaces: string
   noMembers: string
   takeoverDeferred: string
+  details: string
+  deviceLabel: string
+  createdLabel: string
+  selectItem: string
+  searchPlaceholder: string
+  unavailableItem: string
 }
 
 const COPY: Record<BundledLocale, WorkspacesCopy> = {
@@ -46,7 +52,14 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     deleteWorkspace: 'Delete workspace',
     emptyWorkspaces: 'No workspaces yet. Create one to gather chats and rooms around a goal.',
     noMembers: 'Nothing here yet.',
-    takeoverDeferred: 'filed without takeover; its home gateway keeps authority and the goal applies only after a later takeover.',
+    takeoverDeferred:
+      'filed without takeover; its home gateway keeps authority and the goal applies only after a later takeover.',
+    details: 'Details',
+    deviceLabel: 'Device',
+    createdLabel: 'Created',
+    selectItem: 'Pick a chat or room on the left to open it here.',
+    searchPlaceholder: 'Search workspaces',
+    unavailableItem: 'This item is no longer available.'
   },
   fr: {
     title: 'Espaces de travail',
@@ -66,9 +79,17 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     addRoom: 'Ajouter un salon',
     remove: 'Retirer',
     deleteWorkspace: 'Supprimer l’espace de travail',
-    emptyWorkspaces: 'Aucun espace de travail pour le moment. Créez-en un pour réunir discussions et salons autour d’un objectif.',
+    emptyWorkspaces:
+      'Aucun espace de travail pour le moment. Créez-en un pour réunir discussions et salons autour d’un objectif.',
     noMembers: 'Rien ici pour le moment.',
-    takeoverDeferred: "ajouté sans transfert ; sa gateway d'origine garde l'autorité et l'objectif ne s'appliquera qu'après un transfert ultérieur.",
+    takeoverDeferred:
+      "ajouté sans transfert ; sa gateway d'origine garde l'autorité et l'objectif ne s'appliquera qu'après un transfert ultérieur.",
+    details: 'Détails',
+    deviceLabel: 'Appareil',
+    createdLabel: 'Créé le',
+    selectItem: 'Choisissez une discussion ou un salon à gauche pour l’ouvrir ici.',
+    searchPlaceholder: 'Rechercher des espaces de travail',
+    unavailableItem: 'Cet élément n’est plus disponible.'
   },
   de: {
     title: 'Arbeitsbereiche',
@@ -90,7 +111,14 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     deleteWorkspace: 'Arbeitsbereich löschen',
     emptyWorkspaces: 'Noch keine Arbeitsbereiche. Erstellen Sie einen, um Chats und Räume um ein Ziel zu versammeln.',
     noMembers: 'Noch nichts hier.',
-    takeoverDeferred: 'ohne Übernahme abgelegt; seine Heimat-Gateway behält die Autorität, das Ziel gilt erst nach einer späteren Übernahme.',
+    takeoverDeferred:
+      'ohne Übernahme abgelegt; seine Heimat-Gateway behält die Autorität, das Ziel gilt erst nach einer späteren Übernahme.',
+    details: 'Details',
+    deviceLabel: 'Gerät',
+    createdLabel: 'Erstellt',
+    selectItem: 'Wählen Sie links einen Chat oder Raum aus, um ihn hier zu öffnen.',
+    searchPlaceholder: 'Arbeitsbereiche durchsuchen',
+    unavailableItem: 'Dieses Element ist nicht mehr verfügbar.'
   },
   es: {
     title: 'Espacios de trabajo',
@@ -112,7 +140,14 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     deleteWorkspace: 'Eliminar espacio de trabajo',
     emptyWorkspaces: 'Aún no hay espacios de trabajo. Crea uno para reunir chats y salas en torno a un objetivo.',
     noMembers: 'Nada por aquí todavía.',
-    takeoverDeferred: 'archivado sin transferencia; su gateway de origen conserva la autoridad y el objetivo se aplicará solo tras una transferencia posterior.',
+    takeoverDeferred:
+      'archivado sin transferencia; su gateway de origen conserva la autoridad y el objetivo se aplicará solo tras una transferencia posterior.',
+    details: 'Detalles',
+    deviceLabel: 'Dispositivo',
+    createdLabel: 'Creado',
+    selectItem: 'Elige un chat o una sala a la izquierda para abrirlo aquí.',
+    searchPlaceholder: 'Buscar espacios de trabajo',
+    unavailableItem: 'Este elemento ya no está disponible.'
   },
   ja: {
     title: 'ワークスペース',
@@ -134,7 +169,14 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     deleteWorkspace: 'ワークスペースを削除',
     emptyWorkspaces: 'ワークスペースはまだありません。目標の下にチャットとルームを集めるために1つ作成しましょう。',
     noMembers: 'まだ何もありません。',
-    takeoverDeferred: '引き継ぎなしで追加されました。本拠地ゲートウェイが権限を保持し、目標は後の引き継ぎ後に適用されます。',
+    takeoverDeferred:
+      '引き継ぎなしで追加されました。本拠地ゲートウェイが権限を保持し、目標は後の引き継ぎ後に適用されます。',
+    details: '詳細',
+    deviceLabel: 'デバイス',
+    createdLabel: '作成日',
+    selectItem: '左側のチャットまたはルームを選ぶと、ここで開きます。',
+    searchPlaceholder: 'ワークスペースを検索',
+    unavailableItem: 'この項目は利用できなくなりました。'
   },
   zh: {
     title: '工作区',
@@ -157,6 +199,12 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     emptyWorkspaces: '还没有工作区。创建一个即可围绕目标汇聚对话与群聊。',
     noMembers: '这里还什么都没有。',
     takeoverDeferred: '未接管即归档；其主网关仍保留权威，目标将在后续接管后生效。',
+    details: '详情',
+    deviceLabel: '设备',
+    createdLabel: '创建于',
+    selectItem: '从左侧选择一个对话或群聊，在此打开。',
+    searchPlaceholder: '搜索工作区',
+    unavailableItem: '此项目已不可用。'
   },
   'zh-hant': {
     title: '工作區',
@@ -179,6 +227,12 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     emptyWorkspaces: '還沒有工作區。建立一個即可圍繞目標匯聚對話與群聊。',
     noMembers: '這裡還什麼都沒有。',
     takeoverDeferred: '未接管即歸檔；其主網關仍保留權威，目標將在後續接管後生效。',
+    details: '詳細',
+    deviceLabel: '裝置',
+    createdLabel: '建立於',
+    selectItem: '從左側選擇一個對話或群聊，在此開啟。',
+    searchPlaceholder: '搜尋工作區',
+    unavailableItem: '此項目已無法使用。'
   },
   ru: {
     title: 'Рабочие пространства',
@@ -200,7 +254,14 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     deleteWorkspace: 'Удалить рабочее пространство',
     emptyWorkspaces: 'Рабочих пространств пока нет. Создайте одно, чтобы собрать чаты и комнаты вокруг цели.',
     noMembers: 'Здесь пока ничего нет.',
-    takeoverDeferred: 'добавлено без передачи; домашний шлюз сохраняет полномочия, и цель применится только после последующей передачи.',
+    takeoverDeferred:
+      'добавлено без передачи; домашний шлюз сохраняет полномочия, и цель применится только после последующей передачи.',
+    details: 'Детали',
+    deviceLabel: 'Устройство',
+    createdLabel: 'Создано',
+    selectItem: 'Выберите чат или комнату слева, чтобы открыть их здесь.',
+    searchPlaceholder: 'Поиск рабочих пространств',
+    unavailableItem: 'Этот элемент больше недоступен.'
   },
   ar: {
     title: 'مساحات العمل',
@@ -223,7 +284,13 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     emptyWorkspaces: 'لا توجد مساحات عمل بعد. أنشئ واحدة لتجميع المحادثات والغرف حول هدف.',
     noMembers: 'لا شيء هنا بعد.',
     takeoverDeferred: 'تمت الإضافة دون استلام؛ تحتفظ بوابته الأصلية بالصلاحية ولا ينطبق الهدف إلا بعد استلام لاحق.',
-  },
+    details: 'التفاصيل',
+    deviceLabel: 'الجهاز',
+    createdLabel: 'أُنشئ',
+    selectItem: 'اختر محادثة أو غرفة من اليسار لفتحها هنا.',
+    searchPlaceholder: 'البحث في مساحات العمل',
+    unavailableItem: 'هذا العنصر لم يعد متاحًا.'
+  }
 }
 
 export const workspacesCopy = redesignCopy('workspaces', COPY)

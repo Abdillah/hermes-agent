@@ -1,0 +1,375 @@
+import { useState } from 'react'
+
+import { PageSidebarPanel } from '@/app/overlays/page-sidebar'
+import { Button } from '@/components/ui/button'
+import { Codicon } from '@/components/ui/codicon'
+import type { SessionInfo } from '@/hermes'
+import type { GatewayGroupRoom } from '@/plugins/hermes-bots/canonical-group-registry'
+import { sessionPinId } from '@/store/session'
+
+import { type WorkspaceEntry, workspaceMemberKey, type WorkspaceWireMember } from './model'
+import { WorkspaceSwitcher } from './switcher'
+import { type WorkspacesCopy } from './workspaces-copy'
+
+/** Compact relative time in the Chats rail's style (`5d`, `20h`, `35m`, `now`). */
+function compactAgo(epochSeconds: number | null | undefined): string {
+  if (!epochSeconds) {
+    return ''
+  }
+  const mins = Math.max(0, Math.floor((Date.now() / 1000 - epochSeconds) / 60))
+  if (mins < 1) {
+    return 'now'
+  }
+  if (mins < 60) {
+    return `${mins}m`
+  }
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) {
+    return `${hours}h`
+  }
+  return `${Math.floor(hours / 24)}d`
+}
+
+interface WorkspacesSidebarProps {
+  agentLabel: (member: WorkspaceWireMember) => string
+  copy: WorkspacesCopy
+  entries: readonly WorkspaceEntry[]
+  errors: readonly string[]
+  loading: boolean
+  notice: string | null
+  onAddChat: (entry: WorkspaceEntry, row: SessionInfo) => void
+  onAddRoom: (entry: WorkspaceEntry, room: GatewayGroupRoom) => void
+  onNew: () => void
+  onRemoveChat: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
+  onRemoveRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
+  onSelectChat: (entry: WorkspaceEntry, member: WorkspaceWireMember, row: SessionInfo) => void
+  onSelectRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => void
+  onSelectWorkspace: (entry: WorkspaceEntry) => void
+  resolveChat: (member: WorkspaceWireMember) => SessionInfo | undefined
+  resolveRoom: (member: WorkspaceWireMember) => GatewayGroupRoom | undefined
+  rooms: readonly GatewayGroupRoom[]
+  selectedEntry: WorkspaceEntry | null
+  selectedMemberKey: string | null
+  sessions: readonly SessionInfo[]
+}
+
+export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
+  const { copy } = props
+
+  return (
+    <PageSidebarPanel
+      action={
+        <Button className="new-agent-row" onClick={props.onNew} variant="secondary">
+          <Codicon name="add" />
+          <span className="new-agent-row-label">{copy.createTitle}</span>
+        </Button>
+      }
+      title={copy.title}
+    >
+      <div className="workspaces-switcher-row">
+        <WorkspaceSwitcher
+          copy={copy}
+          entries={props.entries}
+          loading={props.loading}
+          onNew={props.onNew}
+          onSelect={props.onSelectWorkspace}
+          selected={props.selectedEntry}
+        />
+      </div>
+
+      {props.errors.length > 0 && (
+        <div className="workspaces-error" role="alert">
+          {props.errors.map(error => (
+            <p key={error}>{error}</p>
+          ))}
+        </div>
+      )}
+      {props.notice && (
+        <p className="workspaces-notice">
+          {props.notice} — {copy.takeoverDeferred}
+        </p>
+      )}
+
+      {props.selectedEntry ? (
+        <WorkspaceMembers
+          agentLabel={props.agentLabel}
+          copy={copy}
+          entry={props.selectedEntry}
+          key={props.selectedEntry.key}
+          onAddChat={row => props.onAddChat(props.selectedEntry!, row)}
+          onAddRoom={room => props.onAddRoom(props.selectedEntry!, room)}
+          onRemoveChat={member => props.onRemoveChat(props.selectedEntry!, member)}
+          onRemoveRoom={member => props.onRemoveRoom(props.selectedEntry!, member)}
+          onSelectChat={(member, row) => props.onSelectChat(props.selectedEntry!, member, row)}
+          onSelectRoom={(member, room) => props.onSelectRoom(props.selectedEntry!, member, room)}
+          resolveChat={props.resolveChat}
+          resolveRoom={props.resolveRoom}
+          rooms={props.rooms}
+          selectedMemberKey={props.selectedMemberKey}
+          sessions={props.sessions}
+        />
+      ) : (
+        props.loading && <p className="workspaces-status">…</p>
+      )}
+    </PageSidebarPanel>
+  )
+}
+
+interface WorkspaceMembersProps {
+  agentLabel: (member: WorkspaceWireMember) => string
+  copy: WorkspacesCopy
+  entry: WorkspaceEntry
+  onAddChat: (row: SessionInfo) => void
+  onAddRoom: (room: GatewayGroupRoom) => void
+  onRemoveChat: (member: WorkspaceWireMember) => void
+  onRemoveRoom: (member: WorkspaceWireMember) => void
+  onSelectChat: (member: WorkspaceWireMember, row: SessionInfo) => void
+  onSelectRoom: (member: WorkspaceWireMember, room: GatewayGroupRoom) => void
+  resolveChat: (member: WorkspaceWireMember) => SessionInfo | undefined
+  resolveRoom: (member: WorkspaceWireMember) => GatewayGroupRoom | undefined
+  rooms: readonly GatewayGroupRoom[]
+  selectedMemberKey: string | null
+  sessions: readonly SessionInfo[]
+}
+
+function WorkspaceMembers(props: WorkspaceMembersProps) {
+  const { copy, entry } = props
+  const { workspace: ws } = entry
+  const [chatsOpen, setChatsOpen] = useState(true)
+  const [roomsOpen, setRoomsOpen] = useState(true)
+  const [showAddChat, setShowAddChat] = useState(false)
+  const [showAddRoom, setShowAddRoom] = useState(false)
+
+  const chatMembers = ws.members.filter(member => member.kind === 'chat')
+  const roomMembers = ws.members.filter(member => member.kind === 'room')
+  const memberChatRoots = new Set(chatMembers.map(member => member.resource_id))
+  const memberRoomIds = new Set(roomMembers.map(member => member.resource_id))
+  const addableChats = props.sessions.filter(
+    row => !row.hidden && !row.archived && !memberChatRoots.has(sessionPinId(row))
+  )
+  const addableRooms = props.rooms.filter(room => !memberRoomIds.has(room.room.room_id))
+
+  const chatsByAgent = new Map<string, WorkspaceWireMember[]>()
+  for (const member of chatMembers) {
+    const label = props.agentLabel(member)
+    const group = chatsByAgent.get(label) ?? []
+    group.push(member)
+    chatsByAgent.set(label, group)
+  }
+
+  const removeButton = (onRemove: () => void) => (
+    <Button
+      aria-label={copy.remove}
+      className="workspaces-row-remove"
+      onClick={event => {
+        event.stopPropagation()
+        onRemove()
+      }}
+      size="icon-xs"
+      type="button"
+      variant="ghost"
+    >
+      <Codicon name="close" />
+    </Button>
+  )
+
+  return (
+    <div className="workspaces-members">
+      <section className="workspaces-section">
+        <div className="workspaces-section-head">
+          <button className="workspaces-section-toggle" onClick={() => setChatsOpen(value => !value)} type="button">
+            <Codicon
+              aria-hidden
+              className="workspaces-section-chevron"
+              name={chatsOpen ? 'chevron-down' : 'chevron-right'}
+            />
+            <span>{copy.chats}</span>
+            <span className="workspaces-count">{chatMembers.length}</span>
+          </button>
+          <span className="workspaces-section-action">
+            <Button
+              aria-label={copy.addChat}
+              onClick={() => setShowAddChat(value => !value)}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <Codicon name="add" />
+            </Button>
+          </span>
+        </div>
+        {chatsOpen && (
+          <>
+            {chatMembers.length === 0 ? (
+              <p className="workspaces-empty-line">{copy.noMembers}</p>
+            ) : (
+              <div className="workspaces-chat-groups">
+                {[...chatsByAgent.entries()].map(([label, members]) => (
+                  <div className="workspaces-chat-group" key={label}>
+                    <div className="workspaces-chat-agent">
+                      <span className="workspaces-avatar">{label.slice(0, 1).toUpperCase()}</span>
+                      <span className="workspaces-chat-agent-name">{label}</span>
+                      <span className="workspaces-count">{members.length}</span>
+                    </div>
+                    {members.map(member => {
+                      const memberKey = workspaceMemberKey(member)
+                      const row = props.resolveChat(member)
+                      if (!row) {
+                        return (
+                          <div className="workspaces-row workspaces-row-ghost" key={memberKey}>
+                            <span className="workspaces-row-id">{member.resource_id}</span>
+                            {removeButton(() => props.onRemoveChat(member))}
+                          </div>
+                        )
+                      }
+                      return (
+                        <div
+                          className="workspaces-row group"
+                          data-current={props.selectedMemberKey === memberKey ? '' : undefined}
+                          key={memberKey}
+                        >
+                          <span
+                            className="workspaces-dot"
+                            data-tone={row.is_active ? 'active' : row.unread ? 'unread' : undefined}
+                          />
+                          <button
+                            aria-current={props.selectedMemberKey === memberKey ? 'true' : undefined}
+                            className="workspaces-row-title"
+                            onClick={() => props.onSelectChat(member, row)}
+                            type="button"
+                          >
+                            {row.title || row.preview || row.id}
+                          </button>
+                          <span className="workspaces-row-meta">{compactAgo(row.last_active ?? row.started_at)}</span>
+                          {removeButton(() => props.onRemoveChat(member))}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
+            {showAddChat && addableChats.length > 0 && (
+              <select
+                aria-label={copy.addChat}
+                className="workspaces-select workspaces-add-select"
+                defaultValue=""
+                onChange={e => {
+                  const row = addableChats.find(candidate => candidate.id === e.target.value)
+                  if (row) {
+                    props.onAddChat(row)
+                  }
+                  setShowAddChat(false)
+                }}
+              >
+                <option disabled value="">
+                  {copy.addChat}
+                </option>
+                {addableChats.map(row => (
+                  <option key={`${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`} value={row.id}>
+                    {row.title || row.preview || row.id}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="workspaces-section">
+        <div className="workspaces-section-head">
+          <button className="workspaces-section-toggle" onClick={() => setRoomsOpen(value => !value)} type="button">
+            <Codicon
+              aria-hidden
+              className="workspaces-section-chevron"
+              name={roomsOpen ? 'chevron-down' : 'chevron-right'}
+            />
+            <span>{copy.rooms}</span>
+            <span className="workspaces-count">{roomMembers.length}</span>
+          </button>
+          <span className="workspaces-section-action">
+            <Button
+              aria-label={copy.addRoom}
+              onClick={() => setShowAddRoom(value => !value)}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <Codicon name="add" />
+            </Button>
+          </span>
+        </div>
+        {roomsOpen && (
+          <>
+            {roomMembers.length === 0 ? (
+              <p className="workspaces-empty-line">{copy.noMembers}</p>
+            ) : (
+              <div className="workspaces-rooms">
+                {roomMembers.map(member => {
+                  const memberKey = workspaceMemberKey(member)
+                  const room = props.resolveRoom(member)
+                  const handles = room?.members
+                    .map(entry => entry.display_name || entry.handle || entry.member_id)
+                    .filter(Boolean)
+                  return (
+                    <div
+                      className={room ? 'workspaces-row group' : 'workspaces-row workspaces-row-ghost'}
+                      data-current={props.selectedMemberKey === memberKey ? '' : undefined}
+                      key={memberKey}
+                    >
+                      <span className="workspaces-room-icon">
+                        <Codicon name="people" />
+                      </span>
+                      <span className="workspaces-room-copy">
+                        {room ? (
+                          <button
+                            aria-current={props.selectedMemberKey === memberKey ? 'true' : undefined}
+                            className="workspaces-row-title"
+                            onClick={() => props.onSelectRoom(member, room)}
+                            type="button"
+                          >
+                            {room.name}
+                          </button>
+                        ) : (
+                          <span className="workspaces-row-id">{member.resource_id}</span>
+                        )}
+                        <span className="workspaces-row-sub">
+                          {room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(member)}
+                        </span>
+                      </span>
+                      <span className="workspaces-row-meta">{room ? compactAgo(room.updatedAt / 1000) : ''}</span>
+                      {removeButton(() => props.onRemoveRoom(member))}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {showAddRoom && addableRooms.length > 0 && (
+              <select
+                aria-label={copy.addRoom}
+                className="workspaces-select workspaces-add-select"
+                defaultValue=""
+                onChange={e => {
+                  const room = addableRooms.find(candidate => candidate.room.room_id === e.target.value)
+                  if (room) {
+                    props.onAddRoom(room)
+                  }
+                  setShowAddRoom(false)
+                }}
+              >
+                <option disabled value="">
+                  {copy.addRoom}
+                </option>
+                {addableRooms.map(room => (
+                  <option key={room.key} value={room.room.room_id}>
+                    {room.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
