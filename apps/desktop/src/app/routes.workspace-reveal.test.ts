@@ -21,6 +21,7 @@ import {
   ARTIFACTS_ROUTE,
   CAPABILITIES_ROUTE,
   CONNECTIONS_ROUTE,
+  isOverlayView,
   MESSAGING_ROUTE,
   navigateToWorkspacePage,
   NEW_CHAT_ROUTE,
@@ -29,7 +30,8 @@ import {
   routeSessionId,
   sessionRoute,
   SETTINGS_ROUTE,
-  syncWorkspaceRoute
+  syncWorkspaceRoute,
+  WORKSPACES_ROUTE
 } from './routes'
 
 vi.mock('@/components/pane-shell/tree/store', async importOriginal => ({
@@ -117,6 +119,15 @@ describe('syncWorkspaceRoute', () => {
     vi.mocked(noteActiveTreeGroup).mockClear()
 
     syncWorkspaceRoute(MESSAGING_ROUTE)
+
+    expect($workspaceIsPage.get()).toBe(true)
+    expect(fronted()).toBe(true)
+  })
+
+  it('treats Workspaces as a first-class workspace page, not an overlay', () => {
+    expect(isOverlayView('workspaces')).toBe(false)
+
+    syncWorkspaceRoute(WORKSPACES_ROUTE)
 
     expect($workspaceIsPage.get()).toBe(true)
     expect(fronted()).toBe(true)

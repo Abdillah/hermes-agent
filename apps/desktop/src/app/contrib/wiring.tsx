@@ -129,8 +129,7 @@ import {
   ProfilesView,
   SettingsView,
   StarmapView,
-  WebhooksView,
-  WorkspacesView
+  WebhooksView
 } from '../page-views'
 import { PetGenerateOverlay } from '../pet-generate/pet-generate-overlay'
 import { PortalFreeTierSignIn } from '../redesign/portal-free-tier-sign-in'
@@ -527,8 +526,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     settingsOpen,
     starmapOpen,
     toggleCommandCenter,
-    webhooksOpen,
-    workspacesOpen
+    webhooksOpen
   } = useOverlayRouting()
 
   const {
@@ -1114,9 +1112,9 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   const openStoredSession = (sessionId: string, session?: SessionInfo) =>
     openStoredSessionFromWiring(sessionId, session, navigate, runtimeIdByStoredSessionIdRef.current)
 
-  // The Workspaces center pane shows a member chat without changing the route: the
-  // route stays `/workspaces` while the primary chat surface is selected/resumed
-  // onto that member's stored session and owner.
+  // The Workspaces page shows a member chat without changing the route: the route
+  // stays `/workspaces` while the primary chat surface is selected/resumed onto
+  // that member's stored session and owner.
   const openWorkspaceChat = useCallback(
     async (sessionId: string, session?: SessionInfo) => {
       const listedRow = session ?? ownerLookupSessionRows().find(row => sessionMatchesStoredId(row, sessionId))
@@ -1497,12 +1495,6 @@ export function ContribWiring({ children }: { children: ReactNode }) {
         {profilesOpen && (
           <Suspense fallback={<AgentsFrameFallback onClose={closeOverlayToPreviousRoute} />}>
             <ProfilesView onClose={closeOverlayToPreviousRoute} />
-          </Suspense>
-        )}
-
-        {workspacesOpen && (
-          <Suspense fallback={<PageFrameFallback frame="page" onClose={closeOverlayToPreviousRoute} />}>
-            <WorkspacesView actions={actions} onClose={closeOverlayToPreviousRoute} />
           </Suspense>
         )}
 

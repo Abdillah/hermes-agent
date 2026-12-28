@@ -50,8 +50,12 @@
   --ui-success: var(--portal-status-online);
 }
 
-/* Pages (overlays and workspace pages) lay their body on the page canvas, not on chat panels. */
-:root[data-shell='portal'] :is([data-overlay-surface][data-page-surface], [data-tree-group][data-zone-page]) {
+/* Pages (overlays and workspace pages) lay their page-owned regions on the page canvas, not on
+   chat panels. Scope to the page-surface marker, never a pane zone: a zone can embed a chat. */
+:root[data-shell='portal'] :is(
+  [data-overlay-surface][data-page-surface],
+  [data-tree-group][data-zone-page] [data-page-surface]
+) {
   --ui-chat-surface-background: var(--portal-page-background);
   --ui-editor-surface-background: var(--portal-page-background);
   --ui-sidebar-surface-background: var(--portal-page-sidebar-background);

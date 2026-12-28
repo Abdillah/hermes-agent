@@ -8,7 +8,7 @@
  *  scrolling" in a browser that ignores `::-webkit-scrollbar`) reserve nothing, and giving the
  *  stylesheet's 14px back there widened Library and the agent pages by that much on each side.
  *
- *  So the gutter is measured, on a hidden probe that stays mounted: a page zone (where the page
+ *  So the gutter is measured, on a hidden probe that stays mounted: a page surface (where the page
  *  scrollbar styles apply) holding a `scrollbar-gutter: stable` scroller. Its content box narrows by
  *  exactly the gutter, so a ResizeObserver re-reads it whenever that changes — the redesign's
  *  stylesheets arriving after boot, browser zoom rescaling a native scrollbar, the OS switching
@@ -18,7 +18,7 @@ export const PAGE_SCROLLBAR_GUTTER_PROPERTY = '--portal-page-scrollbar-gutter'
 export function installPageScrollbarGutter(): void {
   const probe = document.createElement('div')
   probe.setAttribute('aria-hidden', 'true')
-  probe.setAttribute('data-zone-page', '')
+  probe.setAttribute('data-page-surface', '')
   probe.setAttribute('data-slot', 'page-scrollbar-probe')
   probe.style.cssText =
     'position:fixed;top:0;left:0;width:6rem;height:1rem;visibility:hidden;pointer-events:none;contain:strict'

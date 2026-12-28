@@ -192,8 +192,7 @@ export const OVERLAY_VIEWS: ReadonlySet<AppView> = new Set([
   'profiles',
   'settings',
   'starmap',
-  'webhooks',
-  'workspaces'
+  'webhooks'
 ])
 
 export function isOverlayView(view: AppView): boolean {

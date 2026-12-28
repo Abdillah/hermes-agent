@@ -220,7 +220,9 @@ vi.mock('@/store/gateway', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requestGatewayForAgent: fake.requestGatewayForAgent
 }))
-vi.mock('@/app/chat/primary-chat-view', () => ({ PrimaryChatSurface: () => <div data-testid="workspace-chat" /> }))
+vi.mock('@/app/chat/primary-chat-view', () => ({
+  PrimaryChatSurface: () => <div data-chat-surface="" data-testid="workspace-chat" />
+}))
 
 vi.mock('@/plugins/hermes-bots/canonical-groups', () => ({
   canonicalGroupRequest: fake.canonicalGroupRequest
@@ -403,7 +405,7 @@ function renderPage(overrides: Partial<WiringActions> = {}) {
   } as unknown as WiringActions
   const view = render(
     <MemoryRouter>
-      <WorkspacesView actions={actions} onClose={vi.fn()} />
+      <WorkspacesView actions={actions} />
     </MemoryRouter>
   )
   return { actions, ...view }
@@ -427,19 +429,29 @@ function chooseOption(select: HTMLElement, name: string) {
 }
 
 describe('WorkspacesView', () => {
-  it('renders the standard overlay chrome with a working close button', async () => {
-    const onClose = vi.fn()
+  it('renders as a first-class page without overlay chrome or a dismissive close button', async () => {
     const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
 
-    render(
+    const { container } = render(
       <MemoryRouter>
-        <WorkspacesView actions={actions} onClose={onClose} />
+        <WorkspacesView actions={actions} />
       </MemoryRouter>
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: /close/i }))
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    expect(container.querySelector('[data-overlay-surface]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
+  })
 
-    expect(onClose).toHaveBeenCalledOnce()
+  it('keeps page-surface styling off the embedded chat host', async () => {
+    const { container } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    const chat = await screen.findByTestId('workspace-chat')
+
+    expect(chat.closest('[data-page-surface]')).toBeNull()
+    expect(chat.closest('[data-overlay-surface]')).toBeNull()
+    expect(container.querySelector('.page-sidebar-panel')?.closest('[data-page-surface]')).not.toBeNull()
+    expect(container.querySelector('.workspaces-inspector')?.closest('[data-page-surface]')).not.toBeNull()
   })
 
   it('loads and lists workspaces from every device without an owner gate', async () => {
@@ -797,7 +809,7 @@ describe('WorkspacesView', () => {
     expect(await screen.findByText('Ship Thursday')).toBeTruthy()
   })
 
-  it('toggles the sidebar panel from the overlay chrome at wide widths', async () => {
+  it('toggles the sidebar panel from the page chrome at wide widths', async () => {
     const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()

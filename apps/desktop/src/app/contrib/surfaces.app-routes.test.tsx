@@ -31,7 +31,8 @@ vi.mock('../page-views', () => ({
   ConnectionsView: () => <div data-testid="connections-view" />,
   DesignSystemView: () => null,
   InboxView: () => null,
-  MessagingView: () => null
+  MessagingView: () => null,
+  WorkspacesView: () => <div data-testid="workspaces-view" />
 }))
 vi.mock('../chat/sidebar', () => ({ ChatSidebar: () => null }))
 // The splash reads the live session store this file mocks; with no splash the pane is its routes.
@@ -114,5 +115,21 @@ describe('the Capabilities split keeps old links alive', () => {
 
     expect(await screen.findByTestId('capabilities-view')).toBeTruthy()
     expect(screen.queryByTestId('connections-view')).toBeNull()
+  })
+})
+
+describe('Workspaces is a workspace page', () => {
+  it('renders inside the route table rather than as an overlay', async () => {
+    $shellChoice.set(true)
+    const actions = { getGateway: () => null } as unknown as WiringActions
+
+    render(
+      <MemoryRouter initialEntries={['/workspaces']}>
+        <ChatRoutesSurface actions={actions} />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByTestId('workspaces-view')).toBeTruthy()
+    expect(screen.queryByTestId('chat-view')).toBeNull()
   })
 })

@@ -354,7 +354,7 @@
 
 /* ── Portal shell: workspace sidebar + center chat + right inspector ─────────────────────── */
 
-:root[data-shell='portal'] [data-page-surface] .management-panel.workspaces-page {
+:root[data-shell='portal'] .workspaces-page {
   position: relative;
   max-width: none;
   flex-direction: row;
@@ -362,19 +362,33 @@
   padding: 0;
   overflow: hidden;
   font-family: var(--portal-font-body);
+  font-weight: var(--portal-weight-regular);
 }
 
-/* The PageSidebarPanel rides the card's leading edge; the shell starts past it while it is
-   present on a wide window. Below wide the generic page CSS turns the panel into a sheet. */
-:root[data-shell='portal'] [data-page-surface] .management-panel.workspaces-page > .page-sidebar-panel {
+/* Page-owned controls float at the page's top end, like the overlay chrome they replaced. */
+:root[data-shell='portal'] .workspaces-page-tools {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: max(var(--portal-space-tight), var(--window-controls-right, 0px));
+  top: var(--portal-space-tight);
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  -webkit-app-region: no-drag;
+}
+
+/* The PageSidebarPanel rides the page's leading edge; the shell starts past it while it is
+   present on a wide window. Below wide the generic page CSS turns the panel into a sheet.
+   The page-surface wrapper is display:contents so the panel remains the positioned child of
+   the page, while page styling never wraps the center chat. */
+:root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
   padding-block-start: var(--portal-page-top);
   border-inline-end: 1px solid var(--portal-stroke-divider);
 }
 
 @media (min-width: 1024px) {
   :root[data-shell='portal']
-    [data-page-surface]
-    .management-panel.workspaces-page:has(> .page-sidebar-panel)
+    .workspaces-page:has(> [data-page-surface] > .page-sidebar-panel)
     .workspaces-shell {
     padding-inline-start: var(--portal-panel-width);
   }
@@ -382,7 +396,7 @@
   /* The panel is absolute and precedes the positioned shell in DOM order; without a layer of
      its own the shell's transparent start padding reaches over it and swallows its clicks and
      wheel (same hazard as portal-pages.css .page-stage > .page-sidebar-panel). */
-  :root[data-shell='portal'] [data-page-surface] .management-panel.workspaces-page > .page-sidebar-panel {
+  :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
     z-index: 1;
   }
 }
@@ -431,9 +445,8 @@
   flex: 1;
 }
 
-/* The Workspaces center reuses ChatView directly, outside the pane tree. Its titlebar band assumes
-   the pane tree's `--titlebar-height: 0` and collapses to a clipped sliver under the page frame's
-   6px inset; the workspace sidebar already names the open chat, so drop the band here. */
+/* The Workspaces center reuses ChatView directly inside the page. The workspace sidebar already
+   names the open chat, so drop the in-chat title band here. */
 :root[data-shell='portal'] .workspaces-center [data-chat-surface] > header {
   display: none;
 }

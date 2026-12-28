@@ -7,7 +7,6 @@ import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
 import { agentOwner, type SimplifiedAgent, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
 import type { WiringActions } from '@/app/contrib/types'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
-import { Panel } from '@/app/overlays/panel'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
@@ -19,6 +18,7 @@ import { listAllProfileSessions, type SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { lazyView } from '@/lib/lazy-view'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
+import { cn } from '@/lib/utils'
 import {
   bindGatewayGroupRoom,
   type GatewayGroupRoom,
@@ -62,7 +62,6 @@ const PrimaryChatSurface = lazyView(async () => (await import('@/app/chat/primar
 
 interface WorkspacesViewProps {
   actions: WiringActions
-  onClose: () => void
 }
 
 function WorkspacesPanelToggle({ open }: { open: boolean }) {
@@ -108,7 +107,7 @@ function WorkspacesInspectorToggle({ open, onToggle, label }: { open: boolean; o
   )
 }
 
-export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
+export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const copy = useWorkspacesCopy()
   const { t } = useI18n()
   const portal = usePortalShell()
@@ -733,7 +732,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const newRoomEntry = newRoomEntryKey ? (entries.find(entry => entry.key === newRoomEntryKey) ?? null) : null
 
   // Keep the primary chat surface on the selected workspace chat without changing
-  // the `/workspaces` route (the overlay owns the center pane).
+  // the `/workspaces` page route (the page's center pane shows it).
   useEffect(() => {
     if (creating || !centerChatRow) {
       return
@@ -832,68 +831,56 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
     center = <p className="workspaces-status">…</p>
   }
 
+  const centerEmbedsSurface =
+    (selectedMember?.kind === 'chat' && Boolean(centerChatRow)) ||
+    (selectedMember?.kind === 'room' && Boolean(selectedTarget?.roomKey))
+
   return (
     <>
-    <Panel
-      compactNav={
-        portal && widthClass === 'compact'
-          ? {
-              label: panelOpen ? t.simplifiedAgents.hidePanel : t.simplifiedAgents.showPanel,
-              onToggle: togglePageSidebar,
-              open: panelOpen
-            }
-          : undefined
-      }
-      contentClassName="workspaces-page"
-      onClose={onClose}
-      titlebarActions={
-        portal ? (
-          widthClass === 'compact' ? (
-            <WorkspacesInspectorToggle
-              label={copy.details}
-              onToggle={() => setInspectorOpen(value => !value)}
-              open={inspectorOpen}
-            />
-          ) : (
-            <>
-              <WorkspacesInspectorToggle
-                label={copy.details}
-                onToggle={() => setInspectorOpen(value => !value)}
-                open={inspectorOpen}
-              />
-              <WorkspacesPanelToggle open={panelOpen} />
-            </>
-          )
-        ) : undefined
-      }
+    <section
+      aria-label={copy.title}
+      className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
     >
       {portal && (
-        <WorkspacesSidebar
-          agentLabel={agentLabel}
-          chatAgent={chatAgentForSession}
-          copy={copy}
-          entries={entries}
-          errors={errors}
-          loading={loading}
-          notice={null}
-          onAddChat={(entry, row) => void addChat(entry, row)}
-          onAddRoom={(entry, room) => void addRoom(entry, room)}
-          onNew={openCreate}
-          onNewChat={(entry, agent) => void newChat(entry, agent)}
-          onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
-          onRemoveChat={(entry, member) => void removeChat(entry, member)}
-          onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
-          onSelectChat={(entry, member) => selectChat(entry, member)}
-          onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
-          onSelectWorkspace={selectWorkspace}
-          resolveChat={rowForChatMember}
-          resolveRoom={roomForMember}
-          roomAgents={roomAgentChoices}
-          rooms={rooms}
-          selectedEntry={selectedEntry}
-          selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}
-          sessions={sessions}
-        />
+        <div className="workspaces-page-tools" data-slot="workspaces-page-tools">
+          <WorkspacesInspectorToggle
+            label={copy.details}
+            onToggle={() => setInspectorOpen(value => !value)}
+            open={inspectorOpen}
+          />
+          <WorkspacesPanelToggle open={panelOpen} />
+        </div>
+      )}
+
+      {portal && (
+        <div className="contents" data-page-surface="">
+          <WorkspacesSidebar
+            agentLabel={agentLabel}
+            chatAgent={chatAgentForSession}
+            copy={copy}
+            entries={entries}
+            errors={errors}
+            loading={loading}
+            notice={null}
+            onAddChat={(entry, row) => void addChat(entry, row)}
+            onAddRoom={(entry, room) => void addRoom(entry, room)}
+            onNew={openCreate}
+            onNewChat={(entry, agent) => void newChat(entry, agent)}
+            onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
+            onRemoveChat={(entry, member) => void removeChat(entry, member)}
+            onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
+            onSelectChat={(entry, member) => selectChat(entry, member)}
+            onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
+            onSelectWorkspace={selectWorkspace}
+            resolveChat={rowForChatMember}
+            resolveRoom={roomForMember}
+            roomAgents={roomAgentChoices}
+            rooms={rooms}
+            selectedEntry={selectedEntry}
+            selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}
+            sessions={sessions}
+          />
+        </div>
       )}
 
       <div
@@ -927,7 +914,10 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
           </div>
         )}
 
-        <div className="workspaces-center-wrap">
+        <div
+          className="workspaces-center-wrap"
+          data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}
+        >
           {notice && (
             <p className="workspaces-notice">
               {notice} — {copy.takeoverDeferred}
@@ -937,16 +927,18 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
         </div>
 
         {selectedEntry && inspectorOpen && (
-          <WorkspaceInspector
-            copy={copy}
-            entry={selectedEntry}
-            key={selectedEntry.key}
-            onDelete={() => deleteWorkspace(selectedEntry)}
-            onSaveGoal={goal => saveGoal(selectedEntry, goal)}
-          />
+          <div className="contents" data-page-surface={portal ? '' : undefined}>
+            <WorkspaceInspector
+              copy={copy}
+              entry={selectedEntry}
+              key={selectedEntry.key}
+              onDelete={() => deleteWorkspace(selectedEntry)}
+              onSaveGoal={goal => saveGoal(selectedEntry, goal)}
+            />
+          </div>
         )}
       </div>
-    </Panel>
+    </section>
     {newRoomEntry && (
       <CreateGroupChatDialog
         onClose={() => setNewRoomEntryKey(null)}

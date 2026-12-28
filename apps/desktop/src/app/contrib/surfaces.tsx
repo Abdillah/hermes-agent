@@ -32,7 +32,8 @@ import {
   ConnectionsView,
   DesignSystemView,
   InboxView,
-  MessagingView
+  MessagingView,
+  WorkspacesView
 } from '../page-views'
 import { PortalStatusBarItems, PortalSystemStatus } from '../redesign/portal-status-bar'
 import { TerminalPaneChrome } from '../right-sidebar/terminal/chrome'
@@ -235,8 +236,13 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({ actions }: { 
   // that used to ride this wrapper gated a body double-click toggle that no
   // longer exists, and nothing has read it since.
   // A built-in page waits in its own frame; a contributed page's layout is its own business.
-  const page = (view: ReactNode, frame?: PageFrameKind) => (
-    <div className="contents">
+  // The page-surface marker scopes the redesign's page design system; the Workspaces page
+  // opts out because it embeds a ChatView, and marks only its page-owned regions itself.
+  const page = (view: ReactNode, frame?: PageFrameKind, options?: { pageSurface?: boolean }) => (
+    <div
+      className="contents"
+      data-page-surface={portal && options?.pageSurface !== false ? '' : undefined}
+    >
       <Suspense fallback={frame && <WorkspacePageFallback frame={frame} />}>{view}</Suspense>
     </div>
   )
@@ -276,6 +282,10 @@ export const ChatRoutesSurface = memo(function ChatRoutesSurface({ actions }: { 
       />
       <Route element={page(<InboxView />, 'page')} path="inbox" />
       <Route element={page(<DesignSystemView />, 'page')} path="design-system" />
+      <Route
+        element={page(<WorkspacesView actions={actions} />, 'page', { pageSurface: false })}
+        path="workspaces"
+      />
       <Route element={null} path="agents" />
       <Route element={null} path="command-center" />
       <Route element={null} path="cron" />
