@@ -1,7 +1,8 @@
 # tabbed-workspaces-chat
 
 - **Date:** 2026-12-28
-- **Status:** proposal
+- **Status:** abandoned for now — risk investigation found blocking pane-registry, keep-alive,
+  and session-ownership coupling. Revisit only after the prerequisites in §8 are designed.
 - **Area:** Workspaces center pane / pane-shell layout tree
 - **Scope:** Portal-shell Workspaces overlay. Chats' existing tab behavior must stay unchanged.
 
@@ -56,6 +57,10 @@ global actions that mutate the Chats tree.
 
 Use the real pane-shell tree in Workspaces through an **instantiable tree store + React context**.
 Keep the existing Chats tree as the default singleton so callers outside the tree do not change.
+
+**Outcome (2026-12-28): abandoned for now.** The risk investigation in §8 found blocking coupling
+in the global pane registry/adoption, keep-alive hosts, and singleton session-tile ownership.
+The migration plan below is retained for future reference, not approved for implementation.
 
 Rejected alternatives:
 
@@ -246,3 +251,124 @@ state. For multi-instance:
 - `apps/desktop/src/app/workspaces/index.tsx`
 - `apps/desktop/src/app/workspaces/workspaces.css`
 - `design/20261226-workspaces.md`
+
+## 8. Risk investigation (2026-12-28)
+
+Status: **abandoned for now.** The multi-instance tree refactor is not started. The investigation
+found that the tree store is only one part of the coupling; pane identity, pane adoption,
+keep-alive hosts, and session-tile ownership are all window-global and block a safe second tree.
+
+### 8.1 Pane contribution inventory
+
+Every pane registers into one global registry area, `area: 'panes'`:
+
+| Pane | ID / prefix | Keep-alive host? |
+|---|---|---|
+| Core | `sessions`, `workspace`, `files`, `review`, `logs` | No |
+| Core | `terminal` | **Yes** (`lifecycleKeepAlive: true`) |
+| Plugin | `hermes-bots` panes (`pane`, `routines`) | No |
+| SDK | `plugin-workspace:<key>` | No |
+| Session tiles | `session-tile:<storedSessionId>` | No — inline in `TreeGroup` lifecycle LRU |
+| Route/page tiles | `route-tile:<path>` | No |
+| Preview/browser tiles | `preview-tile:<tabId>` | **Yes** — `lifecycleKeepAlive` + `retain` |
+
+Long-lived native guests are therefore `terminal` and `preview-tile:*` (webviews/Browser pages),
+including retained/offscreen preview starts. Session tiles do not use `KeepAlivePanes`, but their
+tab state and lifecycle are global.
+
+### 8.2 Global pane adoption would pull Workspaces panes into Chats
+
+`components/pane-shell/tree/store.ts` calls `watchContributedPanes()` at boot, which runs
+`registry.subscribe(adoptContributedPanes)`.
+
+`adoptContributedPanes()` scans every `area: 'panes'` contribution and automatically docks each
+one not already in the global `$layoutTree`, not dismissed, not parked, and not
+`placement: 'floating'`.
+
+Consequences if Workspaces registers `workspace-chat:<key>` / `workspace-room:<key>` as normal
+`area: 'panes'` contributions:
+
+- Chats would automatically adopt Workspaces panes into `$layoutTree` (and persist them).
+- `registry.register` replaces same-ID entries globally; disposal removes the ID globally even
+  when another tree still wants it.
+- `syncStripTabToggles()` also subscribes to the global `'panes'` area.
+- `treePanesWithPrefix(...)` pruning operates on the global Chats tree.
+
+Using a separate area (e.g. `workspaces-panes`) avoids adoption, but every tree renderer
+component is currently hardcoded to `useContributions('panes')`: `TreeGroup`, `TreeSplit`,
+`KeepAlivePanes`, `NarrowOverlays`, and `FloatingPanes`. There is no per-contribution "do not
+adopt" opt-out; `placement: 'floating'` only selects a different global renderer.
+
+### 8.3 Keep-alive host conflicts
+
+`KeepAlivePanes` already keeps per-root placement state (`PlacementContext`), which helps for
+panes placed only in one tree. However it still reads global state:
+
+- `useContributions('panes')` — all pane contributions
+- `$offscreenStartPanes` — global set
+- `$treePaneEpochs` — global reload epochs
+- `$layoutEditMode`
+- `$routeCollapsedPanes`
+- `$collapsedTreeSides`
+- `paneRootSide(paneId)` — reads the global root tree
+
+Concrete failure: `paneMirror` calls `startTreePaneOffscreen(paneId)` for retained preview tabs.
+Every mounted `KeepAlivePanes` root reads that global offscreen set and adds the pane to its own
+placements, so two mounted roots would both mount a host for the same preview pane, duplicating
+the webview/guest. A global `reloadTreePane` epoch bumps and remounts the pane in every host.
+If both trees place the same pane ID, both mount it, causing duplicate transcript/composer or
+native-guest mounts.
+
+### 8.4 Session tile ownership is deliberately singleton
+
+`$sessionTiles` holds one entry per `storedSessionId`. `openSessionTile` deduplicates and either
+moves the existing tile or returns early; `watchSessionTiles` mirrors that global list into
+`area: 'panes'` with prefix `session-tile:`. `closeSessionTile` reads global `$layoutTree` for
+closed-tab history and removes the single tile entry; `closeAllOpenSessionTiles(paneId)` also
+reads the global tree.
+
+Reusing `SessionTilePane` in Workspaces has these failure modes:
+
+- A second `paneMirror` over `$sessionTiles` would mirror Chats' existing tabs into Workspaces.
+- Opening the same session in both surfaces shares one `SessionTile` and runtime.
+  - Resume is mostly safe: `resumeTile` uses `singleFlightSessionResume(storedSessionId)` and a
+    warm binding by stored ID.
+  - Lifecycle is not: closing the tab from either tree calls `closeSessionTile` and removes the
+    single tile entry, affecting both surfaces. `evictClosedTile` can drop runtime state while
+    the other surface still shows it.
+- Composer identity is derived from the session id: `ComposerScope.target` is
+  `tile:${storedSessionId}` and the draft stash key uses the same durable session key. Two panes
+  for the same session would share focus target and draft state.
+- `TreeGroup` publishes parked session tiles via `setZoneParkedTiles(node.id, ...)` into a
+  global union `$parkedTileStoredIds`; a session parked in one zone can be treated as unreferenced
+  by the transcript cache even while visible elsewhere.
+
+### 8.5 Additional global coupling
+
+- `pane-handlers.ts` keeps global `paneClosers` / `paneOpeners` maps and `$panesWithCloser`.
+- `parked-panes.ts` keeps global `$parkedTreePanes` / `$offscreenStartPanes`.
+- `store.ts` keeps global drag/hover/drop, hidden/dismissed sets, epochs, collapsed sides,
+  active preset, layout reset handlers, and visibility bindings.
+- Shell-only root hooks (`useLayoutEditHotkey`, `trackActiveTreeGroup`, `publishWorkspaceGeometry`,
+  route collapse, presets/zone editor) run for every `LayoutTreeRoot`.
+
+### 8.6 Prerequisites before revisiting
+
+Do not start the factory/context refactor until a spike proves all of the following:
+
+1. **Adoption isolation** — a pane owned by the Workspaces tree is never considered by Chats'
+   `adoptContributedPanes()`; disposing one tree's pane cannot remove another tree's contribution.
+2. **Keep-alive isolation** — two roots mounted side by side mount exactly one host per offscreen
+   start; epochs, collapsed sides, edit mode, and route collapse affect only the owning tree; no
+   duplicate native guest is ever mounted.
+3. **Session ownership decision** — either Workspaces owns separate surface-scoped tile entries
+   (preferred: `surface: 'workspaces'` or its own tile store), or the design explicitly supports
+   shared runtime with refcounted close/evict and per-pane composer target/draft keys.
+4. **Composer/session collision test** — same session open in both surfaces keeps draft text,
+   focus target, queue/reply key, close, resume, and transcript eviction independent or
+   intentionally shared.
+
+Until then, the safer delivery path for Workspaces chat tabs, if needed sooner, remains a
+Workspaces-local tab deck + `SessionTilePane` under an explicit Workspaces surface scope rather
+than mounting a second pane-shell layout tree.
+
