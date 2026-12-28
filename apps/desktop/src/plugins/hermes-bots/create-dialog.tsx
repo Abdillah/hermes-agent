@@ -62,7 +62,7 @@ import { createGroupAcrossConnections, peerSetupText, usePeerTargets } from './c
 import { refreshGatewayGroupRooms, registerCanonicalGroup } from './canonical-group-registry'
 import type { CanonicalGroupOrigin } from './canonical-group-registry'
 import { canonicalGroupCreateError, canonicalGroupCreateNotice, createCanonicalGroup } from './canonical-groups'
-import type { GroupCreationIntent } from './canonical-groups'
+import type { CanonicalGroupBinding, CanonicalRoom, GroupCreationIntent } from './canonical-groups'
 import {
   $botMeta,
   $lastRoster,
@@ -1483,9 +1483,14 @@ export function GroupDialog({ bot, onClose, onCreated }: GroupDialogProps) {
   )
 }
 
+export interface CreatedGroupChat {
+  binding: CanonicalGroupBinding
+  room: CanonicalRoom
+}
+
 interface CreateGroupChatDialogProps {
   onClose: () => void
-  onCreated?: (group: string, origin: CanonicalGroupOrigin) => void
+  onCreated?: (group: string, origin: CanonicalGroupOrigin, created?: CreatedGroupChat) => void
   open: boolean
   roster: RosterRow[]
   /** The bots and name a draft opens with (Manage groups' Create & join). */
@@ -1778,7 +1783,15 @@ export function CreateGroupChatDialog({ open, roster, onClose, onCreated, seed }
     const key = registerCanonicalGroup(route, created.room, { created: true })
     refreshGatewayGroupRooms()
     onClose()
-    onCreated?.(key, 'key')
+    onCreated?.(key, 'key', {
+      binding: {
+        connectionId: route.connectionId,
+        profile: route.profile,
+        roomId: created.room.room_id,
+        roomName: created.room.name
+      },
+      room: created.room
+    })
 
     // The room is made either way; say who is missing so a seat that failed is never silent.
     if (created.unjoined.length) {

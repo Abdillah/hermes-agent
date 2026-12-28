@@ -114,6 +114,39 @@
   margin-inline-start: auto;
 }
 
+/* New chat/group rows inside a Workspace reuse Chats' `.portal-new-session` look; the wrapper
+   carries the shared selectors above without borrowing `.portal-sidebar` layout rules. */
+:root[data-shell='portal'] .workspaces-new-chat .portal-new-session {
+  background: var(--workspaces-action-surface, var(--portal-surface-control));
+}
+
+:root[data-shell='portal'] .workspaces-new-group {
+  display: flex;
+  width: 100%;
+  min-height: var(--portal-row-panel);
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--portal-sidebar-action-gap, 0.5rem);
+  border-radius: var(--portal-radius-control);
+  background: var(--portal-surface-control);
+  color: var(--portal-text-primary);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-type-ui-size);
+  font-weight: var(--portal-weight-medium);
+}
+
+:root[data-shell='portal'] .workspaces-new-group:hover {
+  background: var(--portal-surface-row-hover);
+}
+
+.workspaces-new-chat {
+  margin-bottom: 0.25rem;
+}
+
+.workspaces-new-group {
+  margin-bottom: 0.25rem;
+}
+
 .workspaces-goal-form {
   display: flex;
   flex-direction: column;

@@ -4,7 +4,7 @@ import { useStore } from '@nanostores/react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
-import { agentOwner, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
+import { agentOwner, type SimplifiedAgent, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
 import type { WiringActions } from '@/app/contrib/types'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { Panel } from '@/app/overlays/panel'
@@ -25,6 +25,8 @@ import {
   useGatewayGroupRooms
 } from '@/plugins/hermes-bots/canonical-group-registry'
 import { canonicalGroupRequest } from '@/plugins/hermes-bots/canonical-groups'
+import { CreateGroupChatDialog } from '@/plugins/hermes-bots/create-dialog'
+import { $lastRoster } from '@/plugins/hermes-bots/data'
 import { GroupChatWorkspace } from '@/plugins/hermes-bots/group-chat-view'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
@@ -124,6 +126,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const registry = useStore($connectionsRegistry)
   const { agents } = useSimplifiedAgents(sessions)
   const rooms = useGatewayGroupRooms()
+  const roster = useStore($lastRoster)
   const activeConnectionId = useStore($activeConnectionId)
   const activeGatewayProfile = useStore($activeGatewayProfile)
   const currentSessionId = useStore($selectedStoredSessionId)
@@ -176,6 +179,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [newRoomEntryKey, setNewRoomEntryKey] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(widthClass === 'wide')
   const [reconciledWorkspace, setReconciledWorkspace] = useState<string | null>(null)
@@ -356,10 +360,14 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
 
   const setGoalForChat = useCallback(
     async (authority: WorkspaceListTarget, workspace: WorkspaceWire, row: SessionInfo) => {
-      const agent = agents.find(
-        candidate =>
-          candidate.profile === row.profile && installIdFor(candidate.connectionId) === installIdFor(row.connection_id)
-      )
+      const agent = agents.find(candidate => {
+        const owner = agentOwner(candidate)
+
+        return (
+          (candidate.profile === row.profile || owner.profile === row.profile) &&
+          installIdFor(owner.connectionId ?? candidate.connectionId) === installIdFor(row.connection_id)
+        )
+      })
       const target = agent ? agentOwner(agent) : { connectionId: authority.connectionId, profile: authority.profile }
       try {
         await requestGatewayForAgent(
@@ -556,7 +564,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
     return 'took'
   }
 
-  const addRoom = async (entry: WorkspaceEntry, room: GatewayGroupRoom) => {
+  const addRoom = async (entry: WorkspaceEntry, room: GatewayGroupRoom): Promise<WorkspaceWireMember> => {
     setNotice(null)
     let outcome: 'took' | 'same' | 'failed' = 'failed'
     try {
@@ -565,25 +573,25 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
       outcome = 'failed'
     }
     const takenOver = outcome !== 'failed'
-    if (takenOver) {
-      await rpcFor(entry.authority, 'workspaces.add_member', {
-        id: entry.workspace.id,
-        kind: 'room',
-        connection_id: installIdFor(entry.authority.connectionId),
-        member_profile: entry.authority.profile,
-        resource_id: room.room.room_id
-      })
-    } else {
-      setNotice(room.name)
-      await rpcFor(entry.authority, 'workspaces.add_member', {
-        id: entry.workspace.id,
-        kind: 'room',
-        connection_id: installIdFor(room.binding.connectionId),
-        member_profile: room.binding.profile,
-        resource_id: room.room.room_id
-      })
+    const member: WorkspaceWireMember = {
+      kind: 'room',
+      connection_id: takenOver ? installIdFor(entry.authority.connectionId) : installIdFor(room.binding.connectionId),
+      profile: takenOver ? entry.authority.profile : room.binding.profile,
+      resource_id: room.room.room_id
     }
+    if (!takenOver) {
+      setNotice(room.name)
+    }
+    await rpcFor(entry.authority, 'workspaces.add_member', {
+      id: entry.workspace.id,
+      kind: member.kind,
+      connection_id: member.connection_id,
+      member_profile: member.profile,
+      resource_id: member.resource_id
+    })
     await load()
+
+    return member
   }
 
   const removeRoom = async (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
@@ -623,23 +631,84 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
     dismissPanelSheet()
   }
 
-  const selectChat = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
-    setCreating(false)
+  const rememberMember = (entry: WorkspaceEntry, member: WorkspaceWireMember, roomKey?: string) => {
     $portalWorkspaceLastMember.set({
       ...$portalWorkspaceLastMember.get(),
-      [entry.key]: { memberKey: workspaceMemberKey(member) }
+      [entry.key]: { memberKey: workspaceMemberKey(member), ...(roomKey ? { roomKey } : {}) }
     })
+  }
+
+  const selectChat = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
+    setCreating(false)
+    rememberMember(entry, member)
     dismissPanelSheet()
   }
 
   const selectRoom = (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => {
     setCreating(false)
-    const roomKey = bindGatewayGroupRoom(room)
-    $portalWorkspaceLastMember.set({
-      ...$portalWorkspaceLastMember.get(),
-      [entry.key]: { memberKey: workspaceMemberKey(member), roomKey }
-    })
+    rememberMember(entry, member, bindGatewayGroupRoom(room))
     dismissPanelSheet()
+  }
+
+  /** Create a chat for the chosen agent, file it into this Workspace with its goal snapshot, and
+   *  select it in the center pane. */
+  const newChat = async (entry: WorkspaceEntry, agent: SimplifiedAgent) => {
+    try {
+      const row = await actions.createWorkspaceChat({
+        connectionId: agent.connectionId,
+        profile: agent.profile,
+        targetProfile: agent.targetProfile
+      })
+
+      if (!row) {
+        return
+      }
+
+      const member: WorkspaceWireMember = {
+        kind: 'chat',
+        connection_id: installIdFor(row.connection_id),
+        profile: row.profile || 'default',
+        resource_id: sessionPinId(row)
+      }
+
+      await addChat(entry, row)
+      rememberMember(entry, member)
+      dismissPanelSheet()
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : String(error)])
+    }
+  }
+
+  const newGroupChat = async (
+    entry: WorkspaceEntry,
+    group: string,
+    _origin: 'key' | 'name',
+    created: { binding: GatewayGroupRoom['binding']; room: GatewayGroupRoom['room'] } | undefined
+  ) => {
+    try {
+      const room: GatewayGroupRoom | undefined = created
+        ? {
+            binding: created.binding,
+            key: group,
+            members: created.room.members ?? [],
+            name: created.room.name,
+            room: created.room,
+            updatedAt: (created.room.updated_at ?? Math.floor(Date.now() / 1000)) * 1000
+          }
+        : rooms.find(candidate => candidate.key === group)
+
+      if (!room) {
+        setErrors([copy.unavailableItem])
+
+        return
+      }
+
+      const member = await addRoom(entry, room)
+      rememberMember(entry, member, bindGatewayGroupRoom(room))
+      dismissPanelSheet()
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : String(error)])
+    }
   }
 
   const clearSelectedMember = (workspaceKey: string) => {
@@ -661,7 +730,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
         null)
       : null
   const centerChatRow = selectedMember?.kind === 'chat' ? rowForChatMember(selectedMember) : undefined
-  const centerRoom = selectedMember?.kind === 'room' ? roomForMember(selectedMember) : undefined
+  const newRoomEntry = newRoomEntryKey ? (entries.find(entry => entry.key === newRoomEntryKey) ?? null) : null
 
   // Keep the primary chat surface on the selected workspace chat without changing
   // the `/workspaces` route (the overlay owns the center pane).
@@ -745,7 +814,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
         </Suspense>
       </div>
     )
-  } else if (selectedMember?.kind === 'room' && centerRoom && selectedTarget?.roomKey) {
+  } else if (selectedMember?.kind === 'room' && selectedTarget?.roomKey) {
     center = (
       <div className="workspaces-center" data-kind="room">
         <GroupChatWorkspace
@@ -764,6 +833,7 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
   }
 
   return (
+    <>
     <Panel
       compactNav={
         portal && widthClass === 'compact'
@@ -809,6 +879,8 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
           onAddChat={(entry, row) => void addChat(entry, row)}
           onAddRoom={(entry, room) => void addRoom(entry, room)}
           onNew={openCreate}
+          onNewChat={(entry, agent) => void newChat(entry, agent)}
+          onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
           onRemoveChat={(entry, member) => void removeChat(entry, member)}
           onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
           onSelectChat={(entry, member) => selectChat(entry, member)}
@@ -875,5 +947,17 @@ export function WorkspacesView({ actions, onClose }: WorkspacesViewProps) {
         )}
       </div>
     </Panel>
+    {newRoomEntry && (
+      <CreateGroupChatDialog
+        onClose={() => setNewRoomEntryKey(null)}
+        onCreated={(group, origin, created) => {
+          setNewRoomEntryKey(null)
+          void newGroupChat(newRoomEntry, group, origin, created)
+        }}
+        open
+        roster={roster}
+      />
+    )}
+    </>
   )
 }

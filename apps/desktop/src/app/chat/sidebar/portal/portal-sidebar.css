@@ -187,7 +187,7 @@
   container-type: inline-size;
 }
 
-.portal-sidebar .portal-new-session > button {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > button {
   height: auto;
   line-height: var(--portal-sidebar-row-line);
   border-radius: 0;
@@ -197,16 +197,16 @@
   font-weight: var(--portal-sidebar-action-weight);
 }
 
-.portal-sidebar .portal-new-session > button:hover {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > button:hover {
   background: var(--portal-sidebar-hover);
 }
 
-.portal-sidebar .portal-new-session > button:active,
-.portal-sidebar .portal-new-session > button[data-state='open'] {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > button:active,
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > button[data-state='open'] {
   background: var(--portal-sidebar-press);
 }
 
-.portal-sidebar .portal-new-session-main {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
@@ -214,7 +214,7 @@
   padding-inline: var(--portal-sidebar-action-pad);
 }
 
-.portal-sidebar .portal-new-session-main .portal-new-session-icon {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main .portal-new-session-icon {
   width: 1rem;
   height: 1rem;
 }
@@ -252,7 +252,7 @@
   }
 }
 
-.portal-sidebar .portal-new-session-picker {
+:is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-picker {
   flex-shrink: 1;
   min-width: 0;
   max-width: 60%;

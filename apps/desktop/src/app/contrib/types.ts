@@ -65,6 +65,12 @@ export type ChatActions = Pick<
  * the latest closure.
  */
 export interface WiringActions extends SidebarActions, ChatActions {
+  /** Create a new chat owned by this agent and return its listed row for Workspaces enrollment. */
+  createWorkspaceChat: (agent: {
+    connectionId: string | null
+    profile: string
+    targetProfile?: string
+  }) => Promise<SessionInfo | null>
   /** Re-home a chat's workspace: the primary's, or `sessionId` (a focused tile's runtime id). */
   changeSessionCwd: (cwd: string, sessionId?: string) => Promise<void>
   followDefaultModel: () => void

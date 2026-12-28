@@ -4611,6 +4611,8 @@
     "redesign.workspaces.goalPlaceholder",
     "redesign.workspaces.nameLabel",
     "redesign.workspaces.namePlaceholder",
+    "redesign.workspaces.newChat",
+    "redesign.workspaces.newGroupChat",
     "redesign.workspaces.noMembers",
     "redesign.workspaces.remove",
     "redesign.workspaces.roomField",

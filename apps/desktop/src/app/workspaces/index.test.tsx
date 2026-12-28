@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type * as Nanostores from 'nanostores'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -266,7 +266,30 @@ vi.mock('@/app/chat/sidebar/use-simplified-agents', () => ({
   agentOwner: (a: { connectionId: string | null; profile: string; targetProfile?: string }) => ({
     connectionId: a.connectionId,
     profile: a.targetProfile || a.profile
-  })
+  }),
+  agentKey: (a: { connectionId: string | null; profile: string; targetProfile?: string }) =>
+    JSON.stringify([a.connectionId ?? null, a.targetProfile || a.profile]),
+  sessionAgentKey: (row: SessionInfo, owner: string | null) =>
+    JSON.stringify([row.connection_id || owner, row.profile || 'default'])
+}))
+
+const groupDialog = vi.hoisted(() => ({
+  props: null as null | {
+    onClose: () => void
+    onCreated?: (
+      group: string,
+      origin: 'key' | 'name',
+      created?: { binding: { connectionId: string; profile: string; roomId: string; roomName: string }; room: unknown }
+    ) => void
+  }
+}))
+
+vi.mock('@/plugins/hermes-bots/create-dialog', () => ({
+  CreateGroupChatDialog: (props: NonNullable<typeof groupDialog.props>) => {
+    groupDialog.props = props
+
+    return <div data-testid="create-group-dialog" />
+  }
 }))
 
 const listAllProfileSessions = vi.hoisted(() => vi.fn())
@@ -368,10 +391,16 @@ afterEach(() => {
   $shellChoice.set(null)
   $portalWorkspaceSelected.set(null)
   $portalWorkspaceLastMember.set({})
+  groupDialog.props = null
+  seeded.sessions.set(seeded.sessions.get().filter(row => !row.id.startsWith('new-chat-')))
 })
 
-function renderPage() {
-  const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
+function renderPage(overrides: Partial<WiringActions> = {}) {
+  const actions = {
+    createWorkspaceChat: vi.fn(async () => null),
+    openWorkspaceChat: vi.fn(async () => undefined),
+    ...overrides
+  } as unknown as WiringActions
   const view = render(
     <MemoryRouter>
       <WorkspacesView actions={actions} onClose={vi.fn()} />
@@ -505,7 +534,7 @@ describe('WorkspacesView', () => {
     expect(restored.getAttribute('data-group')).toBe('canonical:local:default:room-1')
   })
 
-  it('opens an Add a chat dialog that filters chats by Agent first, then Chat', async () => {
+  it('opens an Add existing chat dialog that filters chats by Agent first, then Chat', async () => {
     listAllProfileSessions.mockResolvedValue({
       sessions: [
         {
@@ -550,7 +579,7 @@ describe('WorkspacesView', () => {
       excludeSources: ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing chat' }))
     const dialog = await screen.findByRole('dialog')
     const agentSelect = within(dialog).getByRole('combobox', { name: 'Agent' })
     const chatSelect = within(dialog).getByRole('combobox', { name: 'Chat' })
@@ -573,10 +602,126 @@ describe('WorkspacesView', () => {
     expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(false)
   })
 
+  it('creates a new chat for the chosen agent and files it into the workspace with its goal snapshot', async () => {
+    const row = {
+      id: 'new-chat-1',
+      _lineage_root_id: 'new-chat-1',
+      profile: 'default',
+      connection_id: 'local',
+      title: '',
+      preview: '',
+      source: 'desktop',
+      started_at: 5,
+      message_count: 0
+    } as SessionInfo
+    const createWorkspaceChat = vi.fn(async () => row)
+    seeded.sessions.set([row, ...seeded.sessions.get()])
+    const { actions } = renderPage({ createWorkspaceChat })
+    await screen.findByRole('button', { name: 'Launch research' })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New chat' }))
+
+    await waitFor(() =>
+      expect(createWorkspaceChat).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'local', profile: 'default' }))
+    )
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
+    const methods = fake.calls.map(call => call.method)
+    expect(methods.indexOf('workspaces.set_member_goal')).toBeLessThan(methods.indexOf('workspaces.add_member'))
+    const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
+    expect(add.params).toMatchObject({
+      kind: 'chat',
+      connection_id: 'inst-local',
+      member_profile: 'default',
+      resource_id: 'new-chat-1'
+    })
+    await waitFor(() =>
+      expect(actions.openWorkspaceChat).toHaveBeenCalledWith('new-chat-1', expect.objectContaining({ id: 'new-chat-1' }))
+    )
+  })
+
+  it('launches a new chat for an agent chosen from the reused Chats picker', async () => {
+    const row = {
+      id: 'new-chat-2',
+      _lineage_root_id: 'new-chat-2',
+      profile: 'researcher',
+      connection_id: 'conn_homelab',
+      title: '',
+      preview: '',
+      source: 'desktop',
+      started_at: 6,
+      message_count: 0
+    } as SessionInfo
+    const createWorkspaceChat = vi.fn(async () => row)
+    seeded.sessions.set([row, ...seeded.sessions.get()])
+    renderPage({ createWorkspaceChat })
+    await screen.findByRole('button', { name: 'Launch research' })
+
+    fireEvent.pointerDown(await screen.findByRole('button', { name: /^Agent:/ }), { button: 0, pointerType: 'mouse' })
+    expect(screen.queryByRole('menuitemradio', { name: 'All agents' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /Start blank chat/ })).toBeNull()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Researcher · Homelab/ }))
+
+    await waitFor(() =>
+      expect(createWorkspaceChat).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: 'conn_homelab', profile: 'researcher' })
+      )
+    )
+    await waitFor(() =>
+      expect(
+        fake.calls.some(
+          call =>
+            call.method === 'workspaces.set_member_goal' &&
+            call.connection === 'conn_homelab' &&
+            call.params.session_id === 'new-chat-2'
+        )
+      ).toBe(true)
+    )
+    await waitFor(() =>
+      expect(
+        fake.calls.some(
+          call =>
+            call.method === 'workspaces.add_member' &&
+            call.params.connection_id === 'inst-homelab' &&
+            call.params.member_profile === 'researcher' &&
+            call.params.resource_id === 'new-chat-2'
+        )
+      ).toBe(true)
+    )
+  })
+
+  it('creates a new group chat from Workspaces and files the created room into the workspace', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: 'Launch research' })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New group chat' }))
+    expect(await screen.findByTestId('create-group-dialog')).toBeTruthy()
+    act(() =>
+      groupDialog.props?.onCreated?.('canonical:local:default:new-room', 'key', {
+        binding: { connectionId: 'local', profile: 'default', roomId: 'new-room', roomName: 'New Room' },
+        room: { room_id: 'new-room', name: 'New Room', members: [] }
+      })
+    )
+
+    await waitFor(() =>
+      expect(
+        fake.calls.some(call => call.method === 'workspaces.add_member' && call.params.resource_id === 'new-room')
+      ).toBe(true)
+    )
+    const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
+    expect(add.params).toMatchObject({
+      kind: 'room',
+      connection_id: 'inst-local',
+      member_profile: 'default',
+      resource_id: 'new-room'
+    })
+    const room = await screen.findByTestId('workspace-room')
+    expect(room.getAttribute('data-group')).toBe('canonical:local:default:new-room')
+  })
+
   it('adding a chat sets owner goal state before filing membership with member_profile', async () => {
     renderPage()
     await screen.findByText('Launch research')
-    fireEvent.click(screen.getByRole('button', { name: 'Add a chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing chat' }))
     const dialog = await screen.findByRole('dialog')
     const chatSelect = within(dialog).getByRole('combobox', { name: 'Chat' })
     chooseOption(chatSelect, 'Second chat')
@@ -598,7 +743,7 @@ describe('WorkspacesView', () => {
   it('adding a remote room opens the Agent/Room dialog and takes over authority before filing', async () => {
     renderPage()
     await screen.findByText('Launch research')
-    fireEvent.click(screen.getByRole('button', { name: 'Add a room' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing room' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('combobox', { name: 'Agent' })).toBeTruthy()
     const roomSelect = within(dialog).getByRole('combobox', { name: 'Room' })

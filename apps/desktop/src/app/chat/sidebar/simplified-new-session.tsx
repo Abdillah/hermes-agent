@@ -61,7 +61,7 @@ import {
   startSimplifiedAgentSession
 } from './simplified-new-session-model'
 import { CONTEXT_SPLIT_KIT, SplitSubmenu } from './split-submenu'
-import { agentKey, useSimplifiedAgents } from './use-simplified-agents'
+import { agentKey, type SimplifiedAgent, useSimplifiedAgents } from './use-simplified-agents'
 
 /** Classic's New session split affordances on the row: right-click "Open in split ▸", and a drag onto
  *  a chat zone's strip or edge that creates the chat there. A sub-threshold release stays the row's
@@ -115,6 +115,9 @@ interface ClickModifiers {
 export function SimplifiedNewSession({
   devices,
   hidden = false,
+  label,
+  onStartAgent,
+  pickerLabel,
   sessions,
   onFallback,
   onSplit
@@ -124,6 +127,11 @@ export function SimplifiedNewSession({
   devices?: readonly ChatScopeDevice[]
   /** Render nothing while keeping the shortcut claim mounted (e.g. while sidebar search owns the slot). */
   hidden?: boolean
+  /** Workspaces mode: launch a new chat through this callback instead of mutating Chats' scope and
+   *  starting a draft, and offer only concrete agents (no scope/blank actions). */
+  label?: string
+  onStartAgent?: (agent: SimplifiedAgent) => void
+  pickerLabel?: string
   sessions: SessionInfo[]
   /** The host's own fresh-draft action, run when this row has no agent to start. A host that mounts
    *  the row purely as a picker omits it — the row then declines the shortcut rather than swallowing
@@ -134,6 +142,9 @@ export function SimplifiedNewSession({
 }) {
   const { t } = useI18n()
   const c = useNewSessionCopy()
+  const workspaceMode = Boolean(onStartAgent)
+  const buttonLabel = label ?? t.sidebar.nav['new-session']
+  const menuLabel = pickerLabel ?? c.chatScope
   const { agents, owner } = useSimplifiedAgents([])
   const profile = useStore($activeGatewayProfile)
   const profiles = useStore($profiles)
@@ -260,6 +271,12 @@ export function SimplifiedNewSession({
       recordIaAction('ia.new_session.specific')
       clearPendingPortalProjectNewChat()
 
+      if (onStartAgent) {
+        onStartAgent(selected)
+
+        return true
+      }
+
       if (!stackedAsTab(click, newSessionSplitTarget(selected))) {
         startSimplifiedAgentSession(selected)
       }
@@ -267,7 +284,7 @@ export function SimplifiedNewSession({
       return true
     }
 
-    if (!onFallback) {
+    if (onStartAgent || !onFallback) {
       return false
     }
 
@@ -281,9 +298,23 @@ export function SimplifiedNewSession({
   }
 
   // Picking a scope narrows the Chats list and drills the sidebar to it: a device opens its agent
-  // list, an agent opens its session list, All agents returns to the device list.
+  // list, an agent opens its session list, All agents returns to the device list. In Workspaces
+  // mode the picker offers concrete agents only and starts a chat for the chosen agent.
   function pickScope(value: string) {
     picked.current = true
+
+    if (onStartAgent) {
+      const agent = agents.find(item => agentKey(item) === value)
+
+      if (agent) {
+        recordIaAction('ia.new_session.specific')
+        clearPendingPortalProjectNewChat()
+        onStartAgent(agent)
+      }
+
+      return
+    }
+
     $portalChatScope.set(value)
     $portalAgentDrill.set(drillForChatScope(value, agents))
   }
@@ -308,16 +339,27 @@ export function SimplifiedNewSession({
 
   // The claim answers the shortcut: a row with no agent to start and no fresh-draft action of its own
   // (a picker-only mount) returns false, so `session.new` runs the shell's own draft instead of
-  // swallowing the chord on a row the user cannot reach.
-  useEffect(() => claimSimplifiedNewSession(() => onCommand()), [])
+  // swallowing the chord on a row the user cannot reach. Workspaces mode is not the Chats shortcut.
+  useEffect(() => {
+    if (workspaceMode) {
+      return
+    }
+
+    return claimSimplifiedNewSession(() => onCommand())
+  }, [workspaceMode])
 
   if (hidden) {
     return null
   }
 
+  const pickerAgent = workspaceMode ? selected : scopedAgent
+  const pickerAgentLabel = pickerAgent ? qualifiedAgentLabel(pickerAgent.label, pickerAgent.gateway) : ''
+  const pickerTriggerLabel = workspaceMode ? pickerAgentLabel : scopeLabel
+  const pickerValue = workspaceMode ? (selected ? agentKey(selected) : '') : scopeValue
+
   const button = (
     <Button
-      aria-label={t.sidebar.nav['new-session']}
+      aria-label={buttonLabel}
       className="portal-new-session-main"
       onClick={event => {
         recordAction('session.new', 'click')
@@ -327,31 +369,33 @@ export function SimplifiedNewSession({
       variant="ghost"
     >
       <IconMessage aria-hidden className="portal-new-session-icon" />
-      <span className="portal-new-session-label">{t.sidebar.nav['new-session']}</span>
-      {shortcut && <KbdCombo aria-hidden className="portal-kbd" combo={shortcut} data-slot="new-session-shortcut" />}
+      <span className="portal-new-session-label">{buttonLabel}</span>
+      {!workspaceMode && shortcut && (
+        <KbdCombo aria-hidden className="portal-kbd" combo={shortcut} data-slot="new-session-shortcut" />
+      )}
     </Button>
   )
 
   return (
     <div className="portal-new-session" data-slot="new-session-split" ref={splitButton}>
       <NewSessionSplitSource
-        label={t.sidebar.nav['new-session']}
-        onSplit={onSplit}
+        label={buttonLabel}
+        onSplit={workspaceMode ? undefined : onSplit}
         target={newSessionSplitTarget(selected)}
       >
         {button}
       </NewSessionSplitSource>
       {agents.length > 1 && (
         <DropdownMenu onOpenChange={changeOpen} open={open}>
-          <Tip className={open ? 'hidden' : undefined} label={`${c.chatScope}: ${scopeLabel}`}>
+          <Tip className={open ? 'hidden' : undefined} label={`${menuLabel}: ${pickerTriggerLabel}`}>
             <DropdownMenuTrigger asChild>
               <Button
-                aria-label={`${c.chatScope}: ${scopeLabel}`}
+                aria-label={`${menuLabel}: ${pickerTriggerLabel}`}
                 className="portal-new-session-picker"
                 variant="ghost"
               >
-                {scopedAgent ? (
-                  <AgentOrb connectionId={scopedAgent.connectionId} profile={scopedAgent.profile} size={20} />
+                {pickerAgent ? (
+                  <AgentOrb connectionId={pickerAgent.connectionId} profile={pickerAgent.profile} size={20} />
                 ) : (
                   <Codicon
                     className="portal-new-session-scope-icon"
@@ -359,9 +403,13 @@ export function SimplifiedNewSession({
                   />
                 )}
                 <span className="portal-new-session-scope">
-                  {scopedAgent ? scopedAgent.label : scopedDevice ? scopedDevice.label : c.allAgents}
-                  {scopedAgent && scopedAgent.label !== scopedAgent.gateway && (
-                    <span className="portal-new-session-scope-machine"> · {scopedAgent.gateway}</span>
+                  {pickerAgent
+                    ? pickerAgent.label
+                    : scopedDevice && !workspaceMode
+                      ? scopedDevice.label
+                      : c.allAgents}
+                  {pickerAgent && pickerAgent.label !== pickerAgent.gateway && (
+                    <span className="portal-new-session-scope-machine"> · {pickerAgent.gateway}</span>
                   )}
                 </span>
                 <ChevronDown aria-hidden className="portal-section-chevron" />
@@ -369,36 +417,40 @@ export function SimplifiedNewSession({
             </DropdownMenuTrigger>
           </Tip>
           <DropdownMenuContent align="end" className="new-session-picker" style={{ width: pickerWidth }}>
-            <DropdownMenuLabel className="new-session-picker-label">{c.chatScope}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup onValueChange={pickScope} value={scopeValue}>
-              <DropdownMenuRadioItem
-                aria-label={c.allAgents}
-                className="new-session-option"
-                textValue={c.allAgents}
-                value={ALL_AGENTS_SCOPE}
-              >
-                <span className="new-session-option-body">
-                  <span aria-hidden className="new-session-option-tile">
-                    <Codicon name="comment-discussion" />
+            <DropdownMenuLabel className="new-session-picker-label">{menuLabel}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup onValueChange={pickScope} value={pickerValue}>
+              {!workspaceMode && (
+                <DropdownMenuRadioItem
+                  aria-label={c.allAgents}
+                  className="new-session-option"
+                  textValue={c.allAgents}
+                  value={ALL_AGENTS_SCOPE}
+                >
+                  <span className="new-session-option-body">
+                    <span aria-hidden className="new-session-option-tile">
+                      <Codicon name="comment-discussion" />
+                    </span>
+                    <span className="new-session-option-name">{c.allAgents}</span>
                   </span>
-                  <span className="new-session-option-name">{c.allAgents}</span>
-                </span>
-              </DropdownMenuRadioItem>
+                </DropdownMenuRadioItem>
+              )}
               {machineGroups.map(group => (
                 <DropdownMenuGroup key={group.key}>
-                  <DropdownMenuRadioItem
-                    aria-label={`${group.label} · ${c.device}`}
-                    className="new-session-option new-session-scope-device"
-                    textValue={group.label}
-                    value={deviceScopeKey(group.key)}
-                  >
-                    <span className="new-session-option-body">
-                      <span aria-hidden className="new-session-option-tile">
-                        <Codicon name="device-desktop" />
+                  {!workspaceMode && (
+                    <DropdownMenuRadioItem
+                      aria-label={`${group.label} · ${c.device}`}
+                      className="new-session-option new-session-scope-device"
+                      textValue={group.label}
+                      value={deviceScopeKey(group.key)}
+                    >
+                      <span className="new-session-option-body">
+                        <span aria-hidden className="new-session-option-tile">
+                          <Codicon name="device-desktop" />
+                        </span>
+                        <span className="new-session-option-name">{group.label}</span>
                       </span>
-                      <span className="new-session-option-name">{group.label}</span>
-                    </span>
-                  </DropdownMenuRadioItem>
+                    </DropdownMenuRadioItem>
+                  )}
                   {group.agents.length > 0 && (
                     <div aria-label={group.label} className="new-session-scope-children" role="group">
                       {group.agents.map(agent => (
@@ -423,18 +475,22 @@ export function SimplifiedNewSession({
                 </DropdownMenuGroup>
               ))}
             </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="new-session-option" onSelect={startBlank} textValue={c.blank}>
-              <span className="new-session-option-body">
-                <span aria-hidden className="new-session-option-tile">
-                  <Codicon name="circle-outline" />
-                </span>
-                <span className="new-session-option-name">
-                  {c.blank}
-                  <span className="new-session-option-hint">{c.blankHint}</span>
-                </span>
-              </span>
-            </DropdownMenuItem>
+            {!workspaceMode && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="new-session-option" onSelect={startBlank} textValue={c.blank}>
+                  <span className="new-session-option-body">
+                    <span aria-hidden className="new-session-option-tile">
+                      <Codicon name="circle-outline" />
+                    </span>
+                    <span className="new-session-option-name">
+                      {c.blank}
+                      <span className="new-session-option-hint">{c.blankHint}</span>
+                    </span>
+                  </span>
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

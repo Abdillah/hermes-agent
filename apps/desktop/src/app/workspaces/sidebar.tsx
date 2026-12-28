@@ -1,10 +1,15 @@
 import { useState } from 'react'
 
 import { isDelegatedSubagent } from '@/app/chat/sidebar/portal/portal-branch-groups'
+import { SimplifiedNewSession } from '@/app/chat/sidebar/simplified-new-session'
+import type { SimplifiedAgent } from '@/app/chat/sidebar/use-simplified-agents'
 import { PageSidebarPanel } from '@/app/overlays/page-sidebar'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
+import { Tip } from '@/components/ui/tooltip'
 import type { SessionInfo } from '@/hermes'
+import { useI18n } from '@/i18n'
+import { MessageSquarePlus } from '@/lib/icons'
 import type { GatewayGroupRoom } from '@/plugins/hermes-bots/canonical-group-registry'
 import { sessionPinId } from '@/store/session'
 
@@ -43,6 +48,8 @@ interface WorkspacesSidebarProps {
   onAddChat: (entry: WorkspaceEntry, row: SessionInfo) => void
   onAddRoom: (entry: WorkspaceEntry, room: GatewayGroupRoom) => void
   onNew: () => void
+  onNewChat: (entry: WorkspaceEntry, agent: SimplifiedAgent) => void
+  onNewGroupChat: (entry: WorkspaceEntry) => void
   onRemoveChat: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
   onRemoveRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
   onSelectChat: (entry: WorkspaceEntry, member: WorkspaceWireMember, row: SessionInfo) => void
@@ -103,6 +110,8 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
           key={props.selectedEntry.key}
           onAddChat={row => props.onAddChat(props.selectedEntry!, row)}
           onAddRoom={room => props.onAddRoom(props.selectedEntry!, room)}
+          onNewChat={agent => props.onNewChat(props.selectedEntry!, agent)}
+          onNewGroupChat={() => props.onNewGroupChat(props.selectedEntry!)}
           onRemoveChat={member => props.onRemoveChat(props.selectedEntry!, member)}
           onRemoveRoom={member => props.onRemoveRoom(props.selectedEntry!, member)}
           onSelectChat={(member, row) => props.onSelectChat(props.selectedEntry!, member, row)}
@@ -128,6 +137,8 @@ interface WorkspaceMembersProps {
   entry: WorkspaceEntry
   onAddChat: (row: SessionInfo) => void
   onAddRoom: (room: GatewayGroupRoom) => void
+  onNewChat: (agent: SimplifiedAgent) => void
+  onNewGroupChat: () => void
   onRemoveChat: (member: WorkspaceWireMember) => void
   onRemoveRoom: (member: WorkspaceWireMember) => void
   onSelectChat: (member: WorkspaceWireMember, row: SessionInfo) => void
@@ -146,6 +157,7 @@ function chatPickerId(row: SessionInfo): string {
 
 function WorkspaceMembers(props: WorkspaceMembersProps) {
   const { copy, entry } = props
+  const { t } = useI18n()
   const { workspace: ws } = entry
   const [chatsOpen, setChatsOpen] = useState(true)
   const [roomsOpen, setRoomsOpen] = useState(true)
@@ -206,19 +218,29 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
             <span className="workspaces-count">{chatMembers.length}</span>
           </button>
           <span className="workspaces-section-action">
-            <Button
-              aria-label={copy.addChat}
-              onClick={() => setAddMode('chat')}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <Codicon name="add" />
-            </Button>
+            <Tip label={copy.addChat}>
+              <Button
+                aria-label={copy.addChat}
+                onClick={() => setAddMode('chat')}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <Codicon name="add" />
+              </Button>
+            </Tip>
           </span>
         </div>
         {chatsOpen && (
           <>
+            <div className="workspaces-new-chat">
+              <SimplifiedNewSession
+                label={copy.newChat}
+                onStartAgent={props.onNewChat}
+                pickerLabel={copy.agentField}
+                sessions={[...props.sessions]}
+              />
+            </div>
             {chatMembers.length === 0 ? (
               <p className="workspaces-empty-line">{copy.noMembers}</p>
             ) : (
@@ -257,7 +279,7 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                             onClick={() => props.onSelectChat(member, row)}
                             type="button"
                           >
-                            {row.title || row.preview || row.id}
+                            {row.title || row.preview || t.sidebar.row.untitledPlaceholder}
                           </button>
                           <span className="workspaces-row-meta">{compactAgo(row.last_active ?? row.started_at)}</span>
                           {removeButton(() => props.onRemoveChat(member))}
@@ -301,19 +323,25 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
             <span className="workspaces-count">{roomMembers.length}</span>
           </button>
           <span className="workspaces-section-action">
-            <Button
-              aria-label={copy.addRoom}
-              onClick={() => setAddMode('room')}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <Codicon name="add" />
-            </Button>
+            <Tip label={copy.addRoom}>
+              <Button
+                aria-label={copy.addRoom}
+                onClick={() => setAddMode('room')}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <Codicon name="add" />
+              </Button>
+            </Tip>
           </span>
         </div>
         {roomsOpen && (
           <>
+            <Button className="workspaces-new-group" onClick={props.onNewGroupChat} type="button" variant="ghost">
+              <MessageSquarePlus aria-hidden />
+              <span>{copy.newGroupChat}</span>
+            </Button>
             {roomMembers.length === 0 ? (
               <p className="workspaces-empty-line">{copy.noMembers}</p>
             ) : (
