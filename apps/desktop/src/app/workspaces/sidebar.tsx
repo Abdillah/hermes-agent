@@ -1,9 +1,12 @@
+import { useStore } from '@nanostores/react'
 import { useState } from 'react'
 
 import { isDelegatedSubagent } from '@/app/chat/sidebar/portal/portal-branch-groups'
+import { sessionRowDetails } from '@/app/chat/sidebar/session-row-details'
 import { SimplifiedNewSession } from '@/app/chat/sidebar/simplified-new-session'
 import type { SimplifiedAgent } from '@/app/chat/sidebar/use-simplified-agents'
 import { PageSidebarPanel } from '@/app/overlays/page-sidebar'
+import { $widthClass } from '@/app/redesign/breakpoints'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip } from '@/components/ui/tooltip'
@@ -66,17 +69,12 @@ interface WorkspacesSidebarProps {
 
 export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
   const { copy } = props
+  // Compact windows have no rail column to toggle a panel, so the Workspaces sidebar stays pinned
+  // in the page instead of hiding behind a sheet.
+  const alwaysOpen = useStore($widthClass) === 'compact'
 
   return (
-    <PageSidebarPanel
-      action={
-        <Button className="new-agent-row" onClick={props.onNew} variant="secondary">
-          <Codicon name="add" />
-          <span className="new-agent-row-label">{copy.createTitle}</span>
-        </Button>
-      }
-      title={copy.title}
-    >
+    <PageSidebarPanel alwaysOpen={alwaysOpen} title={copy.title}>
       <div className="workspaces-switcher-row">
         <WorkspaceSwitcher
           copy={copy}
@@ -153,6 +151,28 @@ interface WorkspaceMembersProps {
 
 function chatPickerId(row: SessionInfo): string {
   return `${row.connection_id ?? ''}:${row.profile ?? ''}:${row.id}`
+}
+
+/** Chats' quiet second line: first message when it says more than the title, else branch · model ·
+ *  message/tool counts (sessionRowSubtitle in simplified-session-list). */
+function chatRowSubtitle(
+  row: SessionInfo,
+  title: string,
+  t: ReturnType<typeof useI18n>['t']
+): string | null {
+  const preview = row.preview?.replace(/\s+/g, ' ').trim()
+  const displayTitle = title.replace(/\s+/g, ' ').trim()
+
+  if (preview && preview !== displayTitle) {
+    return preview
+  }
+
+  const { metadata } = sessionRowDetails(row, {
+    messageCount: t.sidebar.messageCount,
+    toolCallCount: t.sidebar.toolCallCount
+  })
+
+  return metadata || null
 }
 
 function WorkspaceMembers(props: WorkspaceMembersProps) {
@@ -268,10 +288,13 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                           </div>
                         )
                       }
+                      const title = row.title || row.preview || t.sidebar.row.untitledPlaceholder
+                      const subtitle = chatRowSubtitle(row, title, t)
                       return (
                         <div
                           className="workspaces-row group"
                           data-current={props.selectedMemberKey === memberKey ? '' : undefined}
+                          data-preview={subtitle ? 'true' : undefined}
                           key={memberKey}
                         >
                           <span
@@ -280,11 +303,17 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                           />
                           <button
                             aria-current={props.selectedMemberKey === memberKey ? 'true' : undefined}
+                            aria-label={title}
                             className="workspaces-row-title"
                             onClick={() => props.onSelectChat(member, row)}
                             type="button"
                           >
-                            {row.title || row.preview || t.sidebar.row.untitledPlaceholder}
+                            <span className="workspaces-row-name">{title}</span>
+                            {subtitle && (
+                              <span className="workspaces-row-sub" data-slot="workspaces-row-preview" title={subtitle}>
+                                {subtitle}
+                              </span>
+                            )}
                           </button>
                           <span className="workspaces-row-meta">{compactAgo(row.last_active ?? row.started_at)}</span>
                           {removeButton(() => props.onRemoveChat(member))}
@@ -370,11 +399,12 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                         {room ? (
                           <button
                             aria-current={props.selectedMemberKey === memberKey ? 'true' : undefined}
+                            aria-label={room.name}
                             className="workspaces-row-title"
                             onClick={() => props.onSelectRoom(member, room)}
                             type="button"
                           >
-                            {room.name}
+                            <span className="workspaces-row-name">{room.name}</span>
                           </button>
                         ) : (
                           <span className="workspaces-row-id">{member.resource_id}</span>

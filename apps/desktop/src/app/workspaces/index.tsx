@@ -163,8 +163,10 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
   }, [])
 
-  // Mirrors usePageSidebarOpen(): docked on wide, the page sheet below it.
-  const panelOpen = widthClass === 'wide' ? sidebarDocked : openSheet === 'page'
+  // Mirrors usePageSidebarOpen(): docked on wide, the page sheet on tablet, and pinned in flow on
+  // compact, where no rail column exists to toggle it away.
+  const compact = widthClass === 'compact'
+  const panelOpen = compact || (widthClass === 'wide' ? sidebarDocked : openSheet === 'page')
 
   const targets = useMemo(
     () =>
@@ -619,7 +621,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   }, [entries.length, errors.length, loaded, loading])
 
   const dismissPanelSheet = () => {
-    if ($shellSheet.get() === 'page') {
+    if ($widthClass.get() !== 'compact' && $shellSheet.get() === 'page') {
       $shellSheet.set(null)
     }
   }
@@ -871,100 +873,98 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     </div>
   ) : null
 
-  // Below wide the page sidebar is a fixed sheet. The layout frame is its own isolated stacking
+  // On tablet the page sidebar is a fixed sheet. The layout frame is its own isolated stacking
   // context, so a sheet rendered inside it sits beneath the root sheet scrim; portal it to the
-  // body so it participates in the scrim's stacking order and its rows stay clickable.
-  const sidebarInSheet = widthClass !== 'wide' && panelOpen && sidebarNode !== null
+  // body so it participates in the scrim's stacking order and its rows stay clickable. Compact
+  // keeps the sidebar in the page flow (workspaces.css); wide docks it.
+  const sidebarInSheet = widthClass === 'medium' && panelOpen && sidebarNode !== null
 
   return (
     <>
-    <section
-      aria-label={copy.title}
-      className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
-    >
-      {portal && (
-        <WorkspacePageHeaderControl id="workspaces:page-actions">
-          <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
-            <WorkspacesPanelToggle open={panelOpen} />
-            <WorkspacesInspectorToggle
-              label={copy.details}
-              onToggle={() => setInspectorOpen(value => !value)}
-              open={inspectorOpen}
-            />
-          </div>
-        </WorkspacePageHeaderControl>
-      )}
-
-      {sidebarNode && !sidebarInSheet && sidebarNode}
-      {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
-
-      <div
-        className="workspaces-shell"
-        data-inspector-open={inspectorOpen ? '' : undefined}
-        data-portal={portal ? '' : undefined}
+      <section
+        aria-label={copy.title}
+        className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
       >
-        {!portal && (
-          <div className="workspaces-classic-bar">
-            <select
-              aria-label={copy.title}
-              className="workspaces-select"
-              onChange={event => {
-                const entry = entries.find(candidate => candidate.key === event.target.value)
-                if (entry) {
-                  selectWorkspace(entry)
-                }
-              }}
-              value={selectedEntry?.key ?? ''}
-            >
-              {entries.map(entry => (
-                <option key={entry.key} value={entry.key}>
-                  {entry.workspace.name} · {entry.authority.deviceLabel}
-                </option>
-              ))}
-            </select>
-            <Button onClick={openCreate} variant="secondary">
-              <Codicon name="add" />
-              {copy.createTitle}
-            </Button>
-          </div>
+        {portal && (
+          <WorkspacePageHeaderControl id="workspaces:page-actions">
+            <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
+              {!compact && <WorkspacesPanelToggle open={panelOpen} />}
+              <WorkspacesInspectorToggle
+                label={copy.details}
+                onToggle={() => setInspectorOpen(value => !value)}
+                open={inspectorOpen}
+              />
+            </div>
+          </WorkspacePageHeaderControl>
         )}
+
+        {sidebarNode && !sidebarInSheet && sidebarNode}
+        {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
 
         <div
-          className="workspaces-center-wrap"
-          data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}
+          className="workspaces-shell"
+          data-inspector-open={inspectorOpen ? '' : undefined}
+          data-portal={portal ? '' : undefined}
         >
-          {notice && (
-            <p className="workspaces-notice">
-              {notice} — {copy.takeoverDeferred}
-            </p>
+          {!portal && (
+            <div className="workspaces-classic-bar">
+              <select
+                aria-label={copy.title}
+                className="workspaces-select"
+                onChange={event => {
+                  const entry = entries.find(candidate => candidate.key === event.target.value)
+                  if (entry) {
+                    selectWorkspace(entry)
+                  }
+                }}
+                value={selectedEntry?.key ?? ''}
+              >
+                {entries.map(entry => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.workspace.name} · {entry.authority.deviceLabel}
+                  </option>
+                ))}
+              </select>
+              <Button onClick={openCreate} variant="secondary">
+                <Codicon name="add" />
+                {copy.createTitle}
+              </Button>
+            </div>
           )}
-          {center}
-        </div>
 
-        {selectedEntry && inspectorOpen && (
-          <div className="contents" data-page-surface={portal ? '' : undefined}>
-            <WorkspaceInspector
-              copy={copy}
-              entry={selectedEntry}
-              key={selectedEntry.key}
-              onDelete={() => deleteWorkspace(selectedEntry)}
-              onSaveGoal={goal => saveGoal(selectedEntry, goal)}
-            />
+          <div className="workspaces-center-wrap" data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}>
+            {notice && (
+              <p className="workspaces-notice">
+                {notice} — {copy.takeoverDeferred}
+              </p>
+            )}
+            {center}
           </div>
-        )}
-      </div>
-    </section>
-    {newRoomEntry && (
-      <CreateGroupChatDialog
-        onClose={() => setNewRoomEntryKey(null)}
-        onCreated={(group, origin, created) => {
-          setNewRoomEntryKey(null)
-          void newGroupChat(newRoomEntry, group, origin, created)
-        }}
-        open
-        roster={roster}
-      />
-    )}
+
+          {selectedEntry && inspectorOpen && (
+            <div className="contents" data-page-surface={portal ? '' : undefined}>
+              <WorkspaceInspector
+                copy={copy}
+                entry={selectedEntry}
+                key={selectedEntry.key}
+                onDelete={() => deleteWorkspace(selectedEntry)}
+                onSaveGoal={goal => saveGoal(selectedEntry, goal)}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+      {newRoomEntry && (
+        <CreateGroupChatDialog
+          onClose={() => setNewRoomEntryKey(null)}
+          onCreated={(group, origin, created) => {
+            setNewRoomEntryKey(null)
+            void newGroupChat(newRoomEntry, group, origin, created)
+          }}
+          open
+          roster={roster}
+        />
+      )}
     </>
   )
 }

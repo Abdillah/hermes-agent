@@ -310,7 +310,7 @@ const seeded = vi.hoisted(() => {
       profile: 'default',
       connection_id: 'local',
       title: 'Launch research',
-      preview: '',
+      preview: '  Research launch plan  ',
       source: 'desktop',
       started_at: 1,
       message_count: 3
@@ -483,6 +483,8 @@ describe('WorkspacesView', () => {
     renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(await screen.findByText('Launch research')).toBeTruthy()
+    // Chat rows carry Chats' quiet second line (the first user message when it differs from title).
+    expect(screen.getByText('Research launch plan')).toBeTruthy()
     expect(screen.getAllByText('Maia').length).toBeGreaterThan(0)
     expect(screen.getByText('root-ghost')).toBeTruthy()
     expect(screen.getByText('Local Room')).toBeTruthy()
@@ -639,7 +641,9 @@ describe('WorkspacesView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New chat' }))
 
     await waitFor(() =>
-      expect(createWorkspaceChat).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'local', profile: 'default' }))
+      expect(createWorkspaceChat).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: 'local', profile: 'default' })
+      )
     )
     await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
     const methods = fake.calls.map(call => call.method)
@@ -652,7 +656,10 @@ describe('WorkspacesView', () => {
       resource_id: 'new-chat-1'
     })
     await waitFor(() =>
-      expect(actions.openWorkspaceChat).toHaveBeenCalledWith('new-chat-1', expect.objectContaining({ id: 'new-chat-1' }))
+      expect(actions.openWorkspaceChat).toHaveBeenCalledWith(
+        'new-chat-1',
+        expect.objectContaining({ id: 'new-chat-1' })
+      )
     )
   })
 
@@ -781,10 +788,12 @@ describe('WorkspacesView', () => {
     expect(add.connection).toBe('local')
   })
 
-  it('creates a workspace on the active/current device from the sidebar action', async () => {
-    renderPage()
+  it('creates a workspace on the active/current device from the switcher menu', async () => {
+    const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
-    fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel .new-agent-row')).toBeNull()
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New workspace' }))
     fireEvent.change(screen.getByPlaceholderText('Launch prep'), { target: { value: 'Trip' } })
     fireEvent.change(screen.getByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/), {
       target: { value: 'Book flights' }
@@ -826,24 +835,17 @@ describe('WorkspacesView', () => {
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
   })
 
-  it('opens the page sidebar sheet from the compact navigation menu button', async () => {
+  it('pins the sidebar on compact screens and offers no hide control', async () => {
     $widthClass.set('compact')
     const { container } = renderPage()
-    await screen.findByText('Pick a chat or room on the left to open it here.')
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
-
-    const menu = screen.getByRole('button', { name: en.simplifiedAgents.showPanel })
-    expect(menu.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(menu)
-    expect($shellSheet.get()).toBe('page')
     expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }).getAttribute('aria-expanded')).toBe(
-      'true'
-    )
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    const panel = container.ownerDocument.querySelector('.page-sidebar-panel')
+    expect(panel).not.toBeNull()
+    expect(panel?.parentElement?.parentElement).toBe(container.querySelector('.workspaces-page'))
     expect($shellSheet.get()).toBeNull()
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.simplifiedAgents.hidePanel })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.simplifiedAgents.showPanel })).toBeNull()
   })
 
   it('toggles the sidebar sheet from the chrome toggle at medium widths', async () => {
@@ -865,42 +867,45 @@ describe('WorkspacesView', () => {
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 
-  it('closes the compact sidebar sheet when New workspace opens the form', async () => {
+  it('keeps the compact sidebar pinned when New workspace opens the form', async () => {
     $widthClass.set('compact')
     const { container } = renderPage()
-    await screen.findByText('Pick a chat or room on the left to open it here.')
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
-    expect($shellSheet.get()).toBe('page')
+    expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }))
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New workspace' }))
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
     expect($shellSheet.get()).toBeNull()
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
     expect(screen.getByPlaceholderText('Launch prep')).toBeTruthy()
   })
 
-  it('closes the compact sidebar sheet after switching workspace or opening a chat', async () => {
+  it('keeps the compact sidebar pinned after switching workspace or opening a chat', async () => {
     $widthClass.set('compact')
     const { container } = renderPage()
-    await screen.findByText('Pick a chat or room on the left to open it here.')
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
-    expect($shellSheet.get()).toBe('page')
+    expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
 
     await openSwitcher()
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Remote Lab' }))
-    await waitFor(() => expect($shellSheet.get()).toBeNull())
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
-    expect(screen.getAllByText('Remote Lab').length).toBeGreaterThan(0)
+    await waitFor(() => expect(screen.getAllByText('Remote Lab').length).toBeGreaterThan(0))
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
+    expect($shellSheet.get()).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
-    expect($shellSheet.get()).toBe('page')
     await openSwitcher()
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Launch' }))
-    await waitFor(() => expect($shellSheet.get()).toBeNull())
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
+    expect($shellSheet.get()).toBeNull()
+  })
+
+  it('closes the tablet sidebar sheet after opening a chat', async () => {
+    $widthClass.set('medium')
+    renderPage()
+    await screen.findByText('Pick a chat or room on the left to open it here.')
+    expect($shellSheet.get()).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
     expect($shellSheet.get()).toBe('page')
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
     expect($shellSheet.get()).toBeNull()
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 })

@@ -34,6 +34,7 @@ import { usePageSidebarOpen } from '../../overlays/page-sidebar'
 import { $widthClass } from '../../redesign/breakpoints'
 import { sessionRoute } from '../../routes'
 import { $routineSelection, selectRoutine } from '../../routines/routines-store'
+import { $shellSheet, openShellSheet } from '../../shell/shell-sheet'
 
 import { SimplifiedGlobalNav } from './simplified-global-nav'
 const CONNECTIONS = connectionsCopy('en').page.title
@@ -54,6 +55,8 @@ afterEach(() => {
   $updateStatus.set(null)
   resetUpdateApplyState()
   $updateOverlayOpen.set(false)
+  $shellSheet.set(null)
+  $widthClass.set('wide')
 })
 
 /** A page that owns a sidebar panel (Agents, Schedules, Settings) is on screen. */
@@ -301,22 +304,25 @@ describe('the open destination folds its own panel (Figma 1054:20985 / 1054:2166
     )
   }
 
-  it.each([en.simplifiedAgents.library, en.profiles.title])('keeps a hidden chat list hidden after a trip to %s and back', label => {
-    $widthClass.set('wide')
-    mountRouted('/')
-    const chats = screen.getByRole('button', { name: 'Chats' })
+  it.each([en.simplifiedAgents.library, en.profiles.title])(
+    'keeps a hidden chat list hidden after a trip to %s and back',
+    label => {
+      $widthClass.set('wide')
+      mountRouted('/')
+      const chats = screen.getByRole('button', { name: 'Chats' })
 
-    fireEvent.click(chats)
-    expect($sidebarOpen.get()).toBe(false)
+      fireEvent.click(chats)
+      expect($sidebarOpen.get()).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: label }))
-    expect(screen.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page')
-    fireEvent.click(chats)
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(screen.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page')
+      fireEvent.click(chats)
 
-    expect(chats.getAttribute('aria-current')).toBe('page')
-    expect($sidebarOpen.get()).toBe(false)
-    expect(chats.getAttribute('aria-expanded')).toBe('false')
-  })
+      expect(chats.getAttribute('aria-current')).toBe('page')
+      expect($sidebarOpen.get()).toBe(false)
+      expect(chats.getAttribute('aria-expanded')).toBe('false')
+    }
+  )
 
   it.each([
     ['hidden', false],
@@ -371,6 +377,36 @@ describe('the open destination folds its own panel (Figma 1054:20985 / 1054:2166
     expect($sidebarOpen.get()).toBe(true)
     expect(workspaces.getAttribute('aria-expanded')).toBe('true')
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('toggles the Workspaces page sheet from its rail button on tablet widths', () => {
+    $widthClass.set('medium')
+    const navigate = mount('/workspaces', <PanelPage />)
+    const workspaces = screen.getByRole('button', { name: 'Workspaces' })
+
+    expect(workspaces.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(workspaces)
+    expect($shellSheet.get()).toBe('page')
+    expect(workspaces.getAttribute('aria-expanded')).toBe('true')
+    expect($sidebarOpen.get()).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+
+    fireEvent.click(workspaces)
+    expect($shellSheet.get()).toBeNull()
+    expect(workspaces.getAttribute('aria-expanded')).toBe('false')
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('does not offer a panel toggle for the pinned compact Workspaces sidebar', () => {
+    $widthClass.set('compact')
+    const navigate = mount('/workspaces', <PanelPage />)
+    const workspaces = screen.getByRole('button', { name: 'Workspaces' })
+
+    expect(workspaces.hasAttribute('aria-expanded')).toBe(false)
+    act(() => openShellSheet('nav'))
+    fireEvent.click(workspaces)
+    expect($shellSheet.get()).toBeNull()
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ route: '/workspaces' }))
   })
 })
 

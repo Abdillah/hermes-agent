@@ -403,6 +403,12 @@
   border-inline-end: 1px solid var(--portal-stroke-divider);
 }
 
+/* Chats puts 24px between its title and first row (12px head padding + 12px list gap). The generic
+   page panel's 36px head margin reserves a second start row's slot; Workspaces has none now. */
+:root[data-shell='portal'] .workspaces-page .page-sidebar-panel .page-sidebar-head {
+  margin: 0;
+}
+
 @media (min-width: 1024px) {
   :root[data-shell='portal']
     .workspaces-page:has(> [data-page-surface] > .page-sidebar-panel)
@@ -662,19 +668,64 @@
   font-weight: var(--portal-weight-semibold);
 }
 
+/* Chats list rows (portal-sidebar.css): 40px / 32px Compact, a 6px chat-radius pill, quiet chat ink
+   at rest and a brand-selected fill tracing the row; the fill is inset half the chat gap so
+   neighbouring rows keep their 4px seam. */
+:root[data-shell='portal'] .workspaces-chat-group,
+:root[data-shell='portal'] .workspaces-rooms {
+  gap: 0;
+}
+
 :root[data-shell='portal'] .workspaces-row {
-  min-height: calc(var(--portal-row-panel) - 2 * var(--portal-row-trim, 0px));
-  gap: 0.625rem;
-  padding-block: calc(0.5rem - var(--portal-row-trim, 0px));
-  border-radius: var(--portal-radius-control);
+  position: relative;
+  isolation: isolate;
+  min-height: var(--portal-sidebar-chat-row);
+  gap: var(--portal-sidebar-chat-dot-gap);
+  padding-block: 0;
+  padding-inline: var(--portal-sidebar-chat-start) var(--portal-sidebar-chat-end);
+  border-radius: var(--portal-sidebar-chat-radius);
+  color: var(--portal-sidebar-chat-ink);
+  line-height: var(--portal-sidebar-row-line);
 }
 
-:root[data-shell='portal'] .workspaces-row:not(.workspaces-row-ghost):hover {
-  background: var(--portal-surface-row-hover);
+/* Two-line chat rows match Chats' preview rows: 0.375rem taller than the one-line pitch. */
+:root[data-shell='portal'] .workspaces-row[data-preview] {
+  min-height: calc(var(--portal-sidebar-chat-row) + 0.375rem);
 }
 
+:root[data-shell='portal'] .workspaces-row::before,
+:root[data-shell='portal'] .workspaces-row::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--portal-sidebar-chat-fill-gap) / 2) 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--portal-motion-base) ease-in-out;
+}
+
+:root[data-shell='portal'] .workspaces-row::before {
+  background: var(--portal-sidebar-hover);
+}
+
+:root[data-shell='portal'] .workspaces-row::after {
+  background: var(--portal-sidebar-row-selected);
+}
+
+:root[data-shell='portal'] .workspaces-row:not(.workspaces-row-ghost):hover::before,
+:root[data-shell='portal'] .workspaces-row:has(.workspaces-row-title:focus-visible)::before {
+  opacity: 1;
+}
+
+:root[data-shell='portal'] .workspaces-row[data-current]::after {
+  opacity: 1;
+  box-shadow: var(--portal-sidebar-row-selected-shadow);
+}
+
+:root[data-shell='portal'] .workspaces-row:not(.workspaces-row-ghost):is(:hover, :has(:focus-visible)),
 :root[data-shell='portal'] .workspaces-row[data-current] {
-  background: var(--portal-surface-selected);
+  color: var(--portal-sidebar-row-selected-ink);
 }
 
 :root[data-shell='portal'] .workspaces-row-ghost {
@@ -683,15 +734,60 @@
 }
 
 :root[data-shell='portal'] .workspaces-row-title {
-  color: var(--portal-text-primary);
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.0625rem;
+  overflow: hidden;
+  color: inherit;
   font-family: var(--portal-font-body);
   font-size: var(--portal-type-ui-size);
-  line-height: 1.4;
+  font-weight: var(--portal-sidebar-row-weight);
+  line-height: var(--portal-sidebar-row-line);
+  text-align: start;
+  white-space: normal;
+}
+
+:root[data-shell='portal'] .workspaces-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-shell='portal'] .workspaces-row-title .workspaces-row-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--portal-sidebar-meta);
+  font-family: var(--portal-font-body);
+  font-size: var(--portal-sidebar-caption);
+  letter-spacing: var(--portal-tracking-ui);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-shell='portal'] .workspaces-row-title:hover {
+  text-decoration: none;
+}
+
+:root[data-shell='portal'] .workspaces-row[data-current] .workspaces-row-title {
+  font-weight: var(--portal-weight-semibold);
 }
 
 :root[data-shell='portal'] .workspaces-row-title:focus-visible {
   outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
   outline-offset: var(--portal-focus-ring-offset);
+}
+
+:root[data-shell='portal'] .workspaces-row-meta {
+  color: var(--portal-sidebar-meta);
+  font-family: var(--portal-font-body);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--portal-sidebar-label-line);
 }
 
 :root[data-shell='portal'] .workspaces-row-id {
@@ -702,8 +798,10 @@
 }
 
 :root[data-shell='portal'] .workspaces-dot {
-  background: transparent;
-  border-color: var(--portal-stroke-strong);
+  width: var(--portal-sidebar-dot);
+  height: var(--portal-sidebar-dot);
+  border: 0;
+  background: var(--portal-sidebar-dot-ink);
 }
 
 :root[data-shell='portal'] .workspaces-dot[data-tone='unread'] {
@@ -842,5 +940,41 @@
     inset-inline-end: 0;
     width: min(20rem, calc(100% - 2rem));
     box-shadow: var(--portal-shadow-floating);
+  }
+}
+
+/* Compact (breakpoints.ts: max-width 639.98px): no rail column exists to toggle a panel, so the
+   Workspaces sidebar is never hideable. It rides in the page flow above the center instead of
+   opening as the generic page sheet; tablet and desktop keep the rail-controlled panel. */
+@media (max-width: 639.98px) {
+  :root[data-shell='portal'] .workspaces-page {
+    flex-direction: column;
+  }
+
+  :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
+    position: relative;
+    z-index: auto;
+    inset: auto;
+    inset-block: auto;
+    inset-inline-start: auto;
+    width: 100%;
+    max-height: min(42dvh, 24rem);
+    flex: none;
+    gap: 0.75rem;
+    padding: 0.75rem var(--portal-frame-inset);
+    overflow: hidden;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--portal-stroke-divider);
+    border-start-start-radius: 0;
+    background: var(--portal-sidebar-background);
+    box-shadow: none;
+  }
+
+  :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel .page-sidebar-head {
+    margin: 0;
+  }
+
+  :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel .page-sidebar-scroll {
+    overscroll-behavior: contain;
   }
 }
