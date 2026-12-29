@@ -38,9 +38,10 @@ import { $botMeta, $lastRoster } from '@/plugins/hermes-bots/data'
 import { $groupChats, $groupChatWorkspace } from '@/plugins/hermes-bots/group-chat'
 import { disbandGroupChat, openGroupChat } from '@/plugins/hermes-bots/group-chat-view'
 import { groupChatMemberBots, groupChatNames } from '@/plugins/hermes-bots/group-membership'
+import { toggleGroupChatPinned } from '@/plugins/hermes-bots/group-pin'
 import { useBots } from '@/plugins/hermes-bots/i18n'
 import type { RosterRow } from '@/plugins/hermes-bots/types'
-import { $portalGroupChatsSectionOpen } from '@/store/agent-sidebar-preferences'
+import { $portalGroupChatsSectionOpen, $portalPinnedGroupChats } from '@/store/agent-sidebar-preferences'
 import { confirm } from '@/store/confirm'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
@@ -205,10 +206,12 @@ interface GroupChatRowActionsProps {
   label: string
   onDisband: () => void
   onOpen: () => void
+  onTogglePin: () => void
+  pinned: boolean
 }
 
-/** The hover `…` menu both kinds of Group chat row carry: Open, then the destructive end action. */
-function GroupChatRowActions({ label, onDisband, onOpen }: GroupChatRowActionsProps) {
+/** The hover `…` menu both kinds of Group chat row carry: Open, Pin, then the destructive end action. */
+function GroupChatRowActions({ label, onDisband, onOpen, onTogglePin, pinned }: GroupChatRowActionsProps) {
   const b = useBots()
 
   return (
@@ -226,6 +229,7 @@ function GroupChatRowActions({ label, onDisband, onOpen }: GroupChatRowActionsPr
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onOpen}>{b.canonical.openGroup}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onTogglePin}>{pinned ? b.group.unpinGroup : b.group.pinGroup}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onDisband} variant="destructive">
           {b.group.disbandAction}
@@ -242,28 +246,49 @@ interface LegacyGroupChatRowProps {
   members: RosterRow[]
   onDisband: () => void
   onOpen: () => void
+  onTogglePin: () => void
+  pinned: boolean
 }
 
 /** A Desktop-driven group chat: the same row, hover menu and right-click menu as a gateway room. */
-function LegacyGroupChatRow({ active, group, label, members, onDisband, onOpen }: LegacyGroupChatRowProps) {
+function LegacyGroupChatRow({
+  active,
+  group,
+  label,
+  members,
+  onDisband,
+  onOpen,
+  onTogglePin,
+  pinned
+}: LegacyGroupChatRowProps) {
   const b = useBots()
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div className="portal-session-item" data-actions="">
+        <div className="portal-session-item" data-actions="" data-pinned={pinned ? '' : undefined}>
           <RowButton aria-current={active ? 'page' : undefined} className="portal-session-row" onClick={onOpen}>
             <Codicon className="portal-group-icon" name="organization" />
-            <span className="portal-session-title">{group}</span>
+            <span className="portal-session-title">
+              {pinned && <Codicon aria-hidden className="portal-pinned-icon" name="pinned" />}
+              {group}
+            </span>
             <span className="portal-session-meta" data-slot="group-chat-meta">
               {b.group.memberCount(members.length)}
             </span>
           </RowButton>
-          <GroupChatRowActions label={label} onDisband={onDisband} onOpen={onOpen} />
+          <GroupChatRowActions
+            label={label}
+            onDisband={onDisband}
+            onOpen={onOpen}
+            onTogglePin={onTogglePin}
+            pinned={pinned}
+          />
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onSelect={onOpen}>{b.canonical.openGroup}</ContextMenuItem>
+        <ContextMenuItem onSelect={onTogglePin}>{pinned ? b.group.unpinGroup : b.group.pinGroup}</ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={onDisband} variant="destructive">
           {b.group.disbandAction}
@@ -286,6 +311,8 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
   const labels = useCanonicalGroupLabels()
   const roster = useStore($lastRoster)
   const meta = useStore($botMeta)
+  const rooms = useStore($groupChats)
+  const pinnedKeys = useStore($portalPinnedGroupChats)
   const active = useStore($groupChatWorkspace)
   const open = useStore($portalGroupChatsSectionOpen)
   const { names, rooms: visibleGatewayRooms } = matches
@@ -293,6 +320,36 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
   if (visibleGatewayRooms.length + names.length === 0) {
     return null
   }
+
+  const toggleGatewayPin = (room: GatewayGroupRoom) => {
+    const pinned = !pinnedKeys.includes(room.key)
+    $portalPinnedGroupChats.set(pinned ? [...pinnedKeys, room.key] : pinnedKeys.filter(key => key !== room.key))
+    host.notify({ kind: 'info', message: pinned ? b.group.groupPinned(room.name) : b.group.groupUnpinned(room.name) })
+  }
+
+  const toggleLegacyPin = (name: string) => {
+    const pinned = toggleGroupChatPinned(name)
+
+    if (pinned !== null) {
+      host.notify({ kind: 'info', message: pinned ? b.group.groupPinned(name) : b.group.groupUnpinned(name) })
+    }
+  }
+
+  const rows = [
+    ...visibleGatewayRooms.map(room => ({
+      key: `canonical:${room.key}`,
+      kind: 'canonical' as const,
+      pinned: pinnedKeys.includes(room.key),
+      room
+    })),
+    ...names.map(name => ({
+      key: `legacy:${name}`,
+      kind: 'legacy' as const,
+      members: groupChatMemberBots(name, roster, meta),
+      name,
+      pinned: Boolean(rooms[name]?.pinned)
+    }))
+  ].sort((a, b) => Number(b.pinned) - Number(a.pinned))
 
   // The shell-level confirm() host owns the question: this section lives in the
   // sidebar, which unmounts at the narrow breakpoint, and a locally-mounted
@@ -340,35 +397,42 @@ export function PortalGroupChats({ matches }: { matches: GroupChatMatches }) {
       />
       {open && (
         <FadeScroll className="portal-section-scroll" maxHeight="12rem">
-          {visibleGatewayRooms.map(room => (
-            <div className="portal-session-item" data-actions="" key={room.key}>
-              <CanonicalGroupRow
-                active={active === room.key}
-                onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(room), 'key')}
-                room={room}
-              />
-              <GroupChatRowActions
-                label={t.sidebar.row.sessionActions}
-                onDisband={() => requestDisband({ kind: 'canonical', room })}
-                onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(room), 'key')}
-              />
-            </div>
-          ))}
-          {names.map(name => {
-            const members = groupChatMemberBots(name, roster, meta)
-
-            return (
+          {rows.map(row =>
+            row.kind === 'canonical' ? (
+              <div
+                className="portal-session-item"
+                data-actions=""
+                data-pinned={row.pinned ? '' : undefined}
+                key={row.key}
+              >
+                <CanonicalGroupRow
+                  active={active === row.room.key}
+                  onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(row.room), 'key')}
+                  pinned={row.pinned}
+                  room={row.room}
+                />
+                <GroupChatRowActions
+                  label={t.sidebar.row.sessionActions}
+                  onDisband={() => requestDisband({ kind: 'canonical', room: row.room })}
+                  onOpen={() => openGroupChatForUser(bindGatewayGroupRoom(row.room), 'key')}
+                  onTogglePin={() => toggleGatewayPin(row.room)}
+                  pinned={row.pinned}
+                />
+              </div>
+            ) : (
               <LegacyGroupChatRow
-                active={active === name}
-                group={name}
-                key={name}
+                active={active === row.name}
+                group={row.name}
+                key={row.key}
                 label={t.sidebar.row.sessionActions}
-                members={members}
-                onDisband={() => requestDisband({ kind: 'legacy', members, name })}
-                onOpen={() => openGroupChatForUser(name, 'name')}
+                members={row.members}
+                onDisband={() => requestDisband({ kind: 'legacy', members: row.members, name: row.name })}
+                onOpen={() => openGroupChatForUser(row.name, 'name')}
+                onTogglePin={() => toggleLegacyPin(row.name)}
+                pinned={row.pinned}
               />
             )
-          })}
+          )}
         </FadeScroll>
       )}
     </section>

@@ -26,13 +26,14 @@ import { rowAge } from './row-age'
 interface CanonicalGroupRowProps {
   active: boolean
   onOpen: () => void
+  pinned?: boolean
   room: GatewayGroupRoom
 }
 
 /** One gateway Group Chat in the Bots roster. Same shape as a Desktop group
  *  row (tile, name, age, member line) so the two kinds read as one list; the
  *  live state is whatever an open view of the room last published. */
-export function CanonicalGroupRow({ active, onOpen, room }: CanonicalGroupRowProps) {
+export function CanonicalGroupRow({ active, onOpen, pinned = false, room }: CanonicalGroupRowProps) {
   const { t } = useI18n()
   const labels = useCanonicalGroupLabels()
   const { group } = useBots()
@@ -74,7 +75,10 @@ export function CanonicalGroupRow({ active, onOpen, room }: CanonicalGroupRowPro
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{room.name}</span>
+                <span className="min-w-0 flex-1 truncate text-[0.8125rem]">
+                  {pinned ? <Codicon aria-hidden className="portal-pinned-icon" name="pinned" /> : null}
+                  {room.name}
+                </span>
                 {state || room.updatedAt ? (
                   <span className="inline-flex shrink-0 items-center gap-1.5" data-slot="canonical-group-meta">
                     {state ? (

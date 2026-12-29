@@ -26,7 +26,6 @@ const AGENT_CARD_CHROME_PX = 69
 const COLLAPSED_AGENT_PX = 63
 const MACHINE_HEADER_PX = 40
 const SECTION_HEADER_PX = 36
-const EMPTY_PINNED_PX = 56
 const BOT_SCREEN_ROW_PX = 156
 const SAFETY_BUFFER_PX = 8
 
@@ -34,14 +33,13 @@ export interface AgentChatBudgetInput {
   /** Measured height of the sidebar's scrollable sections container (px). 0 falls back to AGENT_CHAT_CAP. */
   availableHeight: number
   /** Direct measured height of the Agents scroll viewport (`.portal-section-scroll`), when mounted.
-   *  When > 0, replaces Pinned/Group-chat chrome estimation with the exact live viewport height. */
+   *  When > 0, replaces Group-chat chrome estimation with the exact live viewport height. */
   agentsViewportHeight?: number
   /** Exact measured extra chrome inside open agents (e.g. visible Bot Screen thumbnails, px). */
   extraChromePx?: number
   /** Compact sidebar density (32px rows instead of 40px), fitting more chats before folding. */
   compact?: boolean
-  /** Fixed non-agent rows above the agent list (pinned chats + group chats + their section headers). */
-  pinnedRows: number
+  /** Fixed non-agent rows above the agent list (group chats + their section header). */
   groupRows: number
   machineCount: number
   collapsedAgentCount: number
@@ -79,10 +77,9 @@ function computeUsableAgentPx(input: AgentChatBudgetInput): number {
     return input.agentsViewportHeight! - perAgentChromePx
   }
 
-  const pinnedPx = input.pinnedRows > 0 ? SECTION_HEADER_PX + input.pinnedRows * rowPx : EMPTY_PINNED_PX
   const groupPx = input.groupRows > 0 ? SECTION_HEADER_PX + input.groupRows * rowPx : 0
 
-  return input.availableHeight - pinnedPx - groupPx - SECTION_HEADER_PX - perAgentChromePx
+  return input.availableHeight - groupPx - SECTION_HEADER_PX - perAgentChromePx
 }
 
 /**

@@ -73,7 +73,7 @@ import {
 import { routineNeedsAttention } from '../../routines/routine-model'
 import { useRoutinesCopy } from '../../routines/routines-copy'
 import { selectRoutine } from '../../routines/routines-store'
-import { $openSheet, closeOpenSheet } from '../../shell/shell-sheet'
+import { $openSheet } from '../../shell/shell-sheet'
 import type { SidebarNavItem } from '../../types'
 import { useWorkspacesCopy } from '../../workspaces/workspaces-copy'
 
@@ -104,8 +104,7 @@ interface PanelToggle {
 function usePanelToggle(): (area: string, active: boolean) => null | PanelToggle {
   const { t } = useI18n()
   const sidebarOpen = useStore($sidebarOpen)
-  const widthClass = useStore($widthClass)
-  const wide = widthClass === 'wide'
+  const wide = useStore($widthClass) === 'wide'
   const sheet = useStore($openSheet)
   const pageHasSidebar = useStore($pageHasSidebar)
   const copy = t.simplifiedAgents
@@ -122,12 +121,6 @@ function usePanelToggle(): (area: string, active: boolean) => null | PanelToggle
     }
 
     if (!PANEL_AREAS.has(area) || !pageHasSidebar) {
-      return null
-    }
-
-    // Compact Workspaces pins its sidebar in the page; its rail item navigates (and closes the nav
-    // sheet) instead of offering a panel hide.
-    if (area === 'workspaces' && widthClass === 'compact') {
       return null
     }
 
@@ -183,8 +176,8 @@ function RailButton({
       return
     }
 
-    // Arriving never reopens a panel the user folded away: hiding the chat list is this window's
-    // choice and survives a trip through any other page; only the open destination's button folds it.
+    // The navigation surface owns any arrival default (Chats and Workspaces reopen their sidebar on
+    // a rail switch); this button only folds the destination it is already on.
     onNavigate()
   }
 
@@ -497,7 +490,7 @@ function useGlobalNavResize() {
     }
   }, [collapsed, effectiveWidth])
 
-  // `[` toggles the global nav sidebar between collapsed (80px) and remembered expanded width (§4).
+  // `[` toggles the global nav sidebar between collapsed (55px) and remembered expanded width (§4).
   // Capture phase runs ahead of chat type-to-focus in use-keybinds.ts so `[` works on Chat too.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -518,9 +511,7 @@ function useGlobalNavResize() {
       }
 
       if (
-        document.querySelector(
-          '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [aria-modal="true"]'
-        ) !== null
+        document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [aria-modal="true"]') !== null
       ) {
         return
       }
@@ -793,7 +784,7 @@ function useGlobalNavResize() {
 }
 
 /** The redesign's global nav sidebar (HADESK-265 / Figma 2660:22050, HADESK-326): a 200px default
- *  labelled sidebar that resizes 200–240px and collapses to an 80px icon strip, one row tree at
+ *  labelled sidebar that resizes 200–240px and collapses to a 55px icon strip, one row tree at
  *  every width so the glyphs and their labels interpolate instead of swapping. */
 export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavProps) {
   const { t } = useI18n()
@@ -987,9 +978,6 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
       onNavigate={() => {
         RAIL_LANDINGS[item.area]?.()
         onNavigate(item)
-        if (compact) {
-          closeOpenSheet()
-        }
       }}
       panel={panelFor(item.area, item.active)}
       spot={item.spot}
@@ -1032,7 +1020,10 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
         </Tip>
       </div>
       <div
-        className={cn('portal-rail-group', pluginItems.length > 0 ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto')}
+        className={cn(
+          'portal-rail-group',
+          pluginItems.length > 0 ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'
+        )}
         data-slot="rail-core"
       >
         {primaryItems.map(renderRailItem)}
@@ -1065,10 +1056,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
           aria-orientation="vertical"
           aria-valuemax={GLOBAL_NAV_MAX_WIDTH}
           aria-valuemin={GLOBAL_NAV_COLLAPSED_WIDTH}
-          aria-valuenow={Math.min(
-            GLOBAL_NAV_MAX_WIDTH,
-            Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth))
-          )}
+          aria-valuenow={Math.min(GLOBAL_NAV_MAX_WIDTH, Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth)))}
           aria-valuetext={ariaValueText}
           className="portal-nav-resize-handle"
           data-slot="global-nav-resize-handle"

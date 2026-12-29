@@ -50,6 +50,7 @@ export function PageToolbar({
   const simple = useStore($interfaceMode) === 'simple'
   const compact = width === 'compact'
   const menuSheet = hasSidebar ? 'page' : 'nav'
+  const menuOpen = hasSidebar ? sheet === 'page' || (compact && sheet === 'nav') : sheet === 'nav'
   // Wide: a folded panel comes back the way the chat sidebar does: Simple's floating button at the
   // stage corner, Advanced's band toggle, ⌘B in both. Below wide the panel is a sheet; a compact page
   // without one still needs its destinations.
@@ -91,7 +92,7 @@ export function PageToolbar({
           placement="toolbar"
         >
           <Button
-            aria-expanded={width === 'wide' ? undefined : sheet === menuSheet}
+            aria-expanded={width === 'wide' ? undefined : menuOpen}
             aria-label={t.titlebar.showSidebar}
             className="portal-chrome-button [-webkit-app-region:no-drag]"
             onClick={() => (width === 'wide' ? toggleSidebarOpen() : toggleShellSheet(menuSheet))}

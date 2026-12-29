@@ -108,7 +108,6 @@ function renderProjectList(opts: {
       allAgentSessionsById: new Map(),
       archivedIds: new Set(),
       backendEntry: portalProjectSessionsEntry(project, owner, cache, $portalLocalProjectSessions.get()),
-      isPinned: () => false,
       loadedProjectSessions: [],
       owner,
       project,

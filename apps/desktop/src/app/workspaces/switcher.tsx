@@ -84,20 +84,31 @@ export function WorkspaceSwitcher({ copy, entries, loading, onNew, onSelect, sel
         <Button
           aria-busy={loading || undefined}
           aria-label={triggerLabel}
-          className="workspaces-switcher-trigger"
+          className="h-9 w-full min-w-0 justify-start gap-2 rounded-[var(--portal-radius-control)] px-2.5 text-[length:var(--portal-type-ui-size)] font-medium text-(--portal-text-primary) hover:bg-(--portal-sidebar-hover)"
           size="sm"
           type="button"
           variant="ghost"
         >
           <Codicon aria-hidden name="folder-library" size="0.875rem" />
-          <span className="workspaces-switcher-name">{selected?.workspace.name ?? (loading ? '…' : copy.title)}</span>
-          {selected && <span className="workspaces-switcher-device">{selected.authority.deviceLabel}</span>}
-          <Codicon aria-hidden className="workspaces-switcher-chevron" name="chevron-down" size="0.75rem" />
+          <span className="min-w-0 truncate">{selected?.workspace.name ?? (loading ? '…' : copy.title)}</span>
+          {selected && (
+            <span className="min-w-0 truncate text-[length:var(--portal-type-meta-size)] font-normal text-(--portal-text-tertiary)">
+              {selected.authority.deviceLabel}
+            </span>
+          )}
+          <Codicon
+            aria-hidden
+            className="ms-auto shrink-0 text-(--portal-text-tertiary)"
+            name="chevron-down"
+            size="0.75rem"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className={searchable ? 'workspaces-switcher-menu w-64 overflow-hidden p-0' : 'workspaces-switcher-menu'}
+        className={
+          searchable ? 'min-w-[13rem] max-w-[20rem] w-64 overflow-hidden p-0' : 'min-w-[13rem] max-w-[20rem]'
+        }
         collisionPadding={8}
         side="bottom"
       >
@@ -112,20 +123,22 @@ export function WorkspaceSwitcher({ copy, entries, loading, onNew, onSelect, sel
             <DropdownMenuSeparator className="m-0" />
           </>
         )}
-        <div className={searchable ? 'workspaces-switcher-scroll' : undefined} ref={listRef}>
+        <div className={searchable ? 'max-h-[min(18rem,50vh)] overflow-y-auto' : undefined} ref={listRef}>
           <DropdownMenuRadioGroup onValueChange={choose} value={selected?.key ?? ''}>
             {groups.map(group => (
               <DropdownMenuGroup key={group.key}>
-                <DropdownMenuLabel className="workspaces-switcher-group">{group.label}</DropdownMenuLabel>
+                <DropdownMenuLabel className="[font-family:var(--portal-font-body)] text-[length:var(--portal-type-caption-size)] uppercase tracking-[var(--portal-tracking-caption)] text-(--portal-text-tertiary)">
+                  {group.label}
+                </DropdownMenuLabel>
                 {group.entries.map(entry => (
                   <DropdownMenuRadioItem
                     aria-label={entry.workspace.name}
-                    className="workspaces-switcher-item"
+                    className="gap-2"
                     key={entry.key}
                     textValue={`${entry.workspace.name} ${entry.authority.deviceLabel}`}
                     value={entry.key}
                   >
-                    <span className="workspaces-switcher-item-name">{entry.workspace.name}</span>
+                    <span className="min-w-0 truncate">{entry.workspace.name}</span>
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuGroup>
@@ -134,7 +147,7 @@ export function WorkspaceSwitcher({ copy, entries, loading, onNew, onSelect, sel
         </div>
         <DropdownMenuSeparator className="m-0" />
         <DropdownMenuItem
-          className="workspaces-switcher-new"
+          className="gap-2"
           onSelect={() => {
             setOpen(false)
             onNew()

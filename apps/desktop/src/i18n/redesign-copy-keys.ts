@@ -21,7 +21,6 @@ import { agentCapabilityCopy } from '@/app/capabilities/ui/agent-capability-copy
 import { chatItemsCopy } from '@/app/chat/items/chat-items-copy'
 import { hiddenAgentCopy } from '@/app/chat/sidebar/hidden-agent-copy'
 import { portalBranchCopyFor } from '@/app/chat/sidebar/portal/portal-branch-copy'
-import { pinnedEmptyCopy } from '@/app/chat/sidebar/portal/portal-pinned-empty'
 import { portalProjectsCopy } from '@/app/chat/sidebar/portal/portal-projects-copy'
 import { newSessionCopy } from '@/app/chat/sidebar/simplified-new-session-copy'
 import { discoveryCopy } from '@/app/discovery/discovery-copy'
@@ -73,7 +72,6 @@ export const REDESIGN_COPY_MODULES: readonly RedesignCopy<unknown>[] = [
   newSessionCopy,
   overviewActionsCopy,
   pageFrameCopy,
-  pinnedEmptyCopy,
   portalBranchCopyFor,
   portalProjectsCopy,
   portalStatusBarCopy,

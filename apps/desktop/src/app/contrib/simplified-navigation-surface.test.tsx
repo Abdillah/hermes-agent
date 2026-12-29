@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { $widthClass } from '@/app/redesign/breakpoints'
+import { $shellSheet } from '@/app/shell/shell-sheet'
 import { group, split } from '@/components/pane-shell/tree/model'
 import {
   $hiddenStripTabs,
@@ -52,6 +54,8 @@ function mount(route = '/') {
 beforeEach(() => {
   isAuxiliaryWindow.mockReturnValue(false)
   $shellChoice.set(true)
+  $widthClass.set('wide')
+  $shellSheet.set(null)
   $hiddenStripTabs.set(new Set())
   $hiddenTreePanes.set(new Set())
   $routeCollapsedPanes.set(new Set())
@@ -63,6 +67,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   $shellChoice.set(false)
+  $widthClass.set('wide')
+  $shellSheet.set(null)
   $hiddenStripTabs.set(new Set())
   $hiddenTreePanes.set(new Set())
   $routeCollapsedPanes.set(new Set())
@@ -71,7 +77,7 @@ afterEach(() => {
   setSidebarOpen(true)
 })
 
-it('keeps global navigation while the sidebar is closed, and picking Chats from a page leaves it folded', () => {
+it('keeps global navigation while the sidebar is closed, and reopens it on a rail switch to Chats or Workspaces', () => {
   mount()
   act(() => setSidebarOpen(false))
   expect(screen.getByRole('navigation', { name: 'Hermes' })).toBeTruthy()
@@ -79,10 +85,22 @@ it('keeps global navigation while the sidebar is closed, and picking Chats from 
   fireEvent.click(screen.getByRole('button', { name: 'Hermes Market' }))
   expect($routeCollapsedPanes.get().has('sessions')).toBe(true)
   expect($sidebarOpen.get()).toBe(false)
-  fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
-  // Back on Chats the route stops collapsing the pane; the user's own fold still stands.
-  expect($routeCollapsedPanes.get().has('sessions')).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Workspaces' }))
+  expect($sidebarOpen.get()).toBe(true)
+  act(() => setSidebarOpen(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Hermes Market' }))
   expect($sidebarOpen.get()).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Chats' }))
+  // Back on Chats the route stops collapsing the pane and the sidebar opens by default.
+  expect($routeCollapsedPanes.get().has('sessions')).toBe(false)
+  expect($sidebarOpen.get()).toBe(true)
+})
+
+it('opens the Workspaces page sheet by default when its rail is picked below wide', async () => {
+  $widthClass.set('medium')
+  mount('/capabilities')
+  fireEvent.click(screen.getByRole('button', { name: 'Workspaces' }))
+  await waitFor(() => expect($shellSheet.get()).toBe('page'))
 })
 
 it('renders no global navigation rail in a popped-out chat or subagent watch window', () => {

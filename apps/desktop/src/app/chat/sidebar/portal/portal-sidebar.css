@@ -35,8 +35,7 @@
 }
 
 /* Blocks that are neither rows nor the New chat slab sit on the text inset. */
-.portal-sidebar-content > :is(.portal-sidebar-empty, p, [role='alert']),
-.portal-sidebar [data-slot='pinned-empty'] {
+.portal-sidebar-content > :is(.portal-sidebar-empty, p, [role='alert']) {
   margin-inline: var(--portal-sidebar-bleed);
 }
 
@@ -207,11 +206,18 @@
 }
 
 :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main {
-  flex: 1;
+  flex: 0 0 auto;
   min-width: 0;
   justify-content: flex-start;
   gap: var(--portal-sidebar-action-gap);
   padding-inline: var(--portal-sidebar-action-pad);
+}
+
+/* With no scope picker the one action owns the row. */
+:is(.portal-sidebar, .workspaces-new-chat)
+  .portal-new-session:not(:has(.portal-new-session-picker))
+  > .portal-new-session-main {
+  flex: 1;
 }
 
 :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main .portal-new-session-icon {
@@ -253,12 +259,12 @@
 }
 
 :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-picker {
-  flex-shrink: 1;
+  flex: 1 1 0%;
   min-width: 0;
-  max-width: 60%;
+  justify-content: flex-start;
   gap: 0.25rem;
-  padding-inline: 0.625rem var(--portal-sidebar-action-pad);
-  border-inline-start: 1px solid var(--portal-sidebar-action-rim);
+  padding-inline: var(--portal-sidebar-action-pad) 0.5rem;
+  border-inline-end: 1px solid var(--portal-sidebar-action-rim);
 }
 
 /* The scope switcher's current agent (+ machine where the row has room for it). */
@@ -295,6 +301,43 @@
 
 .portal-new-session-picker[data-state='open'] .portal-section-chevron {
   transform: rotate(180deg);
+}
+
+/* Compact (breakpoints.ts: max-width 639.98px): New chat is an icon-only brand button to the right
+   of the scope filter, so the row keeps both actions without squeezing the filter label. */
+@media (max-width: 639.98px) {
+  :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > .portal-new-session-main {
+    width: var(--portal-row-panel);
+    min-width: var(--portal-row-panel);
+    flex: 0 0 var(--portal-row-panel);
+    justify-content: center;
+    padding-inline: 0;
+    background-color: var(--portal-surface-brand);
+    border-radius: var(--portal-radius-control);
+    color: var(--portal-text-on-brand);
+  }
+
+  :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session > .portal-new-session-main:is(:hover, :focus-visible) {
+    background-color: var(--portal-surface-brand-hover);
+    color: var(--portal-text-on-brand);
+  }
+
+  :is(.portal-sidebar, .workspaces-new-chat)
+    .portal-new-session
+    > .portal-new-session-main:is(:active, [data-state='open']) {
+    background-color: var(--portal-surface-brand-pressed);
+    color: var(--portal-text-on-brand);
+  }
+
+  :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main .portal-new-session-label,
+  :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-main .portal-kbd {
+    display: none;
+  }
+
+  :is(.portal-sidebar, .workspaces-new-chat) .portal-new-session-picker {
+    border-inline-end: 0;
+    padding-inline-end: 0.5rem;
+  }
 }
 
 /* Picker rows; the floating surface itself belongs to the shared menu styling. */
@@ -447,139 +490,9 @@
   flex-direction: column;
 }
 
-.portal-sidebar [data-slot='pinned-section'][data-open='true'] {
-  position: relative;
-  flex: 0 1 auto;
-  max-height: 45%;
-}
-
-/* Pinned ↔ Agents sash: an 8px strip centred in the section gap under Pinned. The hairline only
-   shows on hover, focus or drag, so the resting sidebar looks unchanged. */
-.portal-sidebar .portal-pinned-resize {
-  position: absolute;
-  z-index: 1;
-  inset-inline: 0;
-  bottom: calc(-0.5 * var(--portal-sidebar-section-gap) - 0.25rem);
-  height: 0.5rem;
-  cursor: row-resize;
-  /* A vertical touch drag belongs to the strip, not to the page's pan. */
-  touch-action: none;
-  -webkit-app-region: no-drag;
-}
-
-.portal-sidebar .portal-pinned-resize::after {
-  position: absolute;
-  inset-inline: var(--portal-sidebar-bleed, 0.75rem);
-  top: 50%;
-  height: 1px;
-  background: var(--ui-stroke-tertiary);
-  content: '';
-  opacity: 0;
-  transform: translateY(-50%);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .portal-sidebar .portal-pinned-resize::after {
-    transition: opacity var(--portal-motion-fast) var(--portal-ease);
-  }
-}
-
-.portal-sidebar .portal-pinned-resize:is(:hover, :active)::after {
-  opacity: 1;
-}
-
-.portal-sidebar .portal-pinned-resize:focus-visible {
-  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
-  outline-offset: calc(-1 * var(--portal-focus-ring-width));
-}
-
-/* Once Pinned has been sized by hand (or while it is), Agents keeps only its caption and a peek of
-   its list, so a short window can hand nearly the whole column to Pinned. The strip reads this
-   floor from here, so where it stops on screen is where it saves. Touch keeps the stock floor,
-   which its taller caption needs. */
-@media (hover: hover) and (pointer: fine) {
-  .portal-sidebar [data-slot='pinned-section']:is([data-resized], [data-resizing]) ~ [data-slot='agent-section'] {
-    min-height: 3rem;
-  }
-}
-
-/* Touch: the strip shows its line at rest and takes a full touch target of its own, reserved
-   under Pinned's rows. A centred 44px halo on the 8px gap would reach up into the last row (and
-   its ellipsis) and down into Agents' caption (and its plus); the padding gives the sash its own
-   strip instead, so the target touches neither. Pinned measures the strip as part of its saved
-   height, so the column still stops where it looks like it stops. */
-@media (hover: none), (pointer: coarse) {
-  /* When the section floors no longer fit, scroll the column instead of losing rows. */
-  .portal-sidebar-sections:has(> [data-slot='pinned-section'][data-open='true']) {
-    min-height: 0;
-    overflow-y: auto;
-    --portal-section-floor: calc(
-      var(--portal-sidebar-label-top) + var(--portal-touch-target) + var(--portal-sidebar-label-bottom)
-    );
-  }
-
-  .portal-sidebar [data-slot='pinned-section'][data-open='true'] ~ [data-slot='group-chats-section'] {
-    min-height: var(--portal-section-floor);
-  }
-
-  .portal-sidebar [data-slot='pinned-section'][data-open='true'] ~ [data-slot='group-chats-section'][data-open='true'] {
-    min-height: calc(var(--portal-section-floor) + var(--portal-sidebar-pin-row));
-  }
-
-  .portal-sidebar [data-slot='pinned-section'][data-open='true'] {
-    min-height: calc(var(--portal-section-floor) + var(--portal-sidebar-pin-row) + var(--portal-touch-target));
-    padding-block-end: var(--portal-touch-target);
-  }
-  .portal-sidebar .portal-pinned-resize {
-    bottom: 0;
-    height: var(--portal-touch-target);
-  }
-
-  .portal-sidebar .portal-pinned-resize::after {
-    opacity: 1;
-  }
-}
-
-/* An empty Pinned (HADESK-132): the section stands down, but its drop target stays mounted — out of
-   flow, so it costs no space — and comes out only while a session drag is in flight, so a chat can
-   still be dropped onto Pinned (HADESK-58). The shelf keeps ONE block size whether or not its
-   caption and hint are out: the caption rides over the 6rem floor and the hint flex-fills what is
-   left, so the drop geometry a drag snapshots at lift never drifts under it. It rides a layer token
-   so it paints over the sticky machine headings (z-index: 1) it overlaps, and takes the sidebar's
-   own opaque fill — the translucent panel background let the Agents text bleed through. */
-.portal-sidebar .portal-pinned-shelf {
-  position: absolute;
-  z-index: var(--portal-layer-dock);
-  inset-inline: var(--portal-sidebar-gutter);
-  min-height: 6rem;
-  visibility: hidden;
-  border-radius: var(--portal-radius-surface);
-  background: var(--portal-sidebar-background);
-}
-
-.portal-sidebar .portal-pinned-shelf[data-dragging] {
-  visibility: visible;
-}
-
-/* The hint fills the shelf, so the whole box reads as one drop target. min-height:0 lets it shrink
-   to that fill instead of pushing the shelf past its 6rem floor, keeping the box the same size
-   whether the hint is out or not (a wrapped hint overflows its own box, never the shelf's). */
-.portal-pinned-shelf .portal-pinned-empty {
-  flex: 1;
-  min-height: 0;
-}
-
 .portal-sidebar [data-slot='agent-section'] {
   flex: 1 1 0%;
   min-height: 6rem;
-}
-
-/* A chat held over Pinned (session-pin-drag.ts): the section wears the focus ring, inset so the
-   sidebar's own clip keeps it whole. */
-.portal-sidebar .portal-section[data-session-drop-hover='true'] {
-  border-radius: var(--portal-radius-control);
-  outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
-  outline-offset: var(--portal-focus-ring-inset);
 }
 
 .portal-section-body {
@@ -683,28 +596,6 @@ button.portal-section-title:hover {
 .portal-sidebar .portal-section-action:hover {
   background: var(--portal-sidebar-hover);
   color: var(--ui-text-primary);
-}
-
-/* Pinned's details eye: out of sight until the caption is hovered or keyboard-focused, and always
-   in view while it hides the rows' agent and machine. Without a fine hovering pointer (touch) it
-   always shows, the same split the agent rows' actions use. */
-@media (hover: hover) and (pointer: fine) {
-  .portal-sidebar [data-slot='pinned-section']:not([data-details-hidden]) .portal-pinned-details-toggle {
-    opacity: 0;
-  }
-
-  .portal-sidebar
-    [data-slot='pinned-section']:not([data-details-hidden])
-    .portal-section-header:is(:hover, :has(:focus-visible))
-    .portal-pinned-details-toggle {
-    opacity: 1;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .portal-sidebar .portal-pinned-details-toggle {
-    transition: opacity var(--portal-motion-fast) var(--portal-ease);
-  }
 }
 
 /* An action that waits (a machine that cannot take an agent yet) stays in place, stepped back. */
@@ -901,7 +792,7 @@ button.portal-section-title:hover {
   flex: none;
 }
 
-/* Keep Group chat rows on the exact same title and age typography as Pinned & Agent chat rows. */
+/* Keep Group chat rows on the exact same title and age typography as Agent chat rows. */
 .portal-sidebar
   [data-slot='group-chats-section']
   :is([data-slot='row-button'], [data-slot='canonical-group-row'])
@@ -909,7 +800,7 @@ button.portal-section-title:hover {
   > span:first-child
   > span:first-child {
   font-size: var(--portal-type-ui-size);
-  font-weight: var(--portal-sidebar-row-weight);
+  font-weight: var(--portal-weight-semibold);
 }
 
 .portal-sidebar
@@ -929,6 +820,13 @@ button.portal-section-title:hover {
 .portal-session-row {
   isolation: isolate;
   border-radius: var(--portal-sidebar-chat-radius);
+}
+
+/* Desktop gives each chat row breathing room over and under; compact keeps its touch-sized floor. */
+@media (min-width: 640px) {
+  .portal-sidebar .portal-session-row {
+    padding-block: 0.5rem;
+  }
 }
 
 /* HADESK-587: a new chat that has not sent its first prompt is a real, selectable
@@ -1013,7 +911,7 @@ button.portal-section-title:hover {
   background: transparent;
 }
 
-/* Open chat name stays SemiBold (600); idle/unread chat names rest at Medium (500) (HADESK-332). */
+/* Chat session titles stay SemiBold (600) at rest and when open. */
 .portal-session-row[aria-current='page'] .portal-session-title,
 .portal-sidebar
   [data-slot='group-chats-section']
@@ -1092,6 +990,7 @@ button.portal-section-title:hover {
 
 .portal-session-title {
   flex: 1;
+  font-weight: var(--portal-weight-semibold);
 }
 
 /* Tags, ages and statuses: Nous/Uppercase, the mono signal font (16292:15539). */
@@ -1119,17 +1018,11 @@ button.portal-section-title:hover {
   text-transform: uppercase;
 }
 
-/* A row's meta shows an age, or on Pinned rows an agent name + age where the agent name ellipsizes first. */
+/* A row's meta shows an age. */
 .portal-session-meta {
   gap: 0.375rem;
   overflow: visible;
   letter-spacing: var(--portal-tracking-ui);
-}
-
-.portal-session-meta-agent {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .portal-session-source-badge {
@@ -1198,7 +1091,6 @@ button.portal-section-title:hover {
   opacity: var(--portal-text-quiet-opacity);
 }
 
-.portal-session-meta-sep,
 .portal-session-meta time {
   flex-shrink: 0;
 }
@@ -1211,6 +1103,18 @@ button.portal-section-title:hover {
 .portal-group-icon {
   flex-shrink: 0;
   color: var(--ui-text-tertiary);
+}
+
+.portal-sidebar .portal-pinned-icon {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+  margin-inline-end: 0.25rem;
+  color: currentColor;
+  font-size: var(--portal-sidebar-caption);
+  opacity: 0.65;
+  vertical-align: -0.125em;
 }
 
 /* The leading glyph slot: empty when settled (HADESK-443), SVG spinner/dotted ring or static dot when live. */
@@ -1837,7 +1741,13 @@ button.portal-section-title:hover {
 }
 
 [data-slot='agent-heading'] .portal-agent-text {
-  gap: 0.25rem;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+[data-slot='agent-heading'] .portal-agent-text > :first-child {
+  min-width: 0;
 }
 
 .portal-agent-name,
@@ -1848,7 +1758,7 @@ button.portal-section-title:hover {
 }
 
 .portal-agent-name {
-  font-weight: var(--portal-weight-medium);
+  font-weight: var(--portal-weight-semibold);
 }
 
 .portal-agent-subtitle {
@@ -1858,8 +1768,11 @@ button.portal-section-title:hover {
 
 /* The card's second line ("3 chats", "No chats yet"): sentence case in body meta face. */
 [data-slot='agent-heading'] .portal-agent-subtitle {
+  flex: 0 0 auto;
+  min-width: 0;
   color: var(--portal-sidebar-agent-subtitle);
   font-family: var(--portal-sidebar-meta-font);
+  font-variant-numeric: tabular-nums;
   letter-spacing: var(--portal-tracking-ui);
 }
 
@@ -1867,8 +1780,7 @@ button.portal-section-title:hover {
   color: var(--portal-sidebar-agent-subtitle-open);
 }
 
-/* The card's end (1250:37611): the menu, a new chat with the agent, then the disclosure. The caret
-   stays at rest; the menu and the plus appear on hover or focus. */
+/* The card's end (1250:37611): new chat, the agent menu, then the disclosure. */
 .portal-sidebar :is(.portal-agent-collapse, .portal-agent-new, .portal-agent-menu-trigger) {
   width: var(--portal-target-min);
   height: var(--portal-target-min);
@@ -1876,16 +1788,6 @@ button.portal-section-title:hover {
   margin-inline-start: var(--portal-sidebar-agent-action-gap);
   border-radius: var(--portal-radius-control);
   color: var(--ui-text-tertiary);
-  opacity: 0;
-}
-
-.portal-sidebar
-  [data-slot='agent-heading']:is(:hover, :has(:focus-visible), :has(.portal-agent-menu-trigger[data-state='open']))
-  :is(.portal-agent-new, .portal-agent-menu-trigger),
-.portal-sidebar .portal-agent-collapse,
-/* A new chat still being created stays shown, so the pointer leaving the card cannot hide the
-   only sign the click landed. */
-.portal-sidebar .portal-agent-new[data-creating] {
   opacity: 1;
 }
 
@@ -1944,76 +1846,6 @@ button.portal-section-title:hover {
   }
 }
 
-/* Slim and rows (store/portal-sidebar-style.ts, tokens/sidebar.css): the card's name and its bare chat
-   count share one line, the count right-aligned so every card's ends on one edge (the designer's "if
-   really dense, these must align"). A card with no disclosure keeps the disclosure's slot for that. */
-:root[data-portal-sidebar] [data-slot='agent-heading'] .portal-agent-text {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-:root[data-portal-sidebar] [data-slot='agent-heading'] .portal-agent-text > :first-child {
-  min-width: 0;
-}
-
-:root[data-portal-sidebar] [data-slot='agent-heading'] .portal-agent-subtitle {
-  min-width: 0;
-  flex: 1 1 0;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-:root[data-portal-sidebar] .portal-sidebar [data-slot='agent-heading']:not(:has(.portal-agent-collapse)) {
-  padding-inline-end: calc(
-    var(--portal-sidebar-agent-pad-end) - 0.5rem + var(--portal-target-min) + var(--portal-sidebar-agent-action-gap) +
-      0.125rem
-  );
-}
-
-/* With a pointer, the menu and new chat stand over the count's end instead of taking room from it,
-   the way a chat row's actions replace its age; the name gives way to them only while they show. */
-@media (hover: hover) and (pointer: fine) {
-  :root[data-portal-sidebar]
-    .portal-sidebar
-    [data-slot='agent-heading']
-    :is(.portal-agent-new, .portal-agent-menu-trigger) {
-    position: absolute;
-    z-index: 1;
-    top: 50%;
-    margin: 0;
-    translate: 0 -50%;
-  }
-
-  :root[data-portal-sidebar] .portal-sidebar [data-slot='agent-heading'] .portal-agent-new {
-    inset-inline-end: calc(
-      var(--portal-sidebar-agent-pad-end) - 0.5rem + var(--portal-target-min) + var(--portal-sidebar-agent-action-gap) +
-        0.125rem
-    );
-  }
-
-  :root[data-portal-sidebar] .portal-sidebar [data-slot='agent-heading'] .portal-agent-menu-trigger {
-    inset-inline-end: calc(
-      var(--portal-sidebar-agent-pad-end) - 0.5rem + 2 *
-        (var(--portal-target-min) + var(--portal-sidebar-agent-action-gap)) + 0.125rem
-    );
-  }
-
-  :root[data-portal-sidebar]
-    .portal-sidebar
-    [data-slot='agent-heading']:is(:hover, :has(:focus-visible), :has(.portal-agent-menu-trigger[data-state='open']))
-    .portal-agent-subtitle {
-    opacity: 0;
-  }
-
-  :root[data-portal-sidebar]
-    .portal-sidebar
-    [data-slot='agent-heading']:is(:hover, :has(:focus-visible), :has(.portal-agent-menu-trigger[data-state='open']))
-    .portal-agent-text {
-    padding-inline-end: calc(2 * (var(--portal-target-min) + var(--portal-sidebar-agent-action-gap)));
-  }
-}
-
 /* Slim and rows fold away chrome that repeats what the sidebar already shows: an online machine's
    "Connected" (its dot says it; Connecting and Offline keep their words), New chat's keycaps and the
    agent picker until the row is pointed at or focused. The filter folds into search
@@ -2062,8 +1894,7 @@ button.portal-section-title:hover {
   display: none;
 }
 
-/* Its pager for chats still on the backend is content too (HADESK-268): an agent whose loaded chats
-   are all pinned still pages in the older ones. */
+/* Its pager for chats still on the backend is content too (HADESK-268). */
 .portal-agent-sessions:has([data-load-more]) {
   display: block;
 }
@@ -2507,31 +2338,6 @@ button.portal-section-title:hover {
     opacity: 1;
     pointer-events: auto;
   }
-}
-
-/* ── Empty pins ─────────────────────────────────────────────────────────────────────────────── */
-
-.portal-pinned-empty {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.5rem 0.625rem;
-  border: 1px dashed var(--portal-raw-ink-10);
-  border-radius: var(--portal-radius-surface);
-  color: var(--ui-text-secondary);
-  font-size: var(--portal-type-meta-size);
-  line-height: 1.4;
-}
-
-.portal-pinned-empty-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--portal-radius-control);
-  background: var(--portal-sidebar-card);
-  color: var(--ui-text-secondary);
 }
 
 /* ── Touch (DESIGN.md › Responsive) ──────────────────────────────────────────────────────────────

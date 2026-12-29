@@ -153,6 +153,7 @@ it('applies nav preferences to the rail’s core destinations as classic does to
 
     expect(railLabels()).toEqual([
       en.simplifiedAgents.chats,
+      'Workspaces',
       en.profiles.title,
       'Board',
       en.simplifiedAgents.library,
@@ -164,6 +165,7 @@ it('applies nav preferences to the rail’s core destinations as classic does to
     act(dispose)
     expect(railLabels()).toEqual([
       en.simplifiedAgents.chats,
+      'Workspaces',
       en.profiles.title,
       'Connections',
       'Hermes Market',

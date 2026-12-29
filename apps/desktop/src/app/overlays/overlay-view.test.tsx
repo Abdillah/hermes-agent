@@ -10,6 +10,7 @@ import { $widthClass } from '../redesign/breakpoints'
 import { $openSheet, $shellSheet } from '../shell/shell-sheet'
 
 import { OverlayView } from './overlay-view'
+import { usePageSidebarOpen } from './page-sidebar'
 
 afterEach(() => {
   cleanup()
@@ -184,7 +185,6 @@ it('marks the classic titlebar as drag chrome and carves its floating badge out'
   expect(band!.contains(badge)).toBe(false)
 })
 
-
 it('opens a compact page with one navigation row before its content, Back kept separate (HADESK-999)', () => {
   $shellChoice.set(true)
   $widthClass.set('compact')
@@ -222,4 +222,28 @@ it('draws no compact navigation row at medium and wide widths', () => {
 
   expect(container.querySelector('[data-slot="overlay-chrome-compact"]')).toBeNull()
   expect(container.querySelector('[data-slot="compact-nav-toggle"]')).toBeNull()
+})
+
+it('opens the compact page sheet with the sidebar when the page owns a panel', () => {
+  $shellChoice.set(true)
+  $widthClass.set('compact')
+
+  function PanelPage() {
+    usePageSidebarOpen()
+
+    return <aside className="page-sidebar-panel">Panel</aside>
+  }
+
+  const { container } = render(
+    <OverlayView onClose={() => undefined}>
+      <PanelPage />
+    </OverlayView>
+  )
+  const toggle = container.querySelector<HTMLButtonElement>('[data-slot="compact-nav-toggle"]')!
+
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(toggle)
+  expect($shellSheet.get()).toBe('page')
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(toggle.getAttribute('aria-label')).toBe('Hide sidebar')
 })

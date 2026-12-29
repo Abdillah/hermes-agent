@@ -20,9 +20,9 @@ import { PlatformSourceGlyph } from '@/app/messaging/platform-icon'
 import { openSession, type OpenSessionNavigate } from '@/app/open-session'
 import { useStableNavigate } from '@/app/stable-navigate'
 import { formatMessageTimestamp } from '@/components/assistant-ui/thread/timestamp'
-import { queryVisible } from '@/components/pane-shell/pane-visibility'
 import { ActionsContextMenu, ActionsMenu, type MenuKit, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
+import { Codicon } from '@/components/ui/codicon'
 import { RowButton } from '@/components/ui/row-button'
 import {
   isKeyboardFocusVisible,
@@ -43,9 +43,17 @@ import { coarseElapsed } from '@/lib/time'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $interfaceMode, type InterfaceMode } from '@/store/interface-mode'
-import { $activeGatewayProfile, defaultAgentDisplayName } from '@/store/profile'
+import { $activeGatewayProfile } from '@/store/profile'
 import { $projectOwnerBySessionId, $projects } from '@/store/projects'
-import { $activeSessionId, $freshDraftReady, $messages, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId, sessionPinId } from '@/store/session'
+import {
+  $activeSessionId,
+  $freshDraftReady,
+  $messages,
+  knownSessionOwner,
+  ownerLookupSessionRows,
+  sessionMatchesStoredId,
+  sessionPinId
+} from '@/store/session'
 import { $sessionColorById, $sessionColorOverrides, sessionColorFor } from '@/store/session-color'
 import { $sessionDotStateById, hasLiveTurn, type SessionDotState } from '@/store/session-dot-state'
 import { $focusedSessionIsTile, $focusedTreePaneId } from '@/store/session-focus'
@@ -56,7 +64,7 @@ import { $sessionSubagentSummaryById } from '@/store/session-subagent-summary'
 import { $unreadWriteGuard, guardedUnread } from '@/store/session-unread-remote'
 import { recordMessagingSourceTooltipShown } from '@/store/sidebar-messaging'
 
-import { PIN_DROP_SELECTOR, startSessionDrag, UNPIN_DROP_SELECTOR } from '../session-drag'
+import { startSessionDrag } from '../session-drag'
 
 import { mergeVisibleReorder } from './order'
 import {
@@ -87,7 +95,7 @@ import {
 } from './portal/portal-subagent-popover'
 import { PortalTypeLabel } from './portal/portal-type-label'
 import { deleteProvisionalChat, NEW_SESSION_DRAFT_ID } from './provisional-chats'
-import { type OutsideDrop, ReorderableList, shellOwnsPress, useSortableBindings } from './reorderable-list'
+import { ReorderableList, shellOwnsPress, useSortableBindings } from './reorderable-list'
 import { SessionActionsMenu, SessionContextMenu } from './session-actions-menu'
 import { sessionRowDetails } from './session-row-details'
 import { resolveSessionRowClick } from './session-row-gesture'
@@ -126,12 +134,15 @@ function isProvisionalCluster(cluster: PortalBranchCluster): boolean {
   return Boolean(cluster.parent.provisional)
 }
 
-function storedClusterIndices(clusters: readonly PortalBranchCluster[]): Map<string, number> {
+function storedClusterIndices(
+  clusters: readonly PortalBranchCluster[],
+  uncounted: (cluster: PortalBranchCluster) => boolean
+): Map<string, number> {
   const indexOf = new Map<string, number>()
   let storedIndex = 0
 
   for (const cluster of clusters) {
-    if (!isProvisionalCluster(cluster)) {
+    if (!uncounted(cluster)) {
       indexOf.set(sessionRowKey(cluster.parent), storedIndex)
       storedIndex += 1
     }
@@ -146,7 +157,8 @@ function resolveSessionFold(
   searching: boolean,
   keep: (row: SessionInfo) => boolean,
   isUnread: (row: SessionInfo) => boolean,
-  now: number
+  now: number,
+  uncounted: (cluster: PortalBranchCluster) => boolean
 ): SessionFoldState {
   if (!cap || searching) {
     return { collapsible: false, foldable: false, hiddenCount: 0, isExpanded: false, shown: ordered }
@@ -161,12 +173,12 @@ function resolveSessionFold(
   const folded = capAgentChats(ordered, cap.limit + extra, keepCluster, {
     maxSoftKeep: MAX_FOLDED_UNREAD_KEEP,
     softKeep: softKeepCluster,
-    uncounted: isProvisionalCluster
+    uncounted
   })
   const baseFolded = capAgentChats(ordered, cap.limit, keepCluster, {
     maxSoftKeep: MAX_FOLDED_UNREAD_KEEP,
     softKeep: softKeepCluster,
-    uncounted: isProvisionalCluster
+    uncounted
   })
   const shown = cap.showAll ? ordered : folded
   const hiddenCount = Math.max(0, ordered.length - shown.length)
@@ -260,11 +272,6 @@ interface SimplifiedSessionListProps {
   markArchived?: boolean
   /** Full non-archived session list used to recover parent context when only a branch matches search. */
   contextSessions?: readonly SessionInfo[]
-  showAgent?: boolean
-  /** With `showAgent`: a row's profile label with its machine, when the agents span several. */
-  agentLabel?: (row: SessionInfo) => null | string
-  /** With `showAgent`: false leaves only the age, giving the title the rest of the row. */
-  agentDetails?: boolean
   sessions: SessionInfo[]
   activeSessionId: string | null
   pinnedIds: ReadonlySet<string>
@@ -279,17 +286,15 @@ interface SimplifiedSessionListProps {
   onReorder?: (rows: SessionInfo[]) => void
 }
 
-type ListSurface = 'search' | 'pinned' | 'agent'
+type ListSurface = 'search' | 'agent'
 
 const OPEN_METRIC = {
   search: 'ia.session.opened_search',
-  pinned: 'ia.session.opened_pinned',
   agent: 'ia.session.opened_agent'
 } as const
 
 const PIN_METRIC = {
   search: 'ia.pin.search_request',
-  pinned: 'ia.pin.pinned_request',
   agent: 'ia.pin.agent_request'
 } as const
 
@@ -502,9 +507,6 @@ interface SessionRowTrailingMetaProps {
   onTransitionStart: (revealAtMs: number) => void
   pinned: boolean
   row: SessionInfo
-  showAgent?: boolean
-  agentLabel?: (row: SessionInfo) => null | string
-  agentDetails?: boolean
 }
 
 function SessionSourceBadge({ source }: { source: string }) {
@@ -536,22 +538,17 @@ function SessionSourceBadge({ source }: { source: string }) {
 
 function SessionRowTrailingMeta({
   activeSubagents,
-  agentDetails = true,
-  agentLabel,
   dotState,
   mode,
   now,
   onTransitionStart,
   pinned,
-  row,
-  showAgent
+  row
 }: SessionRowTrailingMetaProps) {
   const { t } = useI18n()
   const { absolute, age, iso } = formatRowAge(row, now, t)
   const live = hasLiveTurn(dotState)
   const segments = buildRowStatusSegments(dotState, activeSubagents, mode, age, t.sidebar.row)
-  const profile =
-    showAgent && agentDetails && !live ? agentLabel?.(row) || defaultAgentDisplayName(row.profile || 'default') : null
   const messagingSource = messagingSessionSource(row.source)
   const label = (
     <PortalTypeLabel
@@ -565,19 +562,7 @@ function SessionRowTrailingMeta({
 
   return (
     <span className="portal-session-meta" data-slot="session-meta">
-      {profile && (
-        <>
-          <OverflowTip label={profile} placement="row">
-            <span aria-label={`${t.simplifiedAgents.agents}: ${profile}`} className="portal-session-meta-agent">
-              {profile}
-            </span>
-          </OverflowTip>
-          <span aria-hidden="true" className="portal-session-meta-sep">
-            ·
-          </span>
-        </>
-      )}
-      {!showAgent && pinned && <span aria-label={t.sidebar.pinned} className="sr-only" role="img" />}
+      {pinned && <span aria-label={t.sidebar.pinned} className="sr-only" role="img" />}
       {messagingSource && <SessionSourceBadge source={messagingSource} />}
       {live ? (
         label
@@ -797,6 +782,7 @@ function StoredSessionRow({
       ref={titleRef}
       style={titleStyle}
     >
+      {pinned && <Codicon aria-hidden className="portal-pinned-icon" name="pinned" />}
       {title}
     </span>
   )
@@ -933,15 +919,12 @@ function StoredSessionRow({
       </span>
       <SessionRowTrailingMeta
         activeSubagents={activeSubagents}
-        agentDetails={props.agentDetails}
-        agentLabel={props.agentLabel}
         dotState={dotState}
         mode={mode}
         now={now}
         onTransitionStart={onTransitionStart}
         pinned={pinned}
         row={row}
-        showAgent={props.showAgent}
       />
     </div>
   )
@@ -1201,7 +1184,7 @@ export function SimplifiedSessionList({
   )
   const foldStatusOf = new Map(sessions.map((row, index) => [row.id, foldStatus[index]]))
   const now = useMinuteClock(true)
-  const surface: ListSurface = props.searching ? 'search' : props.showAgent ? 'pinned' : 'agent'
+  const surface: ListSurface = props.searching ? 'search' : 'agent'
   const isPinned = (row: SessionInfo) => props.pinnedIds.has(sessionRowKey(row))
   const [expandedBranchParents, setExpandedBranchParents] = useState<Record<string, boolean>>({})
 
@@ -1215,23 +1198,20 @@ export function SimplifiedSessionList({
 
   const allClusters = groupPortalBranches(sessions, {
     contextSessions: props.contextSessions,
-    preserveOrder: Boolean(props.showAgent || props.searching),
+    preserveOrder: Boolean(props.searching),
     searching: Boolean(props.searching)
   })
 
-  // A search lists pinned matches first, then the rest. They are a partition of their own: a row
-  // moves only among its partition, so no drag or Alt+arrow can land somewhere the pinned-first
-  // order undoes. (A resting agent list holds no pinned chats — the Pinned section owns them — so
-  // its first partition is empty and every row can still be dragged onto Pinned.)
-  const partitionClusters = (clusters: PortalBranchCluster[]) =>
-    props.showAgent
-      ? [clusters]
-      : [
-          clusters.filter(cluster => isPinned(cluster.parent)),
-          clusters.filter(cluster => !isPinned(cluster.parent))
-        ]
+  // Unsent drafts and pinned chats lead every list, then the rest. They are a partition of their own:
+  // a row moves only among its partition, so no drag or Alt+arrow can undo the leading order.
+  const leadsList = (cluster: PortalBranchCluster) => isProvisionalCluster(cluster) || isPinned(cluster.parent)
+  const partitionClusters = (clusters: PortalBranchCluster[]) => [
+    clusters.filter(leadsList),
+    clusters.filter(cluster => !leadsList(cluster))
+  ]
 
   const orderedClusters = partitionClusters(allClusters).flat()
+  const isUncountedCluster = leadsList
 
   // A search lists every match; otherwise the cap keeps the selected chats and chats with a live
   // turn unconditionally, and bounds extra unread rows (backend or client dot) so unread bursts
@@ -1242,7 +1222,7 @@ export function SimplifiedSessionList({
     .map(cluster => sessionRowKey(cluster.parent))
 
   if (foldAt !== null) {
-    const indexOf = storedClusterIndices(orderedClusters)
+    const indexOf = storedClusterIndices(orderedClusters, isUncountedCluster)
     // A key leaves once its chat is gone or back inside the visible window.
     const pastFold = (key: string) => (indexOf.get(key) ?? -1) >= foldAt
     const held = visited.held.filter(key => opened.includes(key))
@@ -1257,6 +1237,7 @@ export function SimplifiedSessionList({
   }
 
   const keep = (row: SessionInfo) =>
+    isPinned(row) ||
     row.provisional ||
     isRowSelected(row) ||
     foldStatusOf.get(row.id) === 'l' ||
@@ -1268,7 +1249,8 @@ export function SimplifiedSessionList({
     Boolean(props.searching),
     keep,
     row => foldStatusOf.get(row.id) === 'u',
-    now
+    now,
+    isUncountedCluster
   )
   const { shown } = fold
   const reorder = props.searching ? undefined : onReorder
@@ -1319,43 +1301,12 @@ export function SimplifiedSessionList({
   }
   const moveRow = useCallback((row: SessionInfo, step: -1 | 1) => moveRowRef.current(row, step), [])
 
-  // A row the list's own drag can carry out of its list: one with a menu to pin · unpin by hand —
-  // a row that is ambiguous, or mid-write, keeps its place.
-  const droppable = (key: string) => {
-    const row = byKey.get(key)
-
-    return Boolean(row && !row.provisional && !props.ambiguousIds.has(row.id) && !props.pinPending?.(row))
-  }
-
-  // Let go over Pinned, a chat is pinned: the row menu's Pin, by hand.
-  // ponytail: the row is clipped by its list as it leaves it, so the ring on Pinned is the only
-  // feedback up there; dnd-kit's DragOverlay if the row should be seen all the way.
-  const pinDrop: OutsideDrop = {
-    accepts: droppable,
-    onDrop: key => props.onUpdate(byKey.get(key)!, 'pinned', true),
-    target: () => queryVisible<HTMLElement>(PIN_DROP_SELECTOR)
-  }
-
-  // And let go anywhere but Pinned, a pinned chat is unpinned — the row menu's Unpin, by hand.
-  // The pinned list is the only one that offers it: a chat dragged out of it has nothing to pin.
-  const unpinDrop: OutsideDrop = {
-    accepts: droppable,
-    onDrop: key => props.onUpdate(byKey.get(key)!, 'pinned', false),
-    target: () => queryVisible<HTMLElement>(UNPIN_DROP_SELECTOR)
-  }
-
   const lists = partitionClusters(shown).map((clusters, part) => {
     const keys = clusters.map(cluster => sessionRowKey(cluster.parent))
     // Draft rows are selectable but never arrangeable: they have no persisted
     // chat identity, so keyboard moves and drags may not name them.
     const sortableKeys = keys.filter(key => !byKey.get(key)?.provisional)
-    // The unpinned chats of an agent's list can also be carried onto Pinned, even a lone one; and
-    // a pinned chat can be carried back out of Pinned, so a lone pinned one is draggable too.
-    const pinnable = reorder && !props.showAgent && part === 1
-    const unpinnable = reorder && props.showAgent && sortableKeys.length > 0
-    const sortable = reorder && sortableKeys.length > 0 && (sortableKeys.length > 1 || pinnable || unpinnable)
-    // Which way this list carries a chat out of it — onto Pinned, or out of it: one or the other.
-    const outside = unpinnable ? unpinDrop : pinnable ? pinDrop : undefined
+    const sortable = Boolean(reorder) && sortableKeys.length > 1
 
     if (sortable) {
       sortableParts.push(sortableKeys)
@@ -1446,7 +1397,7 @@ export function SimplifiedSessionList({
     return (
       <Fragment key={part}>
         {sortable ? (
-          <ReorderableList ids={sortableKeys} onReorder={commit} outside={outside} sensors={sensors}>
+          <ReorderableList ids={sortableKeys} onReorder={commit} sensors={sensors}>
             {list}
           </ReorderableList>
         ) : (

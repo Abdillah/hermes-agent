@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -115,6 +115,7 @@ describe('Portal sidebar render boundary', () => {
     $sessions.set(ids.map(id => makeSessionInfo({ id, profile: 'default', title: `Chat ${id}` })))
 
     const { container } = mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
     const shown = container.querySelectorAll('.portal-session-row').length
 
     expect(shown).toBe(AGENT_CHAT_CAP)

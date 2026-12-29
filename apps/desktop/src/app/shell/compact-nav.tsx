@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import type { ReactNode } from 'react'
 
+import { $pageHasSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
 import { useI18n } from '@/i18n'
@@ -12,7 +13,7 @@ export interface CompactNavButtonProps {
   label?: string
   /** Toggle callback override; defaults to the global navigation sheet. */
   onToggle?: () => void
-  /** Expanded state override; defaults to `$openSheet === 'nav'`. */
+  /** Expanded state override; defaults to the open navigation sheet. */
   open?: boolean
 }
 
@@ -23,7 +24,12 @@ export interface CompactNavButtonProps {
  *  44×44 hit target with a 20px glyph, whichever pointer the window has. */
 export function CompactNavButton({ label, onToggle, open }: CompactNavButtonProps = {}) {
   const { t } = useI18n()
-  const navOpen = useStore($openSheet) === 'nav'
+  const pageHasSidebar = useStore($pageHasSidebar)
+  const sheet = useStore($openSheet)
+  // A compact page with a sidebar shows the rail beside that sidebar in the page sheet; a page
+  // without one opens the rail alone in the nav sheet.
+  const menuSheet = pageHasSidebar ? 'page' : 'nav'
+  const navOpen = sheet === menuSheet || (pageHasSidebar && sheet === 'nav')
   const expanded = open ?? navOpen
   const ariaLabel = label ?? (expanded ? t.titlebar.hideSidebar : t.titlebar.showSidebar)
 
@@ -33,7 +39,7 @@ export function CompactNavButton({ label, onToggle, open }: CompactNavButtonProp
       aria-label={ariaLabel}
       className="portal-compact-nav-button [-webkit-app-region:no-drag]"
       data-slot="compact-nav-toggle"
-      onClick={onToggle ?? (() => toggleShellSheet('nav'))}
+      onClick={onToggle ?? (() => toggleShellSheet(menuSheet))}
       onPointerDown={event => event.stopPropagation()}
       type="button"
     >

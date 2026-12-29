@@ -378,13 +378,6 @@ export function SimplifiedNewSession({
 
   return (
     <div className="portal-new-session" data-slot="new-session-split" ref={splitButton}>
-      <NewSessionSplitSource
-        label={buttonLabel}
-        onSplit={workspaceMode ? undefined : onSplit}
-        target={newSessionSplitTarget(selected)}
-      >
-        {button}
-      </NewSessionSplitSource>
       {agents.length > 1 && (
         <DropdownMenu onOpenChange={changeOpen} open={open}>
           <Tip className={open ? 'hidden' : undefined} label={`${menuLabel}: ${pickerTriggerLabel}`}>
@@ -494,6 +487,13 @@ export function SimplifiedNewSession({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      <NewSessionSplitSource
+        label={buttonLabel}
+        onSplit={workspaceMode ? undefined : onSplit}
+        target={newSessionSplitTarget(selected)}
+      >
+        {button}
+      </NewSessionSplitSource>
     </div>
   )
 }

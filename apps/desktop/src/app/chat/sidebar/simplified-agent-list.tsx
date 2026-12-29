@@ -44,8 +44,6 @@ interface SimplifiedAgentListProps {
   scopeMachineKey?: null | string
   allSessions: SessionInfo[]
   expanded: Record<string, boolean>
-  /** Chats shown in Pinned, omitted from resting agent lists so all-pinned agents show no dead fold. */
-  pinnedKeys?: ReadonlySet<string>
   /** The header's own action, ahead of New agent: New group chat while an empty Group chats stands
    *  down (HADESK-132). */
   headerAction?: ReactNode
@@ -297,15 +295,7 @@ export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
     emptyMachine || (query ? props.agents.agents.some(agent => agentMatches(props.agents, agent, query)) : listed > 0)
 
   return (
-    <section
-      aria-label={t.simplifiedAgents.agents}
-      className="portal-section"
-      // Every non-pinned chat list of the redesigned sidebar lives here, so the section is the
-      // classic sections' own unpin target (sessions-section.tsx): a chat carried out of Pinned
-      // and let go on it is unpinned by the pinned list's own drag (HADESK-58, HADESK-167).
-      data-session-unpin-drop=""
-      data-slot="agent-section"
-    >
+    <section aria-label={t.simplifiedAgents.agents} className="portal-section" data-slot="agent-section">
       <PortalSectionHeader
         action={
           <>

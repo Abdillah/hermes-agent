@@ -214,8 +214,7 @@ describe('computeAgentChatLimits', () => {
         collapsedAgentCount: 0,
         groupRows: 0,
         machineCount: 1,
-        openAgents: [{ key: 'a', count: 12 }],
-        pinnedRows: 0
+        openAgents: [{ key: 'a', count: 12 }]
       })
     ).toEqual({ a: AGENT_CHAT_CAP })
   })
@@ -226,21 +225,19 @@ describe('computeAgentChatLimits', () => {
       collapsedAgentCount: 0,
       groupRows: 0,
       machineCount: 1,
-      openAgents: [{ key: 'a', count: 30, active: true }],
-      pinnedRows: 0
+      openAgents: [{ key: 'a', count: 30, active: true }]
     })
     expect(limits.a).toBeGreaterThan(20)
   })
 
-  it('water-fills a measured Agents viewport with its unpinned chats', () => {
+  it('water-fills a measured Agents viewport with its chats', () => {
     const limits = computeAgentChatLimits({
       agentsViewportHeight: 520,
       availableHeight: 0,
       collapsedAgentCount: 0,
       groupRows: 0,
       machineCount: 1,
-      openAgents: [{ key: 'default', count: 40, active: true }],
-      pinnedRows: 4
+      openAgents: [{ key: 'default', count: 40, active: true }]
     })
 
     // 520px viewport − (40px machine header + 69px agent card + 8px buffer) leaves 403px of rows:
@@ -259,8 +256,7 @@ describe('computeAgentChatLimits', () => {
         { key: 'default', count: 25, active: true },
         { key: 'ops', count: 12 },
         { key: 'scout', count: 8 }
-      ],
-      pinnedRows: 0
+      ]
     })
     expect(withBotScreens).toEqual({ default: AGENT_CHAT_CAP, ops: AGENT_CHAT_CAP, scout: AGENT_CHAT_CAP })
 
@@ -273,8 +269,7 @@ describe('computeAgentChatLimits', () => {
         { key: 'small', count: 1 },
         { key: 'busy', count: 25, active: true },
         { key: 'other', count: 18 }
-      ],
-      pinnedRows: 0
+      ]
     })
     // Water-fills spare rows round-robin across busy + other without overflowing the 900px budget
     expect(roomyNoScreens.busy).toBeGreaterThanOrEqual(roomyNoScreens.other)
@@ -288,8 +283,7 @@ describe('computeAgentChatLimits', () => {
       openAgents: [
         { key: 'a', count: 10 },
         { key: 'b', count: 10 }
-      ],
-      pinnedRows: 2
+      ]
     })
     expect(tight).toEqual({ a: AGENT_CHAT_CAP, b: AGENT_CHAT_CAP })
   })
@@ -300,8 +294,7 @@ describe('computeAgentChatLimits', () => {
       collapsedAgentCount: 0,
       groupRows: 0,
       machineCount: 1,
-      openAgents: [{ key: 'a', count: AGENT_CHAT_CAP + 1 }],
-      pinnedRows: 2
+      openAgents: [{ key: 'a', count: AGENT_CHAT_CAP + 1 }]
     })
     expect(limits.a).toBe(AGENT_CHAT_CAP + 1)
   })

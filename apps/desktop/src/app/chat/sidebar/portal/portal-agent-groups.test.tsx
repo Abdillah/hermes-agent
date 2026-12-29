@@ -221,6 +221,21 @@ afterEach(() => {
   _resetUserSessionOpenForTests()
 })
 
+it('puts the agent chat count beside its name and New chat before the agent menu', () => {
+  const studio = agent('studio', 'default', 'Studio')
+  const sessions = new Map([[agentKey(studio), [{} as SessionInfo, {} as SessionInfo, {} as SessionInfo]]])
+
+  mount([studio], {}, () => {}, '', sessions)
+  const heading = globalThis.document.querySelector('[data-slot="agent-heading"]')!
+  const subtitle = heading.querySelector('.portal-agent-subtitle')!
+  const newChat = heading.querySelector('.portal-agent-new')!
+  const menu = heading.querySelector('.portal-agent-menu-trigger')!
+
+  expect(subtitle.querySelector('[aria-hidden="true"]')?.textContent).toBe('3')
+  expect(subtitle.querySelector('.sr-only')?.textContent).toBe('3 chats')
+  expect(newChat.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it('gives every machine its own New agent, each for its own machine', () => {
   mount([agent('studio', 'default', 'Studio'), agent('lab', 'ops', 'Lab box')])
 

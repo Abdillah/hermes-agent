@@ -25,10 +25,16 @@ export function usePageSidebarOpen() {
   }, [])
 
   const docked = useStore($sidebarOpen)
-  const wide = useStore($widthClass) === 'wide'
-  const sheet = useStore($shellSheet) === 'page'
+  const widthClass = useStore($widthClass)
+  const sheet = useStore($shellSheet)
 
-  return wide ? docked : sheet
+  if (widthClass === 'wide') {
+    return docked
+  }
+
+  // On compact the rail strip rides the sheet; whenever it is shown, the page's sidebar must be
+  // shown beside it, never as a rail-only view.
+  return sheet === 'page' || (widthClass === 'compact' && sheet === 'nav')
 }
 
 /** The open destination's rail button and the band's menu: fold the docked panel, or toggle its sheet. */
@@ -89,8 +95,6 @@ function moveRowFocus(event: KeyboardEvent<HTMLDivElement>) {
 interface PageSidebarPanelProps {
   /** The 40px row under the title that starts something new ("New agent", "New schedule"). */
   action?: ReactNode
-  /** Keep the panel in the page flow at every width instead of folding it into a sheet. */
-  alwaysOpen?: boolean
   /** A one-line status under the title (Library 1163:17700 "// 799 items · Updated 2:24 PM"). */
   caption?: string
   /** A control at the end of the title row (Library's search, 1163:17705). */
@@ -101,17 +105,10 @@ interface PageSidebarPanelProps {
 
 /** A list→detail destination's list (Agents 895:8991, Schedules): the chat sidebar's panel at the
  *  stage's leading edge. It folds away with the chat sidebar; the stage keeps the selected item. */
-export function PageSidebarPanel({
-  action,
-  alwaysOpen = false,
-  caption,
-  children,
-  headAction,
-  title
-}: PageSidebarPanelProps) {
+export function PageSidebarPanel({ action, caption, children, headAction, title }: PageSidebarPanelProps) {
   const open = usePageSidebarOpen()
 
-  if (!alwaysOpen && !open) {
+  if (!open) {
     return null
   }
 

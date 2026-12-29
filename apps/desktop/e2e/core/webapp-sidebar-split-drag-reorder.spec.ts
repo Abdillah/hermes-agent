@@ -74,14 +74,16 @@ finally:
   })
 }
 
-/** Persisted, reorderable agent chat titles (provisional "Untitled chat" rows stay pinned above and non-sortable). */
+/** Persisted, reorderable agent chat titles (provisional and pinned rows lead and are not part of the unpinned run). */
 async function getAgentSessionTitles(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     Array.from(
       window.document.querySelectorAll<HTMLElement>(
-        '.portal-agent-sessions .portal-session-item .portal-session-row:not([data-provisional="true"]) [data-slot="session-title"]'
+        '.portal-agent-sessions .portal-session-item .portal-session-row:not([data-provisional="true"])'
       )
-    ).map(el => (el.textContent || '').trim())
+    )
+      .filter(row => !row.querySelector('[role="img"][aria-label="Pinned"]'))
+      .map(row => (row.querySelector('[data-slot="session-title"]')?.textContent || '').trim())
   )
 }
 
@@ -104,7 +106,7 @@ async function getPinnedSessionTitles(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     Array.from(
       document.querySelectorAll<HTMLElement>(
-        '[data-slot="pinned-section"] .portal-session-row [data-slot="session-title"]'
+        '.portal-agent-sessions .portal-session-row:has([role="img"][aria-label="Pinned"]) [data-slot="session-title"]'
       )
     ).map(el => (el.textContent || '').trim())
   )
@@ -170,7 +172,9 @@ async function measurePortalGeometry(page: Page) {
     const items = Array.from(
       window.document.querySelectorAll<HTMLElement>('.portal-agent-sessions .portal-session-item')
     )
-      .filter(el => !el.querySelector('[data-provisional="true"]'))
+      .filter(
+        el => !el.querySelector('[data-provisional="true"]') && !el.querySelector('[role="img"][aria-label="Pinned"]')
+      )
       .map(el => {
         const r = el.getBoundingClientRect()
 
@@ -186,7 +190,6 @@ async function measurePortalGeometry(page: Page) {
     return {
       chatZone: box(document.querySelector('[data-session-anchor]')?.closest('[data-tree-group]') ?? null),
       items,
-      pinnedSection: box(document.querySelector('[data-slot="pinned-section"]')),
       sidebar: box(document.querySelector('.portal-sidebar'))
     }
   })
@@ -229,7 +232,9 @@ test('HADESK-403: split drag keeps sidebar order while padding drift, edge overs
       await page.goto(webappLaunchLink(sandbox))
       await expect(composer(page)).toBeVisible({ timeout: 120_000 })
       await expect(page.locator('.onboarding-v2')).toHaveCount(0, { timeout: 30_000 })
-      await expect(page.locator('[data-slot="pinned-section"] .portal-session-row')).toHaveCount(1, { timeout: 30_000 })
+      await expect(
+        page.locator('.portal-agent-sessions .portal-session-row:has([role="img"][aria-label="Pinned"])')
+      ).toHaveCount(1, { timeout: 30_000 })
       await expect(page.locator('.portal-agent-sessions .portal-session-item').nth(3)).toBeVisible({ timeout: 30_000 })
       expect(await getFirstAgentRowInfo(page)).toEqual({ provisional: true, title: 'Untitled chat' })
 
@@ -257,26 +262,15 @@ test('HADESK-403: split drag keeps sidebar order while padding drift, edge overs
       expect(await getAgentSessionTitles(page)).toEqual(orderBeforeSplit)
       expect(await getSplitTabs(page)).toContain('session-tile:e2e-split-drag-23')
 
-      // 2. Right-half diagonal drag into chat pane at Pinned's y-height splits without also pinning.
+      // 2. Right-half diagonal drag into chat pane splits without reordering or changing the pinned run.
       const g2 = await measurePortalGeometry(page)
       const srcDiag = g2.items[1]!
       const pinnedBeforeDiag = await getPinnedSessionTitles(page)
-      let pinnedHoverMidDiag: string | null = null
 
       await dragPointer(page, { x: srcDiag.right - 55, y: (srcDiag.top + srcDiag.bottom) / 2 }, [
-        {
-          onReach: async () => {
-            pinnedHoverMidDiag = await page.evaluate(
-              () =>
-                document.querySelector('[data-slot="pinned-section"]')?.getAttribute('data-session-drop-hover') ?? null
-            )
-          },
-          x: g2.chatZone!.left + 25,
-          y: (g2.pinnedSection!.top + g2.pinnedSection!.bottom) / 2
-        }
+        { x: g2.chatZone!.left + 25, y: g2.items[0]!.top + 10 }
       ])
 
-      expect(pinnedHoverMidDiag).toBeNull()
       expect(await getSplitTabs(page)).toContain('session-tile:e2e-split-drag-24')
       expect(await getPinnedSessionTitles(page)).toEqual(pinnedBeforeDiag)
 

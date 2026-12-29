@@ -315,8 +315,10 @@
   justify-content: flex-start;
   align-items: stretch;
   gap: var(--portal-rail-gap);
-  /* Clears native OS window chrome across every zoom factor and platform (HADESK-303). */
-  padding: max(3.5rem, var(--window-native-top, 0px)) 0.75rem 1rem;
+  /* Clears native OS window chrome across every zoom factor and platform (HADESK-303). The side
+     padding tightens to 5.5px collapsed so the 40px destination box stays centred in the 55px strip,
+     while the expanded sidebar keeps its 12px inset. */
+  padding: max(3.5rem, var(--window-native-top, 0px)) calc(0.34375rem + 0.40625rem * var(--nav-p)) 1rem;
 }
 
 html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='global-nav'].portal-rail {
@@ -343,7 +345,7 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
   gap: calc(0.5rem * var(--nav-p));
   margin-bottom: 0.5rem;
   padding-inline: 0;
-  padding-inline-start: calc(1.125rem - 0.75rem * var(--nav-p));
+  padding-inline-start: calc(0.75rem - 0.375rem * var(--nav-p));
   user-select: none;
 }
 
@@ -477,7 +479,7 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
   align-self: stretch;
   gap: calc(1rem - 0.375rem * var(--nav-p));
   padding-inline: calc(0.625rem - 0.125rem * var(--nav-p));
-  margin-inline: calc(0.5rem - 0.5rem * var(--nav-p));
+  margin-inline: calc(0.125rem - 0.125rem * var(--nav-p));
   border-radius: var(--nav-row-radius);
 }
 
@@ -648,7 +650,7 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
   background: var(--portal-surface-brand);
 }
 
-/* Keep the edge at exactly 80px: the outline hugs the 80px column, matching the collapsed rail. */
+/* Keep the edge at the collapsed 55px column. */
 :root[data-shell='portal'] .portal-nav-resize-handle:focus-visible {
   outline: var(--portal-focus-ring-width) solid var(--portal-focus-ring-color);
   outline-offset: -1px;
@@ -665,7 +667,7 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
   position: absolute;
   inset-block: 0.375rem;
   inset-inline-start: 0;
-  width: 5rem;
+  width: 3.4375rem;
   border-inline-end: 1px dashed var(--portal-nav-collapse-outline);
   background: var(--portal-nav-collapse-tint);
   pointer-events: none;

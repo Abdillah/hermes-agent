@@ -2,11 +2,9 @@
    named geometry every page and the shell share. Root-scoped so route overlays and body-portalled
    dialogs, menus and popovers see the shell's geometry. */
 :root[data-shell='portal'] {
-  /* The global rail and the developer rail: 74px, 15px either side of a 44px button, the inset the
-     band's trailing cluster keeps from the window. Figma draws 60 (1036:7202); the owner asked for
-     less canvas around the rails, then for a larger hit target around the rail's glyphs. app/shell/titlebar.ts
-     mirrors the number for the band's lead. */
-  --portal-rail-width: 5rem;
+  /* The global rail's collapsed strip: 55px on every window, compact included, with its 40px
+     destinations centred in the column. Expanded it takes the remembered 200–240px width. */
+  --portal-rail-width: 3.4375rem;
   /* The right developer rail holds 30px chrome buttons (no macOS lights): 52px gives 11px each side. */
   --portal-developer-rail-width: 3.25rem;
   /* What the rail takes from the layout: its width, none on compact, where it rides the sheet. */

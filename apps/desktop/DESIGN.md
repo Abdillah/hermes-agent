@@ -376,8 +376,8 @@ wordmark in Oswald Light 30 over a mono "// NOUS RESEARCH" caption (brand marks,
 and at its end a 30px search button. Search lives behind that button: it brings out a rimmed field
 under New chat with the session-search shortcut's keycaps (hidden on touch), and the shortcut or the
 command palette bring it out too; Escape on an empty field or the button again puts it away and ends
-the search. New chat (16292:15511) is a 40px radius-3 slab with rimless mono keycaps and keeps its
-agent picker at the end. The open destination's rail button folds its panel and brings it back: Chats folds the chat sidebar
+the search. New chat (16292:15511) is a 40px radius-3 slab with rimless mono keycaps: the scope filter
+leads and the New chat button sits at its end (icon-only on the brand fill below 640px). The open destination's rail button folds its panel and brings it back: Chats folds the chat sidebar
 ("Hide chats" / "Show chats", `aria-expanded`), Agents, Schedules and Settings their page panel
 ("Hide panel" / "Show panel"); it stays the open destination either way, and ⌘B does the same. Picking
 a destination from elsewhere never unfolds its panel: a panel the user folded stays folded through a
@@ -398,7 +398,7 @@ into another pane without deleting conversations. The last chat pane stays open.
 Below New chat the sidebar follows the same panel (Centre 16292:15509): sections under sentence-case
 mono captions with the disclosure chevron right after the label (Agents keeps its brand count badge at
 the end), separated by whitespace only, on a 32px text inset with row fills bleeding 12px past it.
-Pinned and group-chat rows are 20px of SemiBold title on a 36px pitch after a 5px leading dot slot
+Group-chat and pinned chat rows are 20px of SemiBold title on a 36px pitch after a 5px leading dot slot
 (empty for a read chat, open or not, unless the user picked a session color; brand for unread news;
 the status tones while a turn runs or waits), their tags, ages and statuses in the mono font, 10px
 uppercase. The open chat, pinned or under an agent, takes the pages' brand-selection fill inside a
@@ -406,8 +406,8 @@ uppercase. The open chat, pinned or under an agent, takes the pages' brand-selec
 card at 2% ink (set 16292:15581) under a 52px header, its dot in the machine's status tone and the status
 label at the end. Closing it folds the card down to that header at the same width and height; open, the
 header sticks to the top of the list while its agents scroll under it. Agents are cards inside it (16292:15592): radius 9, the agent's 32px colour tile (in its
-snapped Figma primary, `lib/portal-profile-color.ts`; Figma's character avatars are not adopted) over
-the name and a mono second line (roster description, else the chat count), the caret at the end and the
+snapped Figma primary, `lib/portal-profile-color.ts`; Figma's character avatars are not adopted), the
+name with its chat count beside it, then New chat, the agent menu and the caret at the end, and the
 CRT texture dodged into the fill. The open agent is the brand slab (white .10 / black .40 / blue), the
 others a navy card; light draws both as a pale brand card under a 1px brand rule, solid for the open
 one. An agent's chats are 40px rows across the machine card with the dot slot 30px in; the open chat takes
@@ -1073,7 +1073,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 
 | Token | Dark | Light | Note |
 |---|---|---|---|
-| `--portal-rail-width` | `5rem` | ″ | The global rail and the developer rail: 74px, 15px either side of a 44px button, the inset the band's trailing cluster keeps from the window. Figma draws 60 (1036:7202); the owner asked for less canvas around the rails, then for a larger hit target around the rail's glyphs. app/shell/titlebar.ts mirrors the number for the band's lead. |
+| `--portal-rail-width` | `3.4375rem` | ″ | The global rail's collapsed strip: 55px on every window, compact included, with its 40px destinations centred in the column. Expanded it takes the remembered 200–240px width. |
 | `--portal-developer-rail-width` | `3.25rem` | ″ | The right developer rail holds 30px chrome buttons (no macOS lights): 52px gives 11px each side. |
 | `--portal-rail-reserve` | `var(--portal-rail-width)` | ″ | What the rail takes from the layout: its width, none on compact, where it rides the sheet. `(max-width: 639.98px)`: `0px`. |
 | `--portal-rail-top` | `4.9375rem` | ″ | The global rail's destinations start clear of the macOS traffic lights, which the native window seats at the top of the rail's own column. The workspace frame is no longer held down by a band, so this inset alone keeps the lights out of the rail's buttons. |

@@ -134,6 +134,10 @@ describe('below wide', () => {
     act(() => $shellSheet.set('page'))
     expect(seen.at(0)).toBe(false)
     expect(seen.at(-1)).toBe(true)
+
+    // The compact rail sheet shows the rail strip: the page's sidebar must stay visible beside it.
+    act(() => $shellSheet.set('nav'))
+    expect(seen.at(-1)).toBe(true)
   })
 })
 

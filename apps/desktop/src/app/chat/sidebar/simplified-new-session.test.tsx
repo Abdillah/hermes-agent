@@ -117,6 +117,15 @@ it.each([
   expect(Boolean(screen.queryByRole('button', { name: 'New session' }))).toBe(staysOpen)
 })
 
+it('puts the scope filter to the left of the New chat button', () => {
+  render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+  const row = globalThis.document.querySelector('[data-slot="new-session-split"]')!
+  const picker = row.querySelector('.portal-new-session-picker')!
+  const main = row.querySelector('.portal-new-session-main')!
+
+  expect(picker.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it('cancels without changing scope, and a scope pick retargets New chat without creating anything', () => {
   $fleetRoster.set({
     primaryConnectionId: 'alpha',

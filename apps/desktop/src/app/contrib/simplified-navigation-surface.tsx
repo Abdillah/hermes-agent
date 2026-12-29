@@ -1,9 +1,10 @@
 import { useStore } from '@nanostores/react'
-import { type ComponentProps, type CSSProperties, useLayoutEffect, useState } from 'react'
+import { type ComponentProps, type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 
 import { $hiddenStripTabs, $hiddenTreePanes, setTreePaneHidden } from '@/components/pane-shell/tree/store'
 import { setPaneRouteCollapsed } from '@/components/pane-shell/tree/store-route-collapse'
+import { setSidebarOpen } from '@/store/layout'
 import { $focusedSessionIsTile } from '@/store/session-focus'
 import { usePortalShell } from '@/store/shell-variant'
 import { $signInFailed } from '@/store/visitor-access'
@@ -13,6 +14,7 @@ import { SimplifiedGlobalNav } from '../chat/sidebar/simplified-global-nav'
 import { $widthClass } from '../redesign/breakpoints'
 import { setChatToolsOffRoute } from '../redesign/chat-tool-panel'
 import { appViewForPath, isOverlayView } from '../routes'
+import { openShellSheet } from '../shell/shell-sheet'
 import { ShellSheetController } from '../shell/shell-sheet-view'
 import { useTitlebarHeight } from '../shell/use-touch-titlebar'
 
@@ -51,6 +53,35 @@ function NavigationWithChatSidebar(props: Props) {
   }
 
   const userHidden = hiddenTabs.has('sessions')
+  const previousView = useRef(view)
+
+  // Switching rails to Chats or Workspaces brings its sidebar back by default. A rail click on the
+  // already-open destination still folds it through SimplifiedGlobalNav; only arriving from another
+  // destination opts back in. On a wide window both panels share the docked sidebar; below wide,
+  // Chats reveals its pane overlay and Workspaces opens the page sheet.
+  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- previous-view tracker for the rail-switch edge; lagging a render IS the contract
+  useEffect(() => {
+    const previous = previousView.current
+    previousView.current = view
+
+    if (previous === view) {
+      return
+    }
+
+    if (view === 'chat') {
+      setSidebarOpen(true)
+
+      return
+    }
+
+    if (view === 'workspaces') {
+      if ($widthClass.get() === 'wide') {
+        setSidebarOpen(true)
+      } else {
+        openShellSheet('page')
+      }
+    }
+  }, [view])
 
   // Route visibility is transient: it collapses the sidebar without unmounting it (so returning to
   // a chat is a flip, not a rebuild) and never touches the user's own hide preference.

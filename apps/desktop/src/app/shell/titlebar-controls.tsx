@@ -48,6 +48,7 @@ import { $unreadSessionCount } from '@/store/session-dot-state'
 import { usePortalShell } from '@/store/shell-variant'
 import { $titlebarAppActionsSide, type BandToolId, TITLEBAR_FIXED_TOOLS } from '@/store/titlebar-app-actions'
 
+import { $pageHasSidebar } from '../overlays/page-sidebar'
 import {
   $workspaceIsPage,
   type AppView,
@@ -262,11 +263,13 @@ function useBandMenuTool(
   const hidden = useBandHiddenTools().has('sidebar')
   const compact = useStore($widthClass) === 'compact' && portal
   const workspacePage = useStore($workspaceIsPage)
+  const pageHasSidebar = useStore($pageHasSidebar)
   const openSheet = useStore($openSheet)
   const navSheet = compact && workspacePage
+  const menuSheet = pageHasSidebar ? 'page' : 'nav'
 
   return {
-    expanded: navSheet ? openSheet === 'nav' : leftEdge.expanded,
+    expanded: navSheet ? openSheet === menuSheet || (pageHasSidebar && openSheet === 'nav') : leftEdge.expanded,
     hidden,
     // Folded, the redesign's button shows the glyph of what it does: expand, not collapse.
     icon: (
@@ -278,7 +281,7 @@ function useBandMenuTool(
       triggerHaptic('tap')
 
       if (navSheet) {
-        toggleShellSheet('nav')
+        toggleShellSheet(menuSheet)
       } else {
         leftEdge.toggle()
       }

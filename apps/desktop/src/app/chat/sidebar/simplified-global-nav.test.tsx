@@ -34,7 +34,6 @@ import { usePageSidebarOpen } from '../../overlays/page-sidebar'
 import { $widthClass } from '../../redesign/breakpoints'
 import { sessionRoute } from '../../routes'
 import { $routineSelection, selectRoutine } from '../../routines/routines-store'
-import { $shellSheet, openShellSheet } from '../../shell/shell-sheet'
 
 import { SimplifiedGlobalNav } from './simplified-global-nav'
 const CONNECTIONS = connectionsCopy('en').page.title
@@ -55,8 +54,6 @@ afterEach(() => {
   $updateStatus.set(null)
   resetUpdateApplyState()
   $updateOverlayOpen.set(false)
-  $shellSheet.set(null)
-  $widthClass.set('wide')
 })
 
 /** A page that owns a sidebar panel (Agents, Schedules, Settings) is on screen. */
@@ -149,7 +146,7 @@ it.each([
   expect(screen.getByRole('button', { current: 'page' }).getAttribute('aria-label')).toBe(label)
 })
 
-it('collapses to 80px and expands back to remembered width via `[` shortcut (HADESK-265)', () => {
+it('collapses to 55px and expands back to remembered width via `[` shortcut (HADESK-265)', () => {
   document.documentElement.setAttribute('data-renderer-animations-paused', 'true')
   mount('/')
   const nav = screen.getByRole('navigation')
@@ -158,7 +155,7 @@ it('collapses to 80px and expands back to remembered width via `[` shortcut (HAD
 
   fireEvent.keyDown(window, { key: '[' })
   expect(nav.getAttribute('data-collapsed')).toBe('true')
-  expect(nav.style.width).toBe('80px')
+  expect(nav.style.width).toBe('55px')
 
   fireEvent.keyDown(window, { key: '[' })
   expect(nav.getAttribute('data-collapsed')).toBe('false')
@@ -176,7 +173,7 @@ it('toggles the rail from the wing badge, which names and announces its state', 
 
   fireEvent.click(badge)
   expect(nav.getAttribute('data-collapsed')).toBe('true')
-  expect(nav.style.width).toBe('80px')
+  expect(nav.style.width).toBe('55px')
   expect(screen.getByRole('button', { name: 'Expand sidebar' }).getAttribute('aria-expanded')).toBe('false')
 
   fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
@@ -195,6 +192,7 @@ it('leaves the wing badge decorative in compact, where there is no remembered wi
     const badge = nav.querySelector<HTMLElement>('[data-slot="global-nav-badge"]')!
 
     expect(nav.getAttribute('data-collapsed')).toBe('true')
+    expect(nav.style.width).toBe('55px')
     expect(badge.tagName).toBe('SPAN')
     expect(badge.getAttribute('aria-hidden')).toBe('true')
     expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).toBeNull()
@@ -304,25 +302,22 @@ describe('the open destination folds its own panel (Figma 1054:20985 / 1054:2166
     )
   }
 
-  it.each([en.simplifiedAgents.library, en.profiles.title])(
-    'keeps a hidden chat list hidden after a trip to %s and back',
-    label => {
-      $widthClass.set('wide')
-      mountRouted('/')
-      const chats = screen.getByRole('button', { name: 'Chats' })
+  it.each([en.simplifiedAgents.library, en.profiles.title])('keeps a hidden chat list hidden after a trip to %s and back', label => {
+    $widthClass.set('wide')
+    mountRouted('/')
+    const chats = screen.getByRole('button', { name: 'Chats' })
 
-      fireEvent.click(chats)
-      expect($sidebarOpen.get()).toBe(false)
+    fireEvent.click(chats)
+    expect($sidebarOpen.get()).toBe(false)
 
-      fireEvent.click(screen.getByRole('button', { name: label }))
-      expect(screen.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page')
-      fireEvent.click(chats)
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(screen.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page')
+    fireEvent.click(chats)
 
-      expect(chats.getAttribute('aria-current')).toBe('page')
-      expect($sidebarOpen.get()).toBe(false)
-      expect(chats.getAttribute('aria-expanded')).toBe('false')
-    }
-  )
+    expect(chats.getAttribute('aria-current')).toBe('page')
+    expect($sidebarOpen.get()).toBe(false)
+    expect(chats.getAttribute('aria-expanded')).toBe('false')
+  })
 
   it.each([
     ['hidden', false],
@@ -378,36 +373,6 @@ describe('the open destination folds its own panel (Figma 1054:20985 / 1054:2166
     expect(workspaces.getAttribute('aria-expanded')).toBe('true')
     expect(navigate).not.toHaveBeenCalled()
   })
-
-  it('toggles the Workspaces page sheet from its rail button on tablet widths', () => {
-    $widthClass.set('medium')
-    const navigate = mount('/workspaces', <PanelPage />)
-    const workspaces = screen.getByRole('button', { name: 'Workspaces' })
-
-    expect(workspaces.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(workspaces)
-    expect($shellSheet.get()).toBe('page')
-    expect(workspaces.getAttribute('aria-expanded')).toBe('true')
-    expect($sidebarOpen.get()).toBe(true)
-    expect(navigate).not.toHaveBeenCalled()
-
-    fireEvent.click(workspaces)
-    expect($shellSheet.get()).toBeNull()
-    expect(workspaces.getAttribute('aria-expanded')).toBe('false')
-    expect(navigate).not.toHaveBeenCalled()
-  })
-
-  it('does not offer a panel toggle for the pinned compact Workspaces sidebar', () => {
-    $widthClass.set('compact')
-    const navigate = mount('/workspaces', <PanelPage />)
-    const workspaces = screen.getByRole('button', { name: 'Workspaces' })
-
-    expect(workspaces.hasAttribute('aria-expanded')).toBe(false)
-    act(() => openShellSheet('nav'))
-    fireEvent.click(workspaces)
-    expect($shellSheet.get()).toBeNull()
-    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ route: '/workspaces' }))
-  })
 })
 
 /** The pointer handlers live on the handle, but releases are observed on the window. */
@@ -441,12 +406,12 @@ const failingRoutine = {
 } as CronJob
 
 describe('the resize splitter and its one render tree (HADESK-326)', () => {
-  it('keeps the same row nodes at 80, 120, 160, 200, and 240px', () => {
+  it('keeps the same row nodes at 55, 120, 160, 200, and 240px', () => {
     mount('/')
     const nav = screen.getByRole('navigation')
     const chats = screen.getByRole('button', { name: en.simplifiedAgents.chats })
 
-    for (const width of [80, 120, 160, 200, 240]) {
+    for (const width of [55, 120, 160, 200, 240]) {
       act(() => $globalNavDragWidth.set(width))
       expect(nav.style.width).toBe(`${width}px`)
       // The same button node survives every width: no collapsed/expanded swap at a threshold.
@@ -472,7 +437,7 @@ describe('the resize splitter and its one render tree (HADESK-326)', () => {
 
     act(() => $globalNavCollapsed.set(true))
     startDrag(0)
-    moveTo(80)
+    moveTo(105)
     const expanding = Number(nav.style.getPropertyValue('--nav-label-opacity'))
     fireEvent.pointerUp(window)
 
@@ -624,7 +589,7 @@ describe('the resize splitter and its one render tree (HADESK-326)', () => {
 
     fireEvent.focus(handle)
     expect(handle.getAttribute('aria-valuetext')).toBe('Expanded, 200 pixels wide')
-    expect(handle.getAttribute('aria-valuemin')).toBe('80')
+    expect(handle.getAttribute('aria-valuemin')).toBe('55')
     expect(handle.getAttribute('aria-valuemax')).toBe('240')
     expect(handle.getAttribute('aria-controls')).toBe(nav.id)
     expect(handle.getAttribute('aria-orientation')).toBe('vertical')
@@ -637,7 +602,7 @@ describe('the resize splitter and its one render tree (HADESK-326)', () => {
     expect(nav.style.width).toBe('200px')
 
     fireEvent.keyDown(handle, { key: 'ArrowLeft' })
-    expect(nav.style.width).toBe('80px')
+    expect(nav.style.width).toBe('55px')
     expect(handle.getAttribute('aria-label')).toBe('Expand sidebar')
     expect(handle.getAttribute('aria-valuetext')).toBe('Collapsed')
 
@@ -645,7 +610,7 @@ describe('the resize splitter and its one render tree (HADESK-326)', () => {
     expect(nav.style.width).toBe('200px')
 
     fireEvent.keyDown(handle, { key: ' ' })
-    expect(nav.style.width).toBe('80px')
+    expect(nav.style.width).toBe('55px')
 
     fireEvent.keyDown(handle, { key: 'ArrowRight' })
     expect(nav.style.width).toBe('200px')
@@ -657,7 +622,7 @@ describe('the resize splitter and its one render tree (HADESK-326)', () => {
     const nav = screen.getByRole('navigation')
     const handle = startDrag()
     fireEvent.pointerUp(handle)
-    expect(nav.style.width).toBe('80px')
+    expect(nav.style.width).toBe('55px')
     expect(nav.getAttribute('data-collapsed')).toBe('true')
     expect(screen.getByText('Sidebar collapsed')).toBeTruthy()
   })

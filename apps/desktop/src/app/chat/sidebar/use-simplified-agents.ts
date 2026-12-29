@@ -5,7 +5,7 @@ import { $apiRequestScope } from '@/api/client'
 import type { DesktopConnectionKind } from '@/global'
 import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { connectionMachineName, qualifiedAgentLabel } from '@/lib/machine-label'
+import { connectionMachineName } from '@/lib/machine-label'
 import { isBrowserHostedDesktop } from '@/lib/platform'
 import { $botMeta, type BotMetaSnapshot } from '@/plugins/hermes-bots/data'
 import { agentSidebarKey, type AgentSidebarOwner } from '@/store/agent-sidebar-preferences'
@@ -91,32 +91,6 @@ export function agentRowKey(agent: Pick<SimplifiedAgent, 'connectionId' | 'profi
  *  machine is the serving owner's. */
 export function sessionAgentKey(row: SessionInfo, owner: string | null): string {
   return agentSidebarKey({ connectionId: row.connection_id || owner, profile: row.profile || 'default' })
-}
-
-/** A pinned chat's profile label with its agent's machine, the `name · machine` form the agent
- *  menus and the New chat picker use, once the agents span several machines: the same profile on
- *  two machines otherwise reads the same. Null (the plain profile label) on one machine, or for a
- *  chat whose agent the roster does not list. */
-export function sessionAgentLabeler(agents: readonly SimplifiedAgent[], owner: string | null) {
-  const byKey = new Map(agents.map(agent => [agentKey(agent), agent]))
-  const machines = new Set(agents.map(agent => agent.gateway)).size
-
-  return (row: SessionInfo): null | string => {
-    const agent = byKey.get(sessionAgentKey(row, owner))
-
-    if (!agent) {
-      return null
-    }
-
-    if (machines > 1) {
-      return qualifiedAgentLabel(agent.label, agent.gateway)
-    }
-
-    // On one machine, keep the plain profile label except when default is named after its machine.
-    return agent.profile === 'default' && agent.label.trim().toLowerCase() === agent.gateway.trim().toLowerCase()
-      ? agent.label
-      : null
-  }
 }
 
 export function useSimplifiedOwner() {

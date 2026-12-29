@@ -52,7 +52,6 @@ import {
   agentPortalProjectsFor,
   clearPendingPortalProjectNewChat
 } from '@/store/portal-projects'
-import { $portalSidebarStyle, isCondensedSidebarStyle } from '@/store/portal-sidebar-style'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $sessionProfilesTruncated, $sessionProfilesUsage } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
@@ -67,7 +66,6 @@ import { useHiddenAgentCopy } from '../hidden-agent-copy'
 import { SimplifiedBotChatRow, useBotModeLoaded } from '../simplified-bot-chat-row'
 import { SimplifiedGatewayHeader } from '../simplified-gateway-header'
 import { newChatOpensNewTab, newSessionSplitTarget, startSimplifiedAgentSession } from '../simplified-new-session-model'
-import { sessionRowKey } from '../simplified-session-identity'
 import {
   agentKey,
   agentOwner,
@@ -97,7 +95,6 @@ interface PortalAgentGroupsProps {
   expanded: Record<string, boolean>
   filtering?: boolean
   hideMessaging?: boolean
-  pinnedKeys?: ReadonlySet<string>
   onToggle: (id: string, open: boolean) => void
   renderSessions: (sessions: SessionInfo[], agent: SimplifiedAgent) => ReactNode
   /** Whether the backend holds older chats of the agent's that its list pages in: content to fold
@@ -220,13 +217,9 @@ function cardBody(children: AgentCardProps['children']): ReactNode {
 
 /** The dragged element's dimmed state, so the source card/group reads as lifted. */
 const DRAGGING = 'opacity-60'
-/** Slim and rows (store/portal-sidebar-style.ts) show an agent's bare chat count ('' for none);
- *  cards keep the sentence, so this is undefined there. */
-function useCondensedChatCount(chats: AgentChatCount): string | undefined {
-  if (!isCondensedSidebarStyle(useStore($portalSidebarStyle))) {
-    return undefined
-  }
-
+/** The bare chat count shown beside an agent's name (`5`, `5+`, or '' when none); the full
+ *  sentence stays in the row's screen-reader description. */
+function chatCountBadge(chats: AgentChatCount): string {
   return chats.more ? `${chats.value}+` : chats.value ? String(chats.value) : ''
 }
 
@@ -286,7 +279,7 @@ function AgentCard({
         : t.simplifiedAgents.noChats
   const summary =
     projectCount > 0 ? `${projectCount === 1 ? '1 project' : `${projectCount} projects`} · ${chatSummary}` : chatSummary
-  const bareCount = useCondensedChatCount(chats)
+  const chatCount = chatCountBadge(chats)
   const headerItems = useContributions(SIDEBAR_PROFILE_GROUP_HEADER_AREA)
   // The disclosure is offered only when folding would hide something: chats or plugin chrome.
   const foldable = listed || headerItems.length > 0
@@ -354,20 +347,10 @@ function AgentCard({
                   : undefined
             }
             back={parent}
-            count={bareCount}
+            count={chatCount}
             fallbackSummary={summary}
             onOpen={onBack ?? onEnter}
             summary={collapsedRollup}
-          />
-          <PortalAgentMenu
-            agent={agent}
-            hidden={hidden}
-            moveDownDisabled={order.moveDownDisabled}
-            moveUpDisabled={order.moveUpDisabled}
-            onMove={order.onMove}
-            onNewChat={() => startNewChat()}
-            onOpen={() => onOpenAgent(agent)}
-            pending={pending !== null}
           />
           <Tip label={c.newChat}>
             <AgentNewChatButton
@@ -402,6 +385,16 @@ function AgentCard({
               }
             />
           </Tip>
+          <PortalAgentMenu
+            agent={agent}
+            hidden={hidden}
+            moveDownDisabled={order.moveDownDisabled}
+            moveUpDisabled={order.moveUpDisabled}
+            onMove={order.onMove}
+            onNewChat={() => startNewChat()}
+            onOpen={() => onOpenAgent(agent)}
+            pending={pending !== null}
+          />
           {!drill && foldable && (
             <SearchHeldTip held={forcedOpen} label={toggleLabel} reason={t.simplifiedAgents.clearSearchToCollapse}>
               {reasonId => (
@@ -822,9 +815,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     deviceOpen: boolean,
     drillMode?: 'enter' | 'parent'
   ) => {
-    const collapsedSessions = query
-      ? chatsOf(agent)
-      : chatsOf(agent).filter(row => !props.pinnedKeys?.has(sessionRowKey(row)))
+    const collapsedSessions = chatsOf(agent)
 
     const body = () => (
       <>

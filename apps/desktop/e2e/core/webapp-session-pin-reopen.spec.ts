@@ -5,7 +5,8 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { composer, send, storedSessionForMarker, webappLaunchLink, withWebapp } from './harness'
 
-const pinnedRow = (page: Page) => page.locator('[data-slot="pinned-section"] .portal-session-row')
+const pinnedRow = (page: Page) =>
+  page.locator('.portal-agent-sessions .portal-session-row:has([role="img"][aria-label="Pinned"])')
 
 test('reopening with a pre-flag sidebar snapshot keeps a chat unpinned by another client', async () => {
   await withWebapp('session-pin-reopen', async (sandbox, provider, browser) => {

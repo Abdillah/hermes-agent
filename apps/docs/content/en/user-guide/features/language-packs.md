@@ -88,7 +88,7 @@ When the manifest declares `provides_locales`, the plugin loader registers every
   `pl.desktop.yaml` translates it under `redesign.<area>.*` (for example
   `redesign.settingsHome.sections.account.title` or `redesign.connections.page.title`). These keys
   are in `_keys.desktop.json` too. A list entry takes its position as the last key segment
-  (`redesign.pinnedEmpty.0`).
+  (`redesign.appearanceAdvanced.interfaceScale.0`).
 - YAML values must be **text**. A number, list, `true`/`false` or empty value is rejected.
 - Never use YAML reserved words (`on`, `off`, `yes`, `no`) as keys.
 

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RootTooltipProvider } from '@/components/ui/tooltip'
@@ -8,7 +8,7 @@ import { $botMeta, $lastRoster } from '@/plugins/hermes-bots/data'
 import { $groupChats } from '@/plugins/hermes-bots/group-chat'
 import { openGroupChat } from '@/plugins/hermes-bots/group-chat-view'
 import * as BotsI18n from '@/plugins/hermes-bots/i18n'
-import { agentSidebarKey } from '@/store/agent-sidebar-preferences'
+import { $portalPinnedGroupChats, agentSidebarKey } from '@/store/agent-sidebar-preferences'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
 import { wipeSessionListsForGatewaySwitch } from '@/store/gateway-switch'
@@ -66,6 +66,7 @@ afterEach(() => {
   $fleetRoster.set(null)
   $connectionsRegistry.set(null)
   $groupChats.set({})
+  $portalPinnedGroupChats.set([])
   $seenGroupRooms.set([])
   vi.mocked(useGatewayGroupRooms).mockReturnValue([])
   _resetUserSessionOpenForTests()
@@ -176,6 +177,96 @@ it('leaves no section behind while there is nothing to list (HADESK-132)', () =>
   )
   expect(screen.queryByText('Group chats')).toBeNull()
   expect(screen.queryByRole('button', { name: 'New group chat' })).toBeNull()
+})
+
+describe('pinned group chats', () => {
+  const room = (roomId: string, name: string, updatedAt: number): GroupRegistry.GatewayGroupRoom => ({
+    binding: { connectionId: 'local', profile: 'default', roomId, roomName: name },
+    key: `canonical:local:default:${roomId}`,
+    members: [],
+    name,
+    room: { room_id: roomId, name, members: [] },
+    updatedAt
+  })
+
+  const listedTitles = () => {
+    const section = screen.getByRole('region', { name: BotsI18n.botsText().roster.groupChats })
+    return [...section.querySelectorAll<HTMLElement>('.portal-session-item')].map(item => {
+      const canonical = item.querySelector<HTMLElement>('[data-slot="canonical-group-row"]')
+      return canonical?.getAttribute('aria-label') ?? item.querySelector('.portal-session-title')?.textContent ?? ''
+    })
+  }
+
+  it('leads Group chats with pinned Desktop rooms and updates when a room is unpinned', async () => {
+    $groupChats.set({
+      Daily: {
+        engine: 'desktop',
+        log: [],
+        members: [{ connectionId: 'local', name: 'one', sourceScoped: true }],
+        roomId: 'daily',
+        watermarks: {}
+      },
+      Standup: {
+        engine: 'desktop',
+        log: [],
+        members: [{ connectionId: 'local', name: 'two', sourceScoped: true }],
+        pinned: true,
+        roomId: 'standup',
+        watermarks: {}
+      }
+    })
+    render(
+      <RootTooltipProvider>
+        <GroupChats />
+      </RootTooltipProvider>
+    )
+
+    expect(listedTitles()).toEqual(['Standup', 'Daily'])
+
+    const standup = screen.getByRole('button', { name: /Standup/ }).closest<HTMLElement>('.portal-session-item')!
+    const standupTitle = within(standup).getByText('Standup')
+    expect(standupTitle.firstElementChild?.classList.contains('portal-pinned-icon')).toBe(true)
+    expect(standupTitle.textContent).toBe('Standup')
+    const daily = screen.getByRole('button', { name: /Daily/ }).closest<HTMLElement>('.portal-session-item')!
+    expect(daily.querySelector('.portal-pinned-icon')).toBeNull()
+
+    fireEvent.keyDown(within(daily).getByRole('button', { name: 'Session actions' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin to top' }))
+    expect($groupChats.get().Daily.pinned).toBe(true)
+    expect(daily.querySelector('.portal-pinned-icon')).not.toBeNull()
+
+    fireEvent.keyDown(within(standup).getByRole('button', { name: 'Session actions' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
+    expect($groupChats.get().Standup.pinned).toBe(false)
+    expect(standup.querySelector('.portal-pinned-icon')).toBeNull()
+  })
+
+  it('pins a gateway room to the top of Group chats and remembers it locally', async () => {
+    vi.mocked(useGatewayGroupRooms).mockReturnValue([room('a', 'Alpha room', 2), room('b', 'Beta room', 1)])
+    render(
+      <RootTooltipProvider>
+        <GroupChats />
+      </RootTooltipProvider>
+    )
+
+    expect(listedTitles()).toEqual(['Alpha room', 'Beta room'])
+
+    const beta = screen.getByRole('button', { name: 'Beta room' }).closest<HTMLElement>('.portal-session-item')!
+    expect(beta.querySelector('.portal-pinned-icon')).toBeNull()
+    fireEvent.keyDown(within(beta).getByRole('button', { name: 'Session actions' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin to top' }))
+
+    expect(listedTitles()).toEqual(['Beta room', 'Alpha room'])
+    expect(beta.querySelector('.portal-pinned-icon')).not.toBeNull()
+    expect(beta.querySelector('.portal-pinned-icon')?.nextSibling?.textContent).toBe('Beta room')
+    expect($portalPinnedGroupChats.get()).toEqual(['canonical:local:default:b'])
+
+    fireEvent.keyDown(within(beta).getByRole('button', { name: 'Session actions' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
+    expect(listedTitles()).toEqual(['Alpha room', 'Beta room'])
+    expect(beta.querySelector('.portal-pinned-icon')).toBeNull()
+    expect($portalPinnedGroupChats.get()).toEqual([])
+  })
 })
 
 const nextFrame = () => act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))

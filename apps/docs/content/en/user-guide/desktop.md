@@ -51,7 +51,7 @@ classic conversational setup flow.
 ## Agent workspace
 
 The redesigned workspace is the default for both new and existing installations, with a global
-navigation rail beside New session, pinned chats, and chats nested under their agents.
+navigation rail beside New session, group chats, and chats nested under their agents.
 The layout does not require the Hermes Portal skin: your saved skin, including custom skins,
 and light/dark/system appearance continue to apply independently of the layout.
 The rail opens Chats, Agent settings (the existing Agents view), Capabilities,
@@ -63,13 +63,9 @@ use that space, and returning to Chats preserves your sidebar visibility prefere
 
 Enabled plugins that contribute pages appear beneath Routines in the rail.
 Select a page to open it; use the Plugins tab in Capabilities to manage plugin settings. Pinned chats
-live in Pinned and are not duplicated under their agents; pinned rows show the agent name, while
-rows under an agent show age.
-Drag the line under Pinned (or focus it and use the arrow keys, Home and End) to give Pinned more or
-less of the column; double-click it or press Delete to return to the default split. Agents always keeps
-room for its caption.
-The eye on the Pinned caption hides each pinned row's agent and machine, leaving the title and age;
-click it again to bring them back.
+lead their owning agent's own list, and pinned group chats lead the Group chats section; there is no
+separate Pinned section. Pinned rows are announced as pinned and keep their place through the agent's
+fold.
 Agents are grouped by machine; clicking an agent's name or avatar opens its Bot Chat.
 Use its separate settings action to configure it. New session lets you choose
 an agent when there is more than one; Start blank uses the current machine's default agent.
