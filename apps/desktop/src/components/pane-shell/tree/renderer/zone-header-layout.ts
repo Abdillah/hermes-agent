@@ -43,7 +43,7 @@ export function useZoneHeaderLayout({
   const paneTree = usePaneTree()
   const compactChat = useCompactChatTabs()
   const titlebarHeight = useTitlebarHeight()
-  const compactTabs = compactChat && narrow && shown.some(paneTree.isSessionStripPane)
+  const compactTabs = compactChat && narrow && shown.some(paneTree.isChatStripPane)
   // The compact picker needs a full touch row: the titlebar's fit threshold
   // also has to accommodate the drag handle and the separate new-tab target.
   // Classic's 34px band belongs to the side columns' own chrome, so their tabs drop under it. The

@@ -749,6 +749,13 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    *  not which zones the generic tab verbs serve — that's `isMainStripPane`. */
   const isSessionStripPane = (paneId: string): boolean => paneId === 'workspace' || paneId.startsWith('session-tile:')
 
+  /** Any chat/room tab pane across tree instances (Chats' `workspace`/`session-tile:*` and
+   *  Workspaces' `workspace-chat:*`/`workspace-room:*`). Used by renderer chrome that cares about
+   *  "this zone holds chat tabs" (e.g. mobile compact tab picker) without changing Chats'
+   *  session-docking/portal-classification semantics of `isSessionStripPane`. */
+  const isChatStripPane = (paneId: string): boolean =>
+    isSessionStripPane(paneId) || paneId.startsWith('workspace-chat:') || paneId.startsWith('workspace-room:')
+
   /** Any MAIN-placement tile's pane — a session, a page, a preview. The zones
    *  these stack into are real tab strips, so the generic tab verbs (⌘W, ⌃Tab)
    *  must serve them all; keying on the session prefix left ⌘W and ⌃Tab dead
@@ -2415,6 +2422,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
     hydrateContributedPanes,
     isCollapsePane,
     isHideOnlyPane,
+    isChatStripPane,
     isLastShownInGroup,
     isMainStripPane,
     isNarrowViewport,
@@ -2529,6 +2537,7 @@ export const isHideOnlyPane = defaultTreeStore.isHideOnlyPane
 export const isLastShownInGroup = defaultTreeStore.isLastShownInGroup
 export const isMainStripPane = defaultTreeStore.isMainStripPane
 export const isNarrowViewport = defaultTreeStore.isNarrowViewport
+export const isChatStripPane = defaultTreeStore.isChatStripPane
 export const isPaneVisible = defaultTreeStore.isPaneVisible
 export const isSessionStripPane = defaultTreeStore.isSessionStripPane
 export const isStripTabHidden = defaultTreeStore.isStripTabHidden
