@@ -427,11 +427,59 @@ def _canon_valid(name: str) -> str:
     return canon
 
 
+_PROFILE_ENABLE_ENV_REF_RE = re.compile(
+    r"^\s*\$(?:\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))\s*$"
+)
+
+
+def _profile_enable_raw(profile_dir: Path):
+    """Raw top-level ``enable`` value from a profile's config.yaml, cached by file signature."""
+    config_path = profile_dir / "config.yaml"
+    if not config_exists(config_path):
+        return None
+
+    def _read():
+        try:
+            from hermes_cli.config import read_user_config_raw
+            cfg = read_user_config_raw(config_path)
+            return cfg.get("enable") if isinstance(cfg, dict) else None
+        except Exception:
+            return None
+
+    return _cached_profile_read(config_path, "profile-enable", _read, config_cache_version_or_none)
+
+
+def _profile_enable_value(raw) -> bool:
+    if raw is None:
+        return True
+    value = raw
+    if isinstance(value, str):
+        match = _PROFILE_ENABLE_ENV_REF_RE.match(value)
+        if match:
+            name = match.group(1) or match.group(2)
+            from hermes_cli.config_env_refs import _env_ref_lookup
+            value = _env_ref_lookup(name)
+            if value is None:
+                return True
+    from utils.booleans import parse_bool
+    return parse_bool(value, default=True)
+
+
+def profile_is_enabled(profile_dir: Path) -> bool:
+    """Whether this profile's own ``config.yaml`` allows it to exist.
+
+    Top-level ``enable`` defaults to true. It accepts a boolean (``false``/``0``/``no``/``off``)
+    or an environment reference (``$ENABLE``, ``${ENABLE}``, ``${env:ENABLE}``). A disabled
+    profile is hidden from discovery/listing, not served, and resolves as missing.
+    """
+    return _profile_enable_value(_profile_enable_raw(Path(profile_dir)))
+
+
 def _existing_profile_dir(name: str) -> tuple[str, Path]:
     """``(canon, profile_dir)`` for an existing profile; FileNotFoundError otherwise."""
     canon = _canon_valid(name)
     profile_dir = get_profile_dir(canon)
-    if not profile_dir.is_dir():
+    if not profile_is_enabled(profile_dir) or not profile_dir.is_dir():
         raise _unknown_profile_error(canon)
     return canon, profile_dir
 
@@ -452,11 +500,13 @@ def get_profile_dir(name: str) -> Path:
 
 
 def profile_exists(name: str) -> bool:
-    """Check whether a live (non-tombstoned) profile directory exists."""
+    """Check whether a live (non-tombstoned, enabled) profile directory exists."""
     try:
         canon = normalize_profile_name(name)
         profile_dir = get_profile_dir(canon)
     except ValueError:
+        return False
+    if not profile_is_enabled(profile_dir):
         return False
     if canon == "default":
         return True
@@ -468,9 +518,11 @@ def profile_matches_home(name: str, home: Path | None = None) -> bool:
 
     Lets single-profile gateways decide whether a ``/p/<profile>/`` URL prefix is
     self-referential (safe on the bare route) or names a different profile, which must fail
-    closed rather than silently resolve the owner's config. Invalid names return False."""
+    closed rather than silently resolve the owner's config. Invalid or disabled names return False."""
     try:
         target = get_profile_dir(name)
+        if not profile_is_enabled(target):
+            return False
         if home is None:
             from hermes_constants import get_hermes_home
             home = get_hermes_home()
@@ -479,7 +531,7 @@ def profile_matches_home(name: str, home: Path | None = None) -> bool:
         return False
 
 
-def _iter_named_profile_dirs(*, incomplete_only: bool = False) -> list[Path]:
+def _iter_named_profile_dirs(*, incomplete_only: bool = False, include_disabled: bool = False) -> list[Path]:
     """Sorted valid named-profile dirs, either live or left by incomplete deletes.
 
     A dir is a profile only when it carries an identity marker (``named_profile_has_identity``):
@@ -498,19 +550,23 @@ def _iter_named_profile_dirs(*, incomplete_only: bool = False) -> list[Path]:
     except PermissionError as denied:
         # A denied backend sees the profile it runs; the recovery list of unfinished deletes is the host's.
         own = own_profile_dir_when_unlistable(profiles_root, denied, live_only=True)
-        return [] if incomplete_only else own
+        return [] if incomplete_only else [
+            entry for entry in own if include_disabled or profile_is_enabled(entry)
+        ]
     return [
         entry for entry in entries
         if entry.name != "default" and _PROFILE_ID_RE.match(entry.name) and eligible(entry)
+        and (incomplete_only or include_disabled or profile_is_enabled(entry))
     ]
 
 
 def list_profile_names() -> list[str]:
-    """Cheap name-only listing (``default`` + LIVE profile dirs). Unlike :func:`list_profiles` this
-    reads NO per-profile config — safe for hot paths (cron target listings, create validation).
+    """Cheap name-only listing (``default`` + LIVE, enabled profile dirs).
+    Unlike :func:`list_profiles` this reads no model/config metadata beyond each profile's
+    top-level ``enable`` — safe for hot paths (cron target listings, create validation).
     Tombstoned shells are skipped like everywhere else: a stale process that re-mkdirs a deleted
     profile's directory must not resurface it as a ``bot-chat:<name>`` cron target."""
-    names = ["default"]
+    names = ["default"] if profile_is_enabled(_get_default_hermes_home()) else []
     with contextlib.suppress(OSError):
         names.extend(entry.name for entry in _iter_named_profile_dirs())
     return names
@@ -999,7 +1055,7 @@ def list_profiles(*, lazy_skill_count: bool = False) -> list[ProfileInfo]:
     a skill tree (#114041). Default ``False`` counts synchronously (CLI, detail views)."""
     profiles = []
     default_home = _get_default_hermes_home()
-    if default_home.is_dir():
+    if default_home.is_dir() and profile_is_enabled(default_home):
         profiles.append(_profile_info("default", default_home, is_default=True,
                                       lazy_skill_count=lazy_skill_count))
     named = _iter_named_profile_dirs()
@@ -1113,8 +1169,13 @@ def profiles_to_serve(multiplex: bool, *, include_standalone: bool = False, incl
         logger.warning("Ignoring gateway.parked for the default profile; stop the host gateway instead")
         _parked_default_warned.add(default)
     if not multiplex:
-        return [(active, get_profile_dir(active))]
-    serve: list[tuple[str, Path]] = [("default", default)]
+        active_home = default if active == "default" else get_profile_dir(active)
+        if not profile_is_enabled(active_home):
+            return []
+        return [(active, active_home)]
+    serve: list[tuple[str, Path]] = []
+    if profile_is_enabled(default):
+        serve.append(("default", default))
     serve.extend((entry.name, entry) for entry in _iter_named_profile_dirs()
                  if (include_standalone or not profile_is_standalone(entry))
                  and (include_parked or not profile_is_parked(entry)))
@@ -2328,8 +2389,10 @@ def resolve_profile_env(profile_name: str) -> str:
     canon = _canon_valid(profile_name)
     root = profile_root_for_env_home(os.environ.get("HERMES_HOME", ""), _get_default_hermes_home())
     if canon == "default":
+        if not profile_is_enabled(root):
+            raise FileNotFoundError("Profile 'default' does not exist.")
         return str(root)
     profile_dir = root / "profiles" / canon
-    if not named_profile_is_live(profile_dir):
+    if not named_profile_is_live(profile_dir) or not profile_is_enabled(profile_dir):
         raise _missing_profile_error(canon, profile_dir)
     return str(profile_dir)

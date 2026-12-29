@@ -74,6 +74,7 @@ def _named_profile_dirs(hermes_home: Path) -> list[tuple[str, Path]]:
     if not profiles_root.is_dir():
         return []
     found: list[tuple[str, Path]] = []
+    from hermes_cli.profiles import profile_is_enabled
     for entry in sorted(profiles_root.iterdir()):
         if not entry.is_dir() or not (entry / "SOUL.md").exists():
             continue
@@ -81,6 +82,8 @@ def _named_profile_dirs(hermes_home: Path) -> list[tuple[str, Path]]:
         if entry.name == "default":
             log.warning("profiles/default/ exists — skipping to avoid colliding with the "
                         "reserved root-profile s6 slot")
+            continue
+        if not profile_is_enabled(entry):
             continue
         found.append((entry.name, entry))
     return found

@@ -452,6 +452,8 @@ def _profile_home(profile: str | None) -> Path | None:
         return None
     from hermes_cli import profiles as profiles_mod
     try:
+        if not profiles_mod.profile_exists(name):
+            raise ProfileUnavailableError(f"Profile '{name}' does not exist.")
         home = Path(profiles_mod.get_profile_dir(name))
     except ValueError:
         home = None

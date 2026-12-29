@@ -3982,21 +3982,25 @@ def read_worker_log(
 # --- Assignee enumeration (known profiles + per-profile board stats) ---
 
 def list_profiles_on_disk() -> list[str]:
-    """Profiles with a ``config.yaml`` plus the implicit ``default``; reads paths
-    directly to avoid importing ``hermes_cli.profiles`` at startup."""
+    """Profiles with a ``config.yaml`` plus the implicit ``default``, minus disabled profiles.
+    Reads paths directly, with a lazy import only for the ``enable`` predicate."""
     try:
         from hermes_constants import get_default_hermes_root
+        from hermes_cli.profiles import profile_is_enabled
         default_root = get_default_hermes_root()
         profiles_dir = default_root / "profiles"
     except Exception:
         return []
 
     names: set[str] = set()
-    if default_root.exists():
+    if default_root.exists() and profile_is_enabled(default_root):
         names.add("default")
     if profiles_dir.is_dir():
         try:
-            names.update(e.name for e in profiles_dir.iterdir() if e.is_dir() and (e / "config.yaml").is_file())  # config-reader: ok — profile directory discovery marker
+            names.update(
+                e.name for e in profiles_dir.iterdir()
+                if e.is_dir() and (e / "config.yaml").is_file() and profile_is_enabled(e)  # config-reader: ok — profile directory discovery marker
+            )
         except OSError:
             pass
     return sorted(names)

@@ -457,9 +457,11 @@ def _probe(*_: str) -> dict[str, Any]:
 def _inventory(*_: str) -> dict[str, Any]:
     """Desktop's read-only roster: the canonical root and profile predicate; never mints an identity."""
     from hermes_cli.install_identity import _INSTALL_ID_FILENAME, _read_existing
-    from hermes_cli.profiles import _iter_named_profile_dirs
+    from hermes_cli.profiles import _get_default_hermes_home, _iter_named_profile_dirs, profile_is_enabled
+    root = _get_default_hermes_home()
     install_id, _created = _read_existing(get_default_hermes_root() / _INSTALL_ID_FILENAME)
-    return {"profiles": ["default", *[p.name for p in _iter_named_profile_dirs()]], "installId": install_id}
+    names = (["default"] if profile_is_enabled(root) else []) + [p.name for p in _iter_named_profile_dirs()]
+    return {"profiles": names, "installId": install_id}
 
 
 def _read_log(ownership_id: str, spawn_nonce: str) -> dict[str, Any]:

@@ -289,9 +289,11 @@ class HostedRoomService:
         return self._root
 
     def local_profiles(self) -> tuple[str, ...]:
+        from hermes_cli.profiles import profile_is_enabled
         from hermes_constants import named_profile_has_identity, named_profile_is_deleted
 
-        profiles, profiles_dir = {"default"}, self.root / "profiles"
+        profiles = {"default"} if profile_is_enabled(self.root) else set()
+        profiles_dir = self.root / "profiles"
         if profiles_dir.is_dir():
             # ``profiles/.deleted/`` is the tombstone dir `hermes profile delete` leaves behind, not a
             # profile: feeding it to validate_roster failed plan_next_task on every cycle (#106847).
@@ -299,7 +301,8 @@ class HostedRoomService:
             profiles.update(
                 path.name for path in profiles_dir.iterdir()
                 if path.is_dir() and not path.name.startswith(".")
-                and named_profile_has_identity(path) and not named_profile_is_deleted(path))
+                and named_profile_has_identity(path) and not named_profile_is_deleted(path)
+                and profile_is_enabled(path))
         return tuple(sorted(profiles))
 
     def room_profiles(self, room: Mapping[str, Any]) -> tuple[str, ...]:

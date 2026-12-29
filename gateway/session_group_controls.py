@@ -545,7 +545,7 @@ def _sibling_sessions(authority, reader):
 def _profiles(authority, actor, home, params, siblings=()):
     """The Bots roster: this profile's row, then every profile it can name. ``siblings`` is
     ``_roster_siblings``' snapshot; a sibling with a reader carries the same session fields."""
-    from hermes_cli.profiles import _profile_info
+    from hermes_cli.profiles import _profile_info, profile_is_enabled
     import hermes_yaml as yaml
     include_sessions = params.get('include_sessions', True)
     if type(include_sessions) is not bool:
@@ -566,13 +566,13 @@ def _profiles(authority, actor, home, params, siblings=()):
     row['has_avatar'] = _has_avatar(home)
     if include_sessions:
         row.update(_bot_sessions(authority, actor))
-    profiles = [row]
+    profiles = [row] if profile_is_enabled(home) else []
     seen = {home.resolve()}
 
     def discovered(configured, target, reach=None):
         # Discovery alone is never a licence to read another owner's state/configuration: only a
         # sibling this connection already routes to (``reach``) adds its session fields.
-        if target.resolve() in seen:
+        if not profile_is_enabled(target) or target.resolve() in seen:
             return
         seen.add(target.resolve())
         entry = {'name': configured, 'path': str(target), 'is_default': configured == 'default',
@@ -657,8 +657,9 @@ def _named_profile_dirs():
                 # checks, and of the tombstone ``named_profile_is_deleted`` checks: one lstat each.
                 markers = tuple(_lstat_key(os.path.join(entry.path, marker))
                                 for marker in _PROFILE_IDENTITY_MARKERS)
+                config = _lstat_key(os.path.join(entry.path, 'config.yaml'))
                 tombstone = os.path.exists(profile_tombstone_path(Path(entry.path)))
-                rows.append((entry.name, _stat_key(entry.stat()), markers, tombstone))
+                rows.append((entry.name, _stat_key(entry.stat()), config, markers, tombstone))
             signature = (_stat_key(os.stat(profiles_root)), tuple(sorted(rows)))
     except OSError:
         signature = None
@@ -666,7 +667,7 @@ def _named_profile_dirs():
     if signature is not None and cached and cached[0] == signature:
         return cached[1]
     try:
-        targets = _iter_named_profile_dirs()
+        targets = _iter_named_profile_dirs(include_disabled=True)
     except OSError as exc:
         # An unreadable ``profiles/`` drops the siblings, never the authority's own roster.
         logger.warning('profiles.list: cannot list %s: %s', profiles_root, exc)

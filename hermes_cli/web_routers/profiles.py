@@ -174,7 +174,9 @@ def _profile_targets(log_label: str) -> list[tuple[str, Path]]:
         _log.exception("%s: profile enumeration failed", log_label)
         targets = []
     if not targets:
-        targets.append(("default", profiles_mod.get_profile_dir("default")))
+        default_home = profiles_mod.get_profile_dir("default")
+        if profiles_mod.profile_is_enabled(default_home):
+            targets.append(("default", default_home))
     return scope_to_launch_profile(targets, lambda target: target[0])
 
 

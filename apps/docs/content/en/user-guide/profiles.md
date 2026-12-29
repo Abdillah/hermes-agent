@@ -207,6 +207,21 @@ hermes --profile=coder doctor
 hermes chat -p coder -q "hello"    # works in any position
 ```
 
+### Temporarily disabling an agent
+
+Set top-level `enable: false` in an agent's `config.yaml` to make Hermes treat that agent as
+absent without deleting its data:
+
+```yaml
+enable: false
+```
+
+It can also reference an environment variable (`enable: $ENABLE`, `enable: ${ENABLE}`, or
+`enable: ${env:ENABLE}`), read from the launch environment rather than the agent's `.env`. A
+disabled agent is omitted from `hermes profile list`, the Desktop/dashboard agent lists, `-p`
+and profile API lookups, and gateway serving. Remove the key or set `enable: true` to bring it
+back. The default agent can be hidden the same way from `~/.hermes/config.yaml`.
+
 ### Sticky default (`hermes profile use`)
 
 ```bash

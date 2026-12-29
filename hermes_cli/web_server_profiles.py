@@ -161,7 +161,7 @@ def _fallback_profile_entry(profiles_mod, name: str, home: Path, *, is_default: 
 def _fallback_profile_dicts(profiles_mod) -> list[dict[str, Any]]:
     profiles: list[dict[str, Any]] = []
     default_home = profiles_mod._get_default_hermes_home()
-    if default_home.is_dir():
+    if default_home.is_dir() and profiles_mod.profile_is_enabled(default_home):
         profiles.append(_fallback_profile_entry(
             profiles_mod, "default", default_home, is_default=True,
             has_env=(default_home / ".env").exists(),
@@ -178,7 +178,8 @@ def _fallback_profile_dicts(profiles_mod) -> list[dict[str, Any]]:
             home = Path(entry.path)
             # Live only, like list_profiles: a tombstoned dir is a recovery notice (unfinished_deletes).
             if (not entry.is_dir() or not profiles_mod._PROFILE_ID_RE.match(entry.name)
-                    or not _safe(lambda: profiles_mod.named_profile_is_live(home), False)):
+                    or not _safe(lambda: profiles_mod.named_profile_is_live(home), False)
+                    or not profiles_mod.profile_is_enabled(home)):
                 continue
             profiles.append(_fallback_profile_entry(
                 profiles_mod, entry.name, home, is_default=False,
