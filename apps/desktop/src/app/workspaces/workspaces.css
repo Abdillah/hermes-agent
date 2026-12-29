@@ -158,12 +158,31 @@
 :root[data-shell='portal'] .workspaces-page {
   position: relative;
   max-width: none;
-  flex-direction: row;
+  flex-direction: column;
   gap: 0;
   padding: 0;
   overflow: hidden;
   font-family: var(--portal-font-body);
   font-weight: var(--portal-weight-regular);
+}
+
+:root[data-shell='portal'] .workspaces-tree-host > [data-slot='layout-tree'] {
+  min-height: 0;
+  flex: 1;
+}
+
+.workspaces-center {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.workspaces-center > * {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
 }
 
 /* Page-owned controls projected into the workspace page header band
@@ -193,77 +212,43 @@
 /* The projected header owns the top band; the page's own column titles start at the frame top
    inset instead of adding a second page-top clearance below it. */
 
-/* The PageSidebarPanel rides the page's leading edge; the shell starts past it while it is
-   present on a wide window. Below wide the generic page CSS turns the panel into a sheet.
-   The page-surface wrapper is display:contents so the panel remains the positioned child of
-   the page, while page styling never wraps the center chat. */
-:root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
-  border-inline-end: 1px solid var(--portal-stroke-divider);
-}
-
-@media (min-width: 1024px) {
-  :root[data-shell='portal']
-    .workspaces-page:has(> [data-page-surface] > .page-sidebar-panel)
-    .workspaces-shell {
-    padding-inline-start: var(--portal-panel-width);
-  }
-
-  /* The panel is absolute and precedes the positioned shell in DOM order; without a layer of
-     its own the shell's transparent start padding reaches over it and swallows its clicks and
-     wheel (same hazard as portal-pages.css .page-stage > .page-sidebar-panel). */
-  :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
-    z-index: 1;
-  }
-}
-
-:root[data-shell='portal'] .workspaces-shell {
-  display: flex;
-  min-width: 0;
+/* The Workspaces tree mirrors Chats: the sidebar and inspector are their own tree panes, so their
+   content fills the pane body instead of using the page's absolute overlay sheet geometry. */
+:root[data-shell='portal'] .workspaces-sidebar-host {
+  height: 100%;
   min-height: 0;
-  flex: 1;
+}
+
+:root[data-shell='portal'] .workspaces-sidebar-host .page-sidebar-panel {
   position: relative;
-}
-
-:root[data-shell='portal'] .workspaces-center-wrap {
+  inset: auto;
   display: flex;
-  min-width: 0;
+  width: 100%;
+  height: 100%;
   min-height: 0;
-  flex: 1;
   flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-inline-end: 1px solid var(--portal-stroke-divider);
+  background: var(--artwork-panel-noise), var(--portal-sidebar-panel-background);
+  color: var(--ui-text-primary);
+  font-size: var(--portal-type-ui-size);
+  line-height: 1.4;
 }
 
-:root[data-shell='portal'] .workspaces-center-wrap > .workspaces-notice {
+:root[data-shell='portal'] .workspaces-main-content > .workspaces-notice {
   flex-shrink: 0;
+  margin: 0;
   padding: 0.5rem var(--portal-frame-inset);
 }
 
-:root[data-shell='portal'] .workspaces-center-wrap > .workspaces-empty {
+:root[data-shell='portal'] .workspaces-main-body > .workspaces-empty {
   flex: 1;
   padding: var(--portal-page-top) var(--portal-frame-inset);
 }
 
-:root[data-shell='portal'] .workspaces-center-wrap > .workspaces-status {
+:root[data-shell='portal'] .workspaces-main-body > .workspaces-status {
   padding: var(--portal-page-top) var(--portal-frame-inset);
-}
-
-:root[data-shell='portal'] .workspaces-center {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-:root[data-shell='portal'] .workspaces-center > * {
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-}
-
-/* The Workspaces center reuses ChatView directly inside the page. The workspace sidebar already
-   names the open chat, so drop the in-chat title band here. */
-:root[data-shell='portal'] .workspaces-center [data-chat-surface] > header {
-  display: none;
 }
 
 :root[data-shell='portal'] .workspaces-create {
@@ -353,11 +338,16 @@
 
 /* Right inspector: goal + details only */
 
+:root[data-shell='portal'] .workspaces-inspector-host {
+  height: 100%;
+  min-height: 0;
+}
+
 :root[data-shell='portal'] .workspaces-inspector {
   display: flex;
-  width: var(--workspaces-inspector-width, 20rem);
+  width: 100%;
+  height: 100%;
   min-height: 0;
-  flex-shrink: 0;
   flex-direction: column;
   gap: 1.5rem;
   overflow-y: auto;
@@ -422,16 +412,4 @@
 
 :root[data-shell='portal'] .workspaces-delete:hover {
   color: var(--portal-text-danger);
-}
-
-/* Below wide the inspector floats over the center instead of squeezing the chat. */
-@media (max-width: 1023.98px) {
-  :root[data-shell='portal'] .workspaces-inspector {
-    position: absolute;
-    z-index: var(--portal-layer-stage-overlay);
-    inset-block: 0;
-    inset-inline-end: 0;
-    width: min(20rem, calc(100% - 2rem));
-    box-shadow: var(--portal-shadow-floating);
-  }
 }

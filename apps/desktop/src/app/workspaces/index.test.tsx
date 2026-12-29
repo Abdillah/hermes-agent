@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type * as Nanostores from 'nanostores'
 import { MemoryRouter } from 'react-router'
@@ -15,6 +16,7 @@ import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
 import { setSidebarOpen } from '@/store/layout'
 import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
+import { $selectedStoredSessionId } from '@/store/session'
 import type * as SessionStore from '@/store/session'
 import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
@@ -225,7 +227,19 @@ vi.mock('@/store/gateway', async importOriginal => ({
   requestGatewayForAgent: fake.requestGatewayForAgent
 }))
 vi.mock('@/app/chat/primary-chat-view', () => ({
-  PrimaryChatSurface: () => <div data-chat-surface="" data-testid="workspace-chat" />
+  PrimaryChatSurface: ({
+    wiring
+  }: {
+    wiring?: { view?: { $storedId?: { get: () => null | string }; kind?: string } }
+  }) => (
+    <div
+      data-chat-surface=""
+      data-testid="primary-chat-surface"
+      data-view-kind={wiring?.view?.kind}
+      data-view-stored={wiring?.view?.$storedId?.get() ?? ''}
+      data-wired={wiring ? '' : undefined}
+    />
+  )
 }))
 
 vi.mock('@/plugins/hermes-bots/canonical-groups', () => ({
@@ -409,7 +423,9 @@ function renderPage(overrides: Partial<WiringActions> = {}) {
   } as unknown as WiringActions
   const view = render(
     <MemoryRouter>
-      <WorkspacesView actions={actions} />
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkspacesView actions={actions} />
+      </QueryClientProvider>
     </MemoryRouter>
   )
   return { actions, ...view }
@@ -455,7 +471,7 @@ describe('WorkspacesView', () => {
   it('keeps page-surface styling off the embedded chat host', async () => {
     const { container } = renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
-    const chat = await screen.findByTestId('workspace-chat')
+    const chat = await screen.findByTestId('primary-chat-surface')
 
     expect(chat.closest('[data-page-surface]')).toBeNull()
     expect(chat.closest('[data-overlay-surface]')).toBeNull()
@@ -933,6 +949,51 @@ describe('WorkspacesView', () => {
     const panel = container.ownerDocument.querySelector('.page-sidebar-panel')
     expect(panel).not.toBeNull()
     expect(panel?.parentElement?.parentElement).toBe(container.ownerDocument.body)
+  })
+
+  it('renders the Chats-like tree panes around an independent Workspaces primary chat', async () => {
+    const { container } = renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    await screen.findByText(/Ship Friday/)
+
+    const sidebar = container.querySelector('.workspaces-sidebar-host .page-sidebar-panel')
+    expect(sidebar).not.toBeNull()
+    expect(sidebar?.closest('[data-tree-group="grp-workspaces-sessions"]')).not.toBeNull()
+    expect(container.querySelector('.workspaces-main-pane')).not.toBeNull()
+    const inspector = container.querySelector('.workspaces-inspector-host .workspaces-inspector')
+    expect(inspector).not.toBeNull()
+    expect(inspector?.closest('[data-tree-group="grp-workspaces-inspector"]')).not.toBeNull()
+
+    const globalSelectionBefore = $selectedStoredSessionId.get()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+
+    const workspaceTab = container.querySelector<HTMLElement>('[data-tree-tab="workspace"]')
+    expect(workspaceTab).not.toBeNull()
+    fireEvent.keyDown(workspaceTab!, { key: 'Enter' })
+    await waitFor(() =>
+      expect(
+        container
+          .querySelector('[data-tree-group="grp-workspaces-main"] [aria-selected="true"]')
+          ?.getAttribute('data-tree-tab')
+      ).toBe('workspace')
+    )
+
+    const primary = await screen.findByTestId('workspace-primary-chat')
+    expect(primary.closest('[data-tree-group="grp-workspaces-main"]')).not.toBeNull()
+    expect(primary.getAttribute('data-primary')).toBe('true')
+    const surface = within(primary).getByTestId('primary-chat-surface')
+    expect(surface.getAttribute('data-wired')).toBe('')
+    expect(surface.getAttribute('data-view-kind')).toBe('primary')
+    expect(surface.getAttribute('data-view-stored')).toBe('ses-1')
+    expect($selectedStoredSessionId.get()).toBe(globalSelectionBefore)
+
+    const inspectorToggle = container.querySelector<HTMLElement>('[data-slot="workspaces-inspector-toggle"]')
+    expect(inspectorToggle).not.toBeNull()
+    fireEvent.click(inspectorToggle!)
+    await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).toBeNull())
+    fireEvent.click(inspectorToggle!)
+    await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).not.toBeNull())
   })
 
   it('opens multiple member chats and rooms as tabs in the Workspaces pane tree, isolated from Chats', async () => {

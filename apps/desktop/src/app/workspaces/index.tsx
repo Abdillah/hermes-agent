@@ -10,7 +10,8 @@ import {
   $workspaceChatTiles,
   closeWorkspaceChatTile,
   openWorkspaceChatTile,
-  WORKSPACE_ANCHOR_PANE
+  WORKSPACE_ANCHOR_PANE,
+  WorkspacePrimaryChatPane
 } from '@/app/chat/workspace-chat-tile'
 import {
   $workspaceRoomTiles,
@@ -46,6 +47,7 @@ import {
 import { canonicalGroupRequest } from '@/plugins/hermes-bots/canonical-groups'
 import { CreateGroupChatDialog } from '@/plugins/hermes-bots/create-dialog'
 import { $lastRoster } from '@/plugins/hermes-bots/data'
+import { GroupChatWorkspace } from '@/plugins/hermes-bots/group-chat-view'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
 import { requestGatewayForAgent } from '@/store/gateway'
@@ -71,6 +73,7 @@ import {
   type WorkspaceWireMember
 } from './model'
 import { initWorkspacesPaneTree } from './pane-tree'
+import { WORKSPACES_INSPECTOR_PANE, WORKSPACES_MAIN_PANE, WorkspacesPaneContentProvider } from './panes'
 import { connectionForInstallId, installIdForConnection } from './resolve'
 import { WorkspacesSidebar } from './sidebar'
 import { useWorkspacesCopy } from './workspaces-copy'
@@ -848,13 +851,16 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     return map
   }, [rowForChatMember, selectedEntry])
 
-  const activeMember = activeWorkspacePaneId ? memberByPane.get(activeWorkspacePaneId) : undefined
-  const selectedMember = activeMember ?? null
+  const activePaneMember =
+    activeWorkspacePaneId && activeWorkspacePaneId !== WORKSPACES_MAIN_PANE
+      ? memberByPane.get(activeWorkspacePaneId)
+      : undefined
   const targetMember =
     selectedEntry && selectedTarget
       ? (selectedEntry.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
         null)
       : null
+  const selectedMember = activePaneMember ?? (activeWorkspacePaneId === WORKSPACES_MAIN_PANE ? targetMember : null)
   const activeChatRow = selectedMember?.kind === 'chat' ? rowForChatMember(selectedMember) : undefined
   const openWorkspacePaneIds = useMemo(
     () => [
@@ -887,7 +893,10 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     if (member.kind === 'chat') {
       const row = rowForChatMember(member)
 
-      if (row) {
+      // Restore only a member whose tab is not already open: re-focusing an open tab here would
+      // yank the user back from another tab (including the `workspace` primary chat tab) every
+      // time sessions data refreshes and this effect re-runs.
+      if (row && !openWorkspacePaneIds.includes(`workspace-chat:${row.id}`)) {
         openChatMember(row)
       }
 
@@ -895,8 +904,21 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
 
     const room = roomForMember(member)
-    openRoomMember(member, room, target.roomKey, room?.name)
-  }, [creating, lastMembers, loading, openChatMember, openRoomMember, roomForMember, rowForChatMember, selectedEntry])
+
+    if (!openWorkspacePaneIds.includes(workspaceRoomPaneId(workspaceMemberKey(member)))) {
+      openRoomMember(member, room, target.roomKey, room?.name)
+    }
+  }, [
+    creating,
+    lastMembers,
+    loading,
+    openChatMember,
+    openRoomMember,
+    openWorkspacePaneIds,
+    roomForMember,
+    rowForChatMember,
+    selectedEntry
+  ])
 
   // Reconcile open Workspaces panes against the selected workspace's members: switching workspaces
   // closes tabs belonging to the previous workspace, and removing a member closes its tab.
@@ -964,10 +986,10 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     const workspaceKey = selectedEntry.key
     const current = $portalWorkspaceLastMember.get()[workspaceKey]
 
-    if (activeMember) {
-      const memberKey = workspaceMemberKey(activeMember)
+    if (activePaneMember) {
+      const memberKey = workspaceMemberKey(activePaneMember)
       const roomTile =
-        activeMember.kind === 'room' ? $workspaceRoomTiles.get().find(tile => tile.key === memberKey) : undefined
+        activePaneMember.kind === 'room' ? $workspaceRoomTiles.get().find(tile => tile.key === memberKey) : undefined
       const roomKey = roomTile?.roomKey
 
       if (current?.memberKey !== memberKey || (roomKey && current.roomKey !== roomKey)) {
@@ -996,7 +1018,18 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
 
     previousOpenPanesRef.current = open
-  }, [activeMember, openWorkspacePaneIds, rowForChatMember, selectedEntry])
+  }, [activePaneMember, openWorkspacePaneIds, rowForChatMember, selectedEntry])
+
+  // Mirror Chats' shell geometry: the left sidebar sits in the tree on wide portal windows (the page
+  // sheet remains the below-wide presentation), and the inspector is a right tree pane toggled by
+  // its page-header control.
+  useEffect(() => {
+    workspacesTreeStore.setTreeSideCollapsed('left', !portal || widthClass !== 'wide' || !sidebarDocked)
+  }, [portal, sidebarDocked, widthClass])
+
+  useEffect(() => {
+    workspacesTreeStore.setTreePaneHidden(WORKSPACES_INSPECTOR_PANE, !(selectedEntry && inspectorOpen))
+  }, [inspectorOpen, selectedEntry])
 
   // Shell keyboard/global actions target the active Workspaces surface while it is mounted.
   useEffect(() => {
@@ -1090,7 +1123,6 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     />
   )
 
-  const hasOpenWorkspacePanes = openWorkspacePaneIds.length > 0
   const unavailableTarget =
     Boolean(selectedEntry) &&
     !selectedMember &&
@@ -1099,19 +1131,25 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
   if (creating) {
     center = <CreateWorkspaceForm copy={copy} onCancel={() => setCreating(false)} onCreate={createWorkspace} />
-  } else if (selectedEntry && hasOpenWorkspacePanes) {
+  } else if (selectedMember?.kind === 'chat' && activeChatRow) {
+    center = <WorkspacePrimaryChatPane storedSessionId={activeChatRow.id} />
+  } else if (selectedMember?.kind === 'room' && selectedTarget?.roomKey) {
     center = (
-      <div className="workspaces-center" data-kind="tabs">
-        <LayoutTreeRoot store={workspacesTreeStore} />
+      <div className="workspaces-center h-full" data-kind="room">
+        <GroupChatWorkspace
+          group={selectedTarget.roomKey}
+          members={[]}
+          onBack={() => selectedEntry && clearSelectedMember(selectedEntry.key)}
+          origin="key"
+          visible
+        />
       </div>
     )
-  } else if (unavailableTarget) {
+  } else if (unavailableTarget || selectedMember) {
     center = <EmptyState className="workspaces-empty" description={copy.unavailableItem} title={copy.title} />
   } else if (loading && entries.length === 0 && !loaded) {
     center = <p className="workspaces-status">…</p>
   }
-
-  const centerEmbedsSurface = !creating && !unavailableTarget && Boolean(selectedEntry) && hasOpenWorkspacePanes
 
   const sidebarNode = portal ? (
     <div className="contents" data-page-surface="">
@@ -1145,6 +1183,53 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     </div>
   ) : null
 
+  const inspectorNode =
+    selectedEntry && inspectorOpen ? (
+      <WorkspaceInspector
+        copy={copy}
+        entry={selectedEntry}
+        key={selectedEntry.key}
+        onDelete={() => deleteWorkspace(selectedEntry)}
+        onSaveGoal={goal => saveGoal(selectedEntry, goal)}
+      />
+    ) : null
+
+  const mainContent = (
+    <div className="workspaces-main-content flex h-full min-h-0 min-w-0 flex-col">
+      {!portal && (
+        <div className="workspaces-classic-bar">
+          <select
+            aria-label={copy.title}
+            className="workspaces-select"
+            onChange={event => {
+              const entry = entries.find(candidate => candidate.key === event.target.value)
+              if (entry) {
+                selectWorkspace(entry)
+              }
+            }}
+            value={selectedEntry?.key ?? ''}
+          >
+            {entries.map(entry => (
+              <option key={entry.key} value={entry.key}>
+                {entry.workspace.name} · {entry.authority.deviceLabel}
+              </option>
+            ))}
+          </select>
+          <Button onClick={openCreate} variant="secondary">
+            <Codicon name="add" />
+            {copy.createTitle}
+          </Button>
+        </div>
+      )}
+      {notice && (
+        <p className="workspaces-notice">
+          {notice} — {copy.takeoverDeferred}
+        </p>
+      )}
+      <div className="workspaces-main-body relative flex min-h-0 min-w-0 flex-1 flex-col">{center}</div>
+    </div>
+  )
+
   // Below wide the page sidebar is a fixed sheet. The layout frame is its own isolated stacking
   // context, so a sheet rendered inside it sits beneath the root sheet scrim; portal it to the
   // body so it participates in the scrim's stacking order and its rows stay clickable.
@@ -1154,7 +1239,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     <>
       <section
         aria-label={copy.title}
-        className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
+        className={cn('workspaces-page relative flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
       >
         {portal && (
           <WorkspacePageHeaderControl id="workspaces:page-actions">
@@ -1169,60 +1254,22 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
           </WorkspacePageHeaderControl>
         )}
 
-        {sidebarNode && !sidebarInSheet && sidebarNode}
-        {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
+        {widthClass !== 'wide' && sidebarNode && !sidebarInSheet && sidebarNode}
+        {widthClass !== 'wide' && sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
 
-        <div
-          className="workspaces-shell"
-          data-inspector-open={inspectorOpen ? '' : undefined}
-          data-portal={portal ? '' : undefined}
-        >
-          {!portal && (
-            <div className="workspaces-classic-bar">
-              <select
-                aria-label={copy.title}
-                className="workspaces-select"
-                onChange={event => {
-                  const entry = entries.find(candidate => candidate.key === event.target.value)
-                  if (entry) {
-                    selectWorkspace(entry)
-                  }
-                }}
-                value={selectedEntry?.key ?? ''}
-              >
-                {entries.map(entry => (
-                  <option key={entry.key} value={entry.key}>
-                    {entry.workspace.name} · {entry.authority.deviceLabel}
-                  </option>
-                ))}
-              </select>
-              <Button onClick={openCreate} variant="secondary">
-                <Codicon name="add" />
-                {copy.createTitle}
-              </Button>
-            </div>
-          )}
-
-          <div className="workspaces-center-wrap" data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}>
-            {notice && (
-              <p className="workspaces-notice">
-                {notice} — {copy.takeoverDeferred}
-              </p>
-            )}
-            {center}
-          </div>
-
-          {selectedEntry && inspectorOpen && (
-            <div className="contents" data-page-surface={portal ? '' : undefined}>
-              <WorkspaceInspector
-                copy={copy}
-                entry={selectedEntry}
-                key={selectedEntry.key}
-                onDelete={() => deleteWorkspace(selectedEntry)}
-                onSaveGoal={goal => saveGoal(selectedEntry, goal)}
-              />
-            </div>
-          )}
+        <div className="workspaces-tree-host relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <WorkspacesPaneContentProvider
+            value={{
+              inspector: inspectorNode,
+              inspectorTitle: selectedEntry?.workspace.name ?? copy.details,
+              main: mainContent,
+              mainTitle: selectedEntry?.workspace.name ?? copy.title,
+              showSidebar: portal && widthClass === 'wide',
+              sidebar: sidebarNode
+            }}
+          >
+            <LayoutTreeRoot store={workspacesTreeStore} />
+          </WorkspacesPaneContentProvider>
         </div>
       </section>
       {newRoomEntry && (

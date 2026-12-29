@@ -69,7 +69,7 @@ function WorkspaceRoomPane({ encodedKey }: { encodedKey: string }) {
   }
 
   return (
-    <div className="workspaces-center" data-kind="room">
+    <div className="workspaces-center h-full" data-kind="room">
       <GroupChatWorkspace
         group={tile.roomKey}
         inMainTab

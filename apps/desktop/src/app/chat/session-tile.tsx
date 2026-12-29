@@ -86,21 +86,22 @@ import { $provisionalTileMessages, clearProvisionalTileMessages } from '@/store/
 import type { SessionInfo } from '@/types/hermes'
 
 import type { SessionDragPayload } from './composer/inline-refs'
-import { type ComposerScope, ComposerScopeProvider } from './composer/scope'
+import type { ComposerScope } from './composer/scope'
 import { transcribeVoiceClip } from './composer/transcribe-voice-clip'
 import { useComposerActions } from './hooks/use-composer-actions'
 import { paneMirror } from './pane-mirror'
+import { PrimaryChatSurface } from './primary-chat-view'
 import { SessionDraftTitle } from './session-draft-title'
 import { startSessionDrag } from './session-drag'
 import { SessionStatusDot } from './session-status-dot'
 import { useSessionTileActions } from './session-tile-actions'
 import { tileOwnerRoute } from './session-tile-owner'
-import { reasoningEffortPending, type SessionView, SessionViewProvider } from './session-view'
+import { reasoningEffortPending, type SessionView } from './session-view'
 import { PortalChatTabMark, PortalChatTabStatus } from './sidebar/portal/portal-live-mark'
 import { SessionActionsMenu, SessionContextMenu } from './sidebar/session-actions-menu'
 import { lastVisibleMessageIsUser } from './thread-loading'
 
-import { ChatView } from '.'
+import type { ChatViewProps } from '.'
 
 const NO_MESSAGES: ChatMessage[] = []
 
@@ -282,7 +283,11 @@ export function sessionTileContent(
 /** The tile's SessionView: the same atom shape the primary chat renders
  *  from, computed from this session's slice of `$sessionStates`. *$heldRuntimeId*
  *  is the last binding this pane painted, used while a fresh resume is in flight. */
-export function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableAtom<null | string>): SessionView {
+export function buildTileView(
+  storedSessionId: string,
+  $heldRuntimeId: ReadableAtom<null | string>,
+  kind: SessionView['kind'] = 'tile'
+): SessionView {
   const $boundRuntimeId = computed(
     $sessionTiles,
     tiles => tiles.find(t => t.storedSessionId === storedSessionId)?.runtimeId ?? null
@@ -306,7 +311,7 @@ export function buildTileView(storedSessionId: string, $heldRuntimeId: ReadableA
   )
 
   return {
-    kind: 'tile',
+    kind,
     $awaitingResponse: computed($state, state => Boolean(state?.awaitingResponse)),
     $busy: computed($state, state => Boolean(state?.busy)),
     $cwd: computed($state, state => state?.cwd ?? ''),
@@ -534,48 +539,44 @@ function TileChat({
     ]
   )
 
-  return (
-    <SessionViewProvider value={view}>
-      <ComposerScopeProvider value={scope}>
-        <ChatView
-          gateway={gateway}
-          modelMenuContent={modelMenuContent}
-          modelOptionsOwnerConnectionId={ownerRoute?.connectionId || undefined}
-          modelOptionsProfile={ownerRoute?.targetProfile || ownerRoute?.profile || activeGatewayProfile}
-          onAddContextRef={addContextRefAttachment}
-          onAddUrl={onAddUrl}
-          onAttachDroppedItems={composer.attachDroppedItems}
-          onAttachImageBlob={composer.attachImageBlob}
-          onAttachPastedText={composer.attachPastedText}
-          onBranchInNewChat={actions.branchInNewChat}
-          onCancel={actions.cancelRun}
-          onDeleteSelectedSession={noop}
-          onDismissError={actions.dismissError}
-          onEdit={actions.editMessage}
-          onPasteClipboardImage={onPasteClipboardImage}
-          onPickFiles={onPickFiles}
-          onPickFilesOrPhotos={onPickFilesOrPhotos}
-          onPickFolders={onPickFolders}
-          onPickImages={onPickImages}
-          onReload={actions.reloadFromMessage}
-          onRemoveAttachment={onRemoveAttachment}
-          onRestoreToMessage={actions.restoreToMessage}
-          onRetryResume={onRetryResume}
-          onSteer={actions.steerPrompt}
-          onSteerHidden={actions.injectHiddenPrompt}
-          onSubmit={actions.submitText}
-          onThreadMessagesChange={actions.handleThreadMessagesChange}
-          onToggleSelectedPin={onToggleTilePin}
-          onTranscribeAudio={transcribeVoiceClip}
-          reasoningMenuContent={reasoningMenuContent}
-          requestModelOptionsForOwner={requestTileGateway}
-          resumeError={resumeError}
-          // A first open is loading, not reconnecting: only a painted chat waits on a re-attach.
-          resumePending={painted && !tiles.some(tile => tile.storedSessionId === storedSessionId && tile.runtimeId)}
-        />
-      </ComposerScopeProvider>
-    </SessionViewProvider>
-  )
+  const chatProps: ChatViewProps = {
+    gateway,
+    modelMenuContent,
+    modelOptionsOwnerConnectionId: ownerRoute?.connectionId || undefined,
+    modelOptionsProfile: ownerRoute?.targetProfile || ownerRoute?.profile || activeGatewayProfile,
+    onAddContextRef: addContextRefAttachment,
+    onAddUrl,
+    onAttachDroppedItems: composer.attachDroppedItems,
+    onAttachImageBlob: composer.attachImageBlob,
+    onAttachPastedText: composer.attachPastedText,
+    onBranchInNewChat: actions.branchInNewChat,
+    onCancel: actions.cancelRun,
+    onDeleteSelectedSession: noop,
+    onDismissError: actions.dismissError,
+    onEdit: actions.editMessage,
+    onPasteClipboardImage,
+    onPickFiles,
+    onPickFilesOrPhotos,
+    onPickFolders,
+    onPickImages,
+    onReload: actions.reloadFromMessage,
+    onRemoveAttachment,
+    onRestoreToMessage: actions.restoreToMessage,
+    onRetryResume,
+    onSteer: actions.steerPrompt,
+    onSteerHidden: actions.injectHiddenPrompt,
+    onSubmit: actions.submitText,
+    onThreadMessagesChange: actions.handleThreadMessagesChange,
+    onToggleSelectedPin: onToggleTilePin,
+    onTranscribeAudio: transcribeVoiceClip,
+    reasoningMenuContent,
+    requestModelOptionsForOwner: requestTileGateway,
+    resumeError,
+    // A first open is loading, not reconnecting: only a painted chat waits on a re-attach.
+    resumePending: painted && !tiles.some(tile => tile.storedSessionId === storedSessionId && tile.runtimeId)
+  }
+
+  return <PrimaryChatSurface wiring={{ chatProps, composerScope: scope, view }} />
 }
 
 /** The tile twin of useResumeStallReattach: a tile whose resume neither binds
@@ -635,7 +636,7 @@ function useTileResumeStallRecovery(
   }, [error, machineOpen, manualRetries, runtimeId, storedSessionId, t, tick])
 }
 
-export function SessionTilePane({ storedSessionId }: { storedSessionId: string }) {
+export function SessionTilePane({ primary = false, storedSessionId }: { primary?: boolean; storedSessionId: string }) {
   const { t } = useI18n()
   const portal = usePortalShell()
   const tiles = useStore($sessionTiles)
@@ -708,7 +709,10 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
     [$heldRuntimeId]
   )
 
-  const view = useMemo(() => buildTileView(storedSessionId, $heldRuntimeId), [$heldRuntimeId, storedSessionId])
+  const view = useMemo(
+    () => buildTileView(storedSessionId, $heldRuntimeId, primary ? 'primary' : 'tile'),
+    [$heldRuntimeId, primary, storedSessionId]
+  )
 
   const storedSessionStillExists = useCallback(
     () => $sessions.get().some(s => sessionMatchesStoredId(s, storedSessionId)),
@@ -927,12 +931,7 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
   }
 
   return (
-    <TileChat
-      resumeError={tile?.error}
-      runtimeId={content.runtimeId}
-      storedSessionId={storedSessionId}
-      view={view}
-    />
+    <TileChat resumeError={tile?.error} runtimeId={content.runtimeId} storedSessionId={storedSessionId} view={view} />
   )
 }
 
@@ -1283,7 +1282,11 @@ function useSessionTabActions({ onClose, onHideTabBar, storedSessionId, tabPaneI
  *  window, branch, rename, archive, delete) — the SAME menu a sidebar row
  *  gets. The wrapper stops the contextmenu from also opening the zone strip's
  *  menu. Shared by tile tabs AND the main tab. */
-export function SessionTabMenu({ children, extraItems, ...target }: SessionTabMenuTarget & { children: React.ReactElement }) {
+export function SessionTabMenu({
+  children,
+  extraItems,
+  ...target
+}: SessionTabMenuTarget & { children: React.ReactElement }) {
   const actions = useSessionTabActions(target)
 
   // Radix opens its context menu from a real `contextmenu` event. The keyboard
@@ -1418,7 +1421,9 @@ function SessionTileTabDescription({ storedSessionId }: { storedSessionId: strin
  *  another surface (e.g. Workspaces) must never register a `session-tile:` pane in Chats' area,
  *  and conversely a tile open in both surfaces is one shared record with two independent panes. */
 const $chatSessionTiles = computed($sessionTiles, tiles =>
-  tiles.filter(tile => !tile.openSurfaces || tile.openSurfaces.length === 0 || tile.openSurfaces.includes(DEFAULT_TILE_SURFACE))
+  tiles.filter(
+    tile => !tile.openSurfaces || tile.openSurfaces.length === 0 || tile.openSurfaces.includes(DEFAULT_TILE_SURFACE)
+  )
 )
 
 /** Keep pane contributions mirroring Chats' open session tiles (+ titles from
@@ -1463,9 +1468,9 @@ export const watchSessionTiles = paneMirror<SessionTile>({
   // send lists the chat; classic keeps the registered placeholder exactly as before.
   tabTitle: storedSessionId => {
     const stored = tileStoredRow(storedSessionId)
-    const explicit = $sessionTiles.get().some(
-      tile => tile.storedSessionId === storedSessionId && tile.workspaceTabTitle
-    )
+    const explicit = $sessionTiles
+      .get()
+      .some(tile => tile.storedSessionId === storedSessionId && tile.workspaceTabTitle)
     const awaitsTitle = tileAwaitsTitle(stored)
 
     if (explicit || (stored && !awaitsTitle)) {

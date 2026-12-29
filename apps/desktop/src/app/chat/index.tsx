@@ -17,7 +17,7 @@ import { ComposerSlot } from '@/components/free-tier/trial-ended'
 import { useSetupChatView } from '@/components/onboarding/first-run/assembly'
 import { IntroCopy } from '@/components/onboarding/first-run/intro-copy'
 import { usePaneGroup, usePaneVisible } from '@/components/pane-shell/pane-visibility'
-import { $hoveredTreeGroup } from '@/components/pane-shell/tree/store'
+import { usePaneTree } from '@/components/pane-shell/tree/store-context'
 import { PromptOverlays } from '@/components/prompt-overlays'
 import { type HermesGateway, type ResolvedOwner } from '@/hermes'
 import { type ChatMessage, retireSupersededErrorCards, transcriptTipSession } from '@/lib/chat-messages'
@@ -54,12 +54,7 @@ import { primaryRouteSelectedSessionId, routeSessionId } from '../routes'
 
 import { ChatDropOverlay } from './chat-drop-overlay'
 import { ChatHeader } from './chat-header'
-import {
-  composerAcceptsDrops,
-  composerShowsEmpty,
-  useDropOverlayKind,
-  useShowChatBar
-} from './chat-surface-state'
+import { composerAcceptsDrops, composerShowsEmpty, useDropOverlayKind, useShowChatBar } from './chat-surface-state'
 import { ChatSwitchIndicator } from './chat-switch-indicator'
 import { ChatBar, ChatBarFallback } from './composer'
 import { ComposerHeartField } from './composer/chat-bar-parts'
@@ -98,7 +93,7 @@ import { useChatBarState } from './use-chat-bar-state'
 import { chatOwnerRoute } from './use-chat-owner'
 import { useTranscriptRetention } from './use-transcript-retention'
 
-interface ChatViewProps extends Omit<React.ComponentProps<'div'>, 'onSubmit'> {
+export interface ChatViewProps extends Omit<React.ComponentProps<'div'>, 'onSubmit'> {
   gateway: HermesGateway | null
   modelOptionsOwnerConnectionId?: string
   modelOptionsProfile?: string
@@ -113,7 +108,10 @@ interface ChatViewProps extends Omit<React.ComponentProps<'div'>, 'onSubmit'> {
   onAddUrl: (url: string) => void
   onBranchInNewChat?: (messageId: string, historyRowId?: null | number) => void
   onAttachImageBlob: (blob: Blob, isCurrent?: () => boolean) => Promise<boolean | void> | boolean | void
-  onAttachDroppedItems: (candidates: DroppedFile[], isCurrent?: () => boolean) => Promise<boolean | void> | boolean | void
+  onAttachDroppedItems: (
+    candidates: DroppedFile[],
+    isCurrent?: () => boolean
+  ) => Promise<boolean | void> | boolean | void
   onAttachPastedText?: (text: string) => Promise<boolean> | boolean
   onPasteClipboardImage: (opts?: { silent?: boolean }) => Promise<boolean> | void
   onPickFiles: () => void
@@ -162,7 +160,6 @@ const NO_MESSAGES: ChatMessage[] = []
 function composerSessionKey(queueKey: null | string | undefined, runtimeId: null | string): null | string {
   return queueKey ?? runtimeId
 }
-
 
 /**
  * The view's $messages, live only while this surface is the VISIBLE tab.
@@ -281,10 +278,7 @@ export function ChatRuntimeBoundary({
     routeOwner ? undefined : resumedOwner
   )
 
-  const composerScope = useMemo(
-    () => (sessionKey ? { ...chatScope, sessionKey } : chatScope),
-    [chatScope, sessionKey]
-  )
+  const composerScope = useMemo(() => (sessionKey ? { ...chatScope, sessionKey } : chatScope), [chatScope, sessionKey])
 
   const history = useHistoryWindow({
     scopeKey: JSON.stringify([runtimeId, storedId, tailProfile, connectionId, activeProfile, suppressMessages]),
@@ -428,7 +422,9 @@ export function ChatRuntimeBoundary({
   const olderAvailable = history.page ? history.page.olderAvailable : windowed || restBackfillAvailable
   const isHistorical = Boolean(history.page)
   const freeLimit = useFreePlanLimitOwner({
-    messages, busy, isHistorical,
+    messages,
+    busy,
+    isHistorical,
     sessionId: runtimeId,
     storedId,
     view,
@@ -518,7 +514,13 @@ export const ChatView = memo(function ChatView(props: ChatViewProps) {
   )
 })
 
-function awaitingRuntime(pending: boolean | undefined, routed: boolean, mismatch: boolean, empty: boolean, runtime: null | string) {
+function awaitingRuntime(
+  pending: boolean | undefined,
+  routed: boolean,
+  mismatch: boolean,
+  empty: boolean,
+  runtime: null | string
+) {
   return pending ?? (routed && !mismatch && !empty && !runtime)
 }
 
@@ -540,16 +542,23 @@ const ChatViewContent = memo(function ChatViewContent({
   requestModelOptionsForOwner,
   onToggleSelectedPin,
   onDeleteSelectedSession,
-  onCancel, onChangeCwd,
-  onAddContextRef, onAddUrl,
+  onCancel,
+  onChangeCwd,
+  onAddContextRef,
+  onAddUrl,
   onAttachImageBlob,
   onAttachDroppedItems,
   onAttachPastedText,
   onBranchInNewChat,
   onPasteClipboardImage,
-  onPickFiles, onPickFilesOrPhotos, onPickFolders, onPickImages,
+  onPickFiles,
+  onPickFilesOrPhotos,
+  onPickFolders,
+  onPickImages,
   onRemoveAttachment,
-  onSteer, onSteerHidden, onStartVoiceChat,
+  onSteer,
+  onSteerHidden,
+  onStartVoiceChat,
   onSubmit,
   onThreadMessagesChange,
   onEdit,
@@ -583,8 +592,9 @@ const ChatViewContent = memo(function ChatViewContent({
   // always focused (the atom falls back to the primary's selection), so a
   // single-pane workspace never dims.
   const surfaceFocused = useStoreSelector($focusedStoredSessionId, focused => focused === selectedSessionId)
+  const paneTree = usePaneTree()
   const groupId = usePaneGroup()
-  const surfaceHovered = useStoreSelector($hoveredTreeGroup, hovered => hovered === groupId)
+  const surfaceHovered = useStoreSelector(paneTree.$hoveredTreeGroup, hovered => hovered === groupId)
   // Dock anchor for a session drop onto this surface: the workspace pane for the
   // primary, this tile's pane id for a tile. Read by the session-drop bridge.
   const sessionAnchor = isPrimary ? 'workspace' : `session-tile:${selectedSessionId ?? ''}`
@@ -685,11 +695,24 @@ const ChatViewContent = memo(function ChatViewContent({
 
   const chatOwner = useFreeTierChatSurface(isPrimary, selectedSessionId, composerScope.connectionId)
   const { ownerConnectionId, readOnly: readOnlyByFreeTier, routeOwner, writable } = chatOwner
-  const awaitingBinding = awaitingRuntime(resumePending, isRoutedSessionView, routeSessionMismatch, messagesEmpty, activeSessionId)
+  const awaitingBinding = awaitingRuntime(
+    resumePending,
+    isRoutedSessionView,
+    routeSessionMismatch,
+    messagesEmpty,
+    activeSessionId
+  )
   const connection = useChatConnectionStatus({
-    connectionId: composerScope.connectionId, hasPaintedTranscript: !messagesEmpty, isPrimary, onRetryResume,
-    ownerConnectionId, ownerRoute: routeOwner, profile: composerScope.profile,
-    resumeError, resumeId: routedSessionId, resumePending: awaitingBinding
+    connectionId: composerScope.connectionId,
+    hasPaintedTranscript: !messagesEmpty,
+    isPrimary,
+    onRetryResume,
+    ownerConnectionId,
+    ownerRoute: routeOwner,
+    profile: composerScope.profile,
+    resumeError,
+    resumeId: routedSessionId,
+    resumePending: awaitingBinding
   })
 
   const routedHasHistory = sessionHasHistory(sessions, routedSessionId)
@@ -828,7 +851,15 @@ const ChatViewContent = memo(function ChatViewContent({
         </div>
         {/* The slot is the surface's own child, so a trial-ended notice is never clipped off-screen with the popped-out dock. */}
         {showChatBar && (
-          <ComposerSlot awaitingInput={awaitingInput} busy={busy} empty={composerEmpty} fallback={<ChatBarFallback />} focused={surfaceFocused} onCancel={haltRun} ownerConnectionId={ownerConnectionId}>
+          <ComposerSlot
+            awaitingInput={awaitingInput}
+            busy={busy}
+            empty={composerEmpty}
+            fallback={<ChatBarFallback />}
+            focused={surfaceFocused}
+            onCancel={haltRun}
+            ownerConnectionId={ownerConnectionId}
+          >
             <FloatingComposerSurface
               overlay={{ busy, focused: surfaceFocused, landing: landing.centered, sessionId: activeSessionId }}
               suppressOverlay={routeSessionMismatch}

@@ -1,7 +1,16 @@
 import { atom, computed } from 'nanostores'
 
+import { $foregroundPaneTree } from '@/components/pane-shell/tree/foreground'
+import type { LayoutNode } from '@/components/pane-shell/tree/model'
 import { findGroup, findGroupOfPane } from '@/components/pane-shell/tree/model'
-import { $activeTreeGroup, $layoutTree, noteActiveTreeGroup, revealTreePane } from '@/components/pane-shell/tree/store'
+import {
+  $activeTreeGroup,
+  $layoutTree,
+  defaultTreeStore,
+  noteActiveTreeGroup,
+  type PaneTreeStore,
+  revealTreePane
+} from '@/components/pane-shell/tree/store'
 import { $workspaceMode } from '@/components/pane-shell/workspace-scope'
 
 import { $selectedStoredSessionId, $sessions, lineageAliases } from './session'
@@ -10,9 +19,30 @@ import { isRegisteredToolPanelPane } from './tool-panel-panes'
 // A chat surface: the primary's workspace or a session tile. Everything else a
 // zone can show — the sessions list, Files, Terminal, a preview tab — is chrome.
 export const TILE_PANE_PREFIX = 'session-tile:'
+const WORKSPACE_CHAT_PANE_PREFIX = 'workspace-chat:'
 const PLUGIN_PANE_PREFIX = 'plugin-workspace:'
 
-const isChatPane = (paneId?: string): boolean => paneId === 'workspace' || Boolean(paneId?.startsWith(TILE_PANE_PREFIX))
+const isChatPane = (paneId?: string): boolean =>
+  paneId === 'workspace' ||
+  Boolean(paneId?.startsWith(TILE_PANE_PREFIX)) ||
+  Boolean(paneId?.startsWith(WORKSPACE_CHAT_PANE_PREFIX))
+
+/** Stored session id for a focused chat-tile pane across tree instances, else null. */
+const tileSessionIdFromPane = (paneId?: null | string): null | string => {
+  if (!paneId) {
+    return null
+  }
+
+  if (paneId.startsWith(TILE_PANE_PREFIX)) {
+    return paneId.slice(TILE_PANE_PREFIX.length)
+  }
+
+  if (paneId.startsWith(WORKSPACE_CHAT_PANE_PREFIX)) {
+    return paneId.slice(WORKSPACE_CHAT_PANE_PREFIX.length)
+  }
+
+  return null
+}
 
 // Chrome can own keyboard focus, but working in it (navigating the sessions
 // list, browsing Files, typing in Terminal) must not replace the chat being
@@ -61,7 +91,7 @@ const rememberContentPane = () => {
 $activeTreeGroup.subscribe(rememberContentPane)
 $layoutTree.listen(rememberContentPane)
 
-export const $focusedTreePaneId = computed(
+const $defaultFocusedTreePaneId = computed(
   [$activeTreeGroup, $layoutTree, $workspaceMode, $lastContentPane],
   (groupId, tree, workspaceMode, lastContentPane) => {
     let active = groupId && tree ? findGroup(tree, groupId)?.active : undefined
@@ -92,21 +122,74 @@ export const $focusedTreePaneId = computed(
   }
 )
 
+// Mirror the foreground tree instance's active zone/tree so global focus
+// derivations (the active chat surface, statusbar, review/preview owners) follow
+// a secondary surface (Workspaces) instead of staying pinned to Chats' tree.
+const $foregroundTree = atom<LayoutNode | null>(defaultTreeStore.$layoutTree.get())
+const $foregroundTreeGroup = atom<null | string>(defaultTreeStore.$activeTreeGroup.get())
+let unbindForegroundTree: (() => void) | undefined
+
+function bindForegroundTree(store: PaneTreeStore): void {
+  unbindForegroundTree?.()
+
+  const sync = () => {
+    const tree = store.$layoutTree.get()
+    const group = store.$activeTreeGroup.get()
+
+    if (tree !== $foregroundTree.get()) {
+      $foregroundTree.set(tree)
+    }
+
+    if (group !== $foregroundTreeGroup.get()) {
+      $foregroundTreeGroup.set(group)
+    }
+  }
+
+  const offTree = store.$layoutTree.listen(sync)
+  const offGroup = store.$activeTreeGroup.listen(sync)
+  unbindForegroundTree = () => {
+    offTree()
+    offGroup()
+  }
+  sync()
+}
+
+$foregroundPaneTree.subscribe(bindForegroundTree)
+
+export const $focusedTreePaneId = computed(
+  [$foregroundPaneTree, $foregroundTree, $foregroundTreeGroup, $defaultFocusedTreePaneId],
+  (foregroundStore, foregroundTree, foregroundGroup, defaultFocused) => {
+    if (foregroundStore === defaultTreeStore) {
+      return defaultFocused
+    }
+
+    if (!foregroundTree) {
+      return null
+    }
+
+    const group =
+      (foregroundGroup && findGroup(foregroundTree, foregroundGroup)) ||
+      findGroupOfPane(foregroundTree, 'workspace') ||
+      (foregroundTree.type === 'group' ? foregroundTree : null)
+
+    return group?.active || null
+  }
+)
+
 /** The stored id of the session the user is working in: a focused
- *  `session-tile:<storedId>` pane IS that session, anything else falls back to
- *  the route-driven primary selection.
+ *  `session-tile:<storedId>` or `workspace-chat:<storedId>` pane IS that
+ *  session, anything else falls back to the route-driven primary selection.
  *
  *  Lives HERE, not in session-states.ts, because low-level stores (the preview
  *  rail) need it and session-states imports them — defining it there made
  *  `session-states` ⇄ `preview` a load cycle. The inputs (the layout tree and
  *  the primary selection) are both leaf stores, so every consumer can share one
  *  derivation without dragging session-states in. */
-export const $focusedSessionIsTile = computed($focusedTreePaneId, active =>
-  Boolean(active?.startsWith(TILE_PANE_PREFIX))
-)
+export const $focusedSessionIsTile = computed($focusedTreePaneId, active => tileSessionIdFromPane(active) !== null)
 
-export const $focusedStoredSessionId = computed([$focusedTreePaneId, $selectedStoredSessionId], (active, selected) =>
-  active?.startsWith(TILE_PANE_PREFIX) ? active.slice(TILE_PANE_PREFIX.length) : selected
+export const $focusedStoredSessionId = computed(
+  [$focusedTreePaneId, $selectedStoredSessionId],
+  (active, selected) => tileSessionIdFromPane(active) ?? selected
 )
 
 /** Front the workspace pane when `storedSessionId` names the chat MAIN already

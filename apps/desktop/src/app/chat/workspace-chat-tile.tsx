@@ -28,8 +28,8 @@ import { SessionTilePane, tileTitle } from './session-tile'
  *  `DEFAULT_TILE_SURFACE` (`'chats'`), so the two surfaces' open/close lifecycles never interfere. */
 export const WORKSPACE_TILE_SURFACE = 'workspaces'
 
-/** The anchor pane id every Workspaces tree carries as its stable root slot (unregistered and
- *  therefore never painted; member tabs stack beside it). */
+/** The anchor pane id every Workspaces tree carries as its main pane (the Workspaces primary
+ *  chat/content hosts it; member tabs stack beside it in the same zone). */
 export const WORKSPACE_ANCHOR_PANE = 'workspace'
 
 /** Stored sessions currently open as a Workspaces-surface tile — a VIEW over the shared
@@ -77,14 +77,25 @@ class WorkspaceChatBodyBoundary extends Component<{ children: ReactNode }, { fai
   }
 }
 
-function WorkspaceChatPane({ storedSessionId }: { storedSessionId: string }) {
+function WorkspaceChatPane({ primary = false, storedSessionId }: { primary?: boolean; storedSessionId: string }) {
   return (
-    <div className="workspaces-center" data-kind="chat" data-testid="workspace-chat">
+    <div
+      className="workspaces-center h-full"
+      data-kind="chat"
+      data-primary={primary || undefined}
+      data-testid={primary ? 'workspace-primary-chat' : 'workspace-chat'}
+    >
       <WorkspaceChatBodyBoundary>
-        <SessionTilePane storedSessionId={storedSessionId} />
+        <SessionTilePane primary={primary} storedSessionId={storedSessionId} />
       </WorkspaceChatBodyBoundary>
     </div>
   )
+}
+
+/** The Workspaces primary `workspace` pane's chat body — an independent PrimaryChat wired to the
+ *  selected workspace chat, never to Chats' global primary selection. */
+export function WorkspacePrimaryChatPane({ storedSessionId }: { storedSessionId: string }) {
+  return <WorkspaceChatPane primary storedSessionId={storedSessionId} />
 }
 
 /** Mirrors `$workspaceChatTiles` into the Workspaces instance's registry area
