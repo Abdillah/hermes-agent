@@ -1,7 +1,9 @@
 import { type ReactNode, useState } from 'react'
 
 import { isDelegatedSubagent } from '@/app/chat/sidebar/portal/portal-branch-groups'
+import { PortalRowMark } from '@/app/chat/sidebar/portal/portal-live-mark'
 import { sessionRowDetails } from '@/app/chat/sidebar/session-row-details'
+import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
 import type { SimplifiedAgent } from '@/app/chat/sidebar/use-simplified-agents'
 import { usePageSidebarOpen } from '@/app/overlays/page-sidebar'
 import { Button } from '@/components/ui/button'
@@ -18,9 +20,11 @@ import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { ChevronDown, Message, MessageSquarePlus, Plus } from '@/lib/icons'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
+import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
 import type { GatewayGroupRoom } from '@/plugins/hermes-bots/canonical-group-registry'
 import { sessionPinId } from '@/store/session'
+import { $sessionDotStateById } from '@/store/session-dot-state'
 
 import { AddMemberDialog, type WorkspacePickerAgent, type WorkspacePickerItem } from './add-member-dialog'
 import { type WorkspaceEntry, workspaceMemberKey, type WorkspaceWireMember } from './model'
@@ -96,7 +100,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
   return (
     <aside
       aria-label={copy.title}
-      className="page-sidebar-panel gap-0! p-0! max-[1023.98px]:pb-6! max-[1023.98px]:pt-[calc(var(--titlebar-band-height)_+_1.4375rem)]!"
+      className="page-sidebar-panel portal-sidebar workspaces-sidebar gap-0! p-0! max-[1023.98px]:pb-6! max-[1023.98px]:pt-[calc(var(--titlebar-band-height)_+_1.4375rem)]!"
       data-page-panel=""
     >
       <div className="flex min-h-0 flex-1 flex-col gap-[var(--portal-sidebar-actions-gap)] overflow-hidden px-[var(--portal-sidebar-gutter)] text-[length:var(--portal-type-ui-size)] leading-[1.4] text-(--ui-text-primary)">
@@ -347,6 +351,99 @@ function chatRowSubtitle(
   return metadata || null
 }
 
+function RowRemoveButton({
+  alwaysVisible = false,
+  label,
+  onRemove
+}: {
+  alwaysVisible?: boolean
+  label: string
+  onRemove: () => void
+}) {
+  return (
+    <Button
+      aria-label={label}
+      className={cn('portal-row-action', alwaysVisible && 'workspaces-row-action-visible')}
+      onClick={event => {
+        event.stopPropagation()
+        onRemove()
+      }}
+      size="icon-xs"
+      type="button"
+      variant="ghost"
+    >
+      <Codicon name="close" />
+    </Button>
+  )
+}
+
+/** A workspace chat row wears the same markup as Chats' sidebar session rows so its color, type,
+ *  fill, focus and live-status glyph stay identical. */
+function WorkspaceChatRow({
+  member,
+  onRemove,
+  onSelect,
+  removeLabel,
+  row,
+  selected,
+  subtitle,
+  title
+}: {
+  member: WorkspaceWireMember
+  onRemove: (member: WorkspaceWireMember) => void
+  onSelect: (member: WorkspaceWireMember, row: SessionInfo) => void
+  removeLabel: string
+  row: SessionInfo
+  selected: boolean
+  subtitle: null | string
+  title: string
+}) {
+  const dotState = useStoreSelector($sessionDotStateById, states =>
+    row.provisional ? 'idle' : (states[row.id] ?? (row.unread ? 'unread' : 'idle'))
+  )
+  const lastActive = row.last_active || row.started_at
+  const age = compactAgo(lastActive)
+  const stamp = lastActive > 0 ? new Date(lastActive * 1000) : null
+
+  return (
+    <div className="portal-session-item" data-actions="" data-session-key={sessionRowKey(row)}>
+      <div
+        aria-current={selected ? 'page' : undefined}
+        className="portal-session-row"
+        data-preview={subtitle ? 'true' : undefined}
+        onClick={() => onSelect(member, row)}
+      >
+        <PortalRowMark slot="session-status" state={dotState} />
+        <button
+          aria-current={selected ? 'page' : undefined}
+          aria-label={title}
+          className="portal-session-open"
+          type="button"
+        >
+          <span className="portal-session-text" data-slot="session-text">
+            <span className="portal-session-title" data-slot="session-title">
+              {title}
+            </span>
+            {subtitle && (
+              <span className="portal-session-preview" data-slot="session-preview" title={subtitle}>
+                {subtitle}
+              </span>
+            )}
+          </span>
+        </button>
+        <span className="portal-session-meta" data-slot="session-meta">
+          {stamp && age && (
+            <time dateTime={stamp.toISOString()} title={stamp.toLocaleString()}>
+              {age}
+            </time>
+          )}
+        </span>
+      </div>
+      <RowRemoveButton label={removeLabel} onRemove={() => onRemove(member)} />
+    </div>
+  )
+}
+
 function WorkspaceMembers(props: WorkspaceMembersProps) {
   const { copy, entry } = props
   const { t } = useI18n()
@@ -385,28 +482,6 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
     chatsByAgent.set(label, group)
   }
 
-  const removeButton = (onRemove: () => void, alwaysVisible = false) => (
-    <Button
-      aria-label={copy.remove}
-      className={cn(
-        'absolute end-1.5 top-1/2 size-7 -translate-y-1/2 rounded-[var(--portal-radius-control)] text-(--portal-text-tertiary) hover:bg-(--portal-sidebar-press) hover:text-(--ui-text-primary)',
-        alwaysVisible
-          ? 'opacity-70 hover:opacity-100'
-          : 'opacity-0 transition-opacity group-hover/ws-row:opacity-100 group-focus-within/ws-row:opacity-100 focus-visible:opacity-100 [@media(hover:none),(pointer:coarse)]:opacity-100',
-        FOCUS_RING
-      )}
-      onClick={event => {
-        event.stopPropagation()
-        onRemove()
-      }}
-      size="icon-xs"
-      type="button"
-      variant="ghost"
-    >
-      <Codicon name="close" />
-    </Button>
-  )
-
   return (
     <div className="flex min-w-0 flex-col gap-[var(--portal-sidebar-section-gap)]" data-slot="workspaces-members">
       <section className="flex min-h-0 min-w-0 flex-col">
@@ -441,95 +516,50 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                       <span className="min-w-0 truncate">{label}</span>
                       <span className="ms-auto tabular-nums">{members.length}</span>
                     </div>
-                    {members.map(member => {
-                      const memberKey = workspaceMemberKey(member)
-                      const row = props.resolveChat(member)
-                      const selected = props.selectedMemberKey === memberKey
-                      if (!row) {
-                        return (
-                          <div
-                            className="group/ws-row relative flex min-h-[var(--portal-sidebar-chat-row)] min-w-0 items-center gap-[var(--portal-sidebar-chat-dot-gap)] rounded-[var(--portal-sidebar-chat-radius)] border border-dashed border-(--portal-stroke-hairline) ps-[var(--portal-sidebar-chat-start)] pe-10 text-(--portal-text-tertiary)"
-                            key={memberKey}
-                          >
-                            <span className="min-w-0 flex-1 truncate [font-family:var(--portal-font-signal)] text-[length:var(--portal-type-meta-size)]">
-                              {member.resource_id}
-                            </span>
-                            {removeButton(() => props.onRemoveChat(member), true)}
-                          </div>
-                        )
-                      }
-                      const title = row.title || row.preview || t.sidebar.row.untitledPlaceholder
-                      const subtitle = chatRowSubtitle(row, title, t)
-                      return (
-                        <div
-                          className={cn(
-                            'group/ws-row relative isolate flex min-w-0 items-center gap-[var(--portal-sidebar-chat-dot-gap)] rounded-[var(--portal-sidebar-chat-radius)] ps-[var(--portal-sidebar-chat-start)] pe-[var(--portal-sidebar-chat-end)] leading-[var(--portal-sidebar-row-line)] [@media(hover:none),(pointer:coarse)]:pe-10',
-                            subtitle
-                              ? 'min-h-[calc(var(--portal-sidebar-chat-row)_+_0.375rem)]'
-                              : 'min-h-[var(--portal-sidebar-chat-row)]',
-                            selected
-                              ? 'text-(--portal-sidebar-row-selected-ink)'
-                              : 'text-(--portal-sidebar-chat-ink) hover:text-(--portal-sidebar-row-selected-ink)'
-                          )}
-                          data-current={selected ? '' : undefined}
-                          data-preview={subtitle ? 'true' : undefined}
-                          key={memberKey}
-                        >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              'pointer-events-none absolute inset-x-0 inset-y-[calc(var(--portal-sidebar-chat-fill-gap)_/_2)] -z-10 rounded-[inherit]',
-                              selected
-                                ? 'bg-(--portal-sidebar-row-selected) shadow-[var(--portal-sidebar-row-selected-shadow)]'
-                                : 'bg-(--portal-sidebar-hover) opacity-0 transition-opacity duration-200 group-hover/ws-row:opacity-100 group-focus-within/ws-row:opacity-100'
-                            )}
-                          />
-                          <span
-                            aria-hidden
-                            className={cn(
-                              'size-[var(--portal-sidebar-dot)] shrink-0 rounded-full',
-                              row.is_active
-                                ? 'bg-(--portal-status-online)'
-                                : row.unread
-                                  ? 'bg-(--portal-status-pending)'
-                                  : 'bg-(--portal-sidebar-dot-ink)'
-                            )}
-                          />
-                          <button
-                            aria-current={selected ? 'page' : undefined}
-                            aria-label={title}
-                            className={cn(
-                              'flex min-w-0 flex-1 flex-col items-stretch justify-center gap-px overflow-hidden text-start',
-                              FOCUS_RING
-                            )}
-                            onClick={() => props.onSelectChat(member, row)}
-                            type="button"
-                          >
-                            <span
-                              className={cn(
-                                'truncate [font-family:var(--portal-font-body)] text-[length:var(--portal-type-ui-size)] leading-[var(--portal-sidebar-row-line)]',
-                                selected ? 'font-semibold' : 'font-medium'
-                              )}
-                            >
-                              {title}
-                            </span>
-                            {subtitle && (
-                              <span
-                                className="block min-w-0 truncate [font-family:var(--portal-font-body)] text-[length:var(--portal-sidebar-caption)] leading-[1.25] tracking-[var(--portal-tracking-ui)] text-(--portal-sidebar-meta)"
-                                data-slot="workspaces-row-preview"
-                                title={subtitle}
+                    <div className="portal-agent-sessions">
+                      <div className="portal-session-list">
+                        {members.map(member => {
+                          const memberKey = workspaceMemberKey(member)
+                          const row = props.resolveChat(member)
+                          if (!row) {
+                            return (
+                              <div
+                                className="portal-session-item"
+                                data-actions=""
+                                data-session-key={memberKey}
+                                key={memberKey}
                               >
-                                {subtitle}
-                              </span>
-                            )}
-                          </button>
-                          <span className="shrink-0 [font-family:var(--portal-font-body)] text-[length:var(--portal-sidebar-caption)] leading-[var(--portal-sidebar-label-line)] tabular-nums text-(--portal-sidebar-meta) transition-opacity group-hover/ws-row:opacity-0 group-focus-within/ws-row:opacity-0">
-                            {compactAgo(row.last_active ?? row.started_at)}
-                          </span>
-                          {removeButton(() => props.onRemoveChat(member))}
-                        </div>
-                      )
-                    })}
+                                <div className="portal-session-row workspaces-session-ghost">
+                                  <span className="portal-session-text">
+                                    <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
+                                  </span>
+                                </div>
+                                <RowRemoveButton
+                                  alwaysVisible
+                                  label={copy.remove}
+                                  onRemove={() => props.onRemoveChat(member)}
+                                />
+                              </div>
+                            )
+                          }
+                          const title = row.title || row.preview || t.sidebar.row.untitledPlaceholder
+                          const subtitle = chatRowSubtitle(row, title, t)
+                          return (
+                            <WorkspaceChatRow
+                              key={memberKey}
+                              member={member}
+                              onRemove={props.onRemoveChat}
+                              onSelect={props.onSelectChat}
+                              removeLabel={copy.remove}
+                              row={row}
+                              selected={props.selectedMemberKey === memberKey}
+                              subtitle={subtitle}
+                              title={title}
+                            />
+                          )
+                        })}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -579,86 +609,81 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                 {copy.noMembers}
               </p>
             ) : (
-              <div className="flex min-w-0 flex-col">
-                {roomMembers.map(member => {
-                  const memberKey = workspaceMemberKey(member)
-                  const room = props.resolveRoom(member)
-                  const selected = props.selectedMemberKey === memberKey
-                  const handles = room?.members
-                    .map(entry => entry.display_name || entry.handle || entry.member_id)
-                    .filter(Boolean)
-                  const subtitle =
-                    room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(member)
-                  return (
-                    <div
-                      className={cn(
-                        'group/ws-row relative isolate flex min-h-[calc(var(--portal-sidebar-chat-row)_+_0.375rem)] min-w-0 items-center gap-[var(--portal-sidebar-chat-dot-gap)] rounded-[var(--portal-sidebar-chat-radius)] ps-[var(--portal-sidebar-chat-start)] pe-[var(--portal-sidebar-chat-end)] leading-[var(--portal-sidebar-row-line)] [@media(hover:none),(pointer:coarse)]:pe-10',
-                        room
-                          ? cn(
-                              selected
-                                ? 'text-(--portal-sidebar-row-selected-ink)'
-                                : 'text-(--portal-sidebar-chat-ink) hover:text-(--portal-sidebar-row-selected-ink)'
-                            )
-                          : 'border border-dashed border-(--portal-stroke-hairline) pe-10 text-(--portal-text-tertiary)'
-                      )}
-                      data-current={selected ? '' : undefined}
-                      data-preview="true"
-                      key={memberKey}
-                    >
-                      {room && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'pointer-events-none absolute inset-x-0 inset-y-[calc(var(--portal-sidebar-chat-fill-gap)_/_2)] -z-10 rounded-[inherit]',
-                            selected
-                              ? 'bg-(--portal-sidebar-row-selected) shadow-[var(--portal-sidebar-row-selected-shadow)]'
-                              : 'bg-(--portal-sidebar-hover) opacity-0 transition-opacity duration-200 group-hover/ws-row:opacity-100 group-focus-within/ws-row:opacity-100'
-                          )}
-                        />
-                      )}
-                      <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--portal-radius-control)] border border-(--portal-stroke-hairline) bg-(--portal-surface-control) text-(--portal-text-secondary)">
-                        <Codicon name="people" />
-                      </span>
-                      {room ? (
-                        <button
-                          aria-current={selected ? 'page' : undefined}
-                          aria-label={room.name}
-                          className={cn(
-                            'flex min-w-0 flex-1 flex-col items-stretch justify-center gap-px overflow-hidden text-start',
-                            FOCUS_RING
-                          )}
-                          onClick={() => props.onSelectRoom(member, room)}
-                          type="button"
+              <div className="portal-agent-sessions">
+                <div className="portal-session-list">
+                  {roomMembers.map(member => {
+                    const memberKey = workspaceMemberKey(member)
+                    const room = props.resolveRoom(member)
+                    const selected = props.selectedMemberKey === memberKey
+                    const handles = room?.members
+                      .map(entry => entry.display_name || entry.handle || entry.member_id)
+                      .filter(Boolean)
+                    const subtitle =
+                      room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(member)
+                    if (!room) {
+                      return (
+                        <div
+                          className="portal-session-item"
+                          data-actions=""
+                          data-session-key={memberKey}
+                          key={memberKey}
                         >
-                          <span
-                            className={cn(
-                              'truncate [font-family:var(--portal-font-body)] text-[length:var(--portal-type-ui-size)] leading-[var(--portal-sidebar-row-line)]',
-                              selected ? 'font-semibold' : 'font-medium'
-                            )}
+                          <div className="portal-session-row workspaces-session-ghost" data-preview="true">
+                            <Codicon aria-hidden className="portal-group-icon" name="people" />
+                            <span className="portal-session-text">
+                              <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
+                              <span className="portal-session-preview">{subtitle}</span>
+                            </span>
+                          </div>
+                          <RowRemoveButton
+                            alwaysVisible
+                            label={copy.remove}
+                            onRemove={() => props.onRemoveRoom(member)}
+                          />
+                        </div>
+                      )
+                    }
+                    const updatedAt = room.updatedAt / 1000
+                    const age = compactAgo(updatedAt)
+                    const stamp = updatedAt > 0 ? new Date(room.updatedAt) : null
+
+                    return (
+                      <div className="portal-session-item" data-actions="" data-session-key={room.key} key={memberKey}>
+                        <div
+                          aria-current={selected ? 'page' : undefined}
+                          className="portal-session-row"
+                          data-preview="true"
+                          onClick={() => props.onSelectRoom(member, room)}
+                        >
+                          <Codicon aria-hidden className="portal-group-icon" name="people" />
+                          <button
+                            aria-current={selected ? 'page' : undefined}
+                            aria-label={room.name}
+                            className="portal-session-open"
+                            type="button"
                           >
-                            {room.name}
-                          </span>
-                          <span className="block min-w-0 truncate [font-family:var(--portal-font-body)] text-[length:var(--portal-sidebar-caption)] leading-[1.25] tracking-[var(--portal-tracking-ui)] text-(--portal-sidebar-meta)">
-                            {subtitle}
-                          </span>
-                        </button>
-                      ) : (
-                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-px">
-                          <span className="truncate [font-family:var(--portal-font-signal)] text-[length:var(--portal-type-meta-size)] text-(--portal-text-tertiary)">
-                            {member.resource_id}
-                          </span>
-                          <span className="block min-w-0 truncate [font-family:var(--portal-font-body)] text-[length:var(--portal-sidebar-caption)] leading-[1.25] tracking-[var(--portal-tracking-ui)] text-(--portal-sidebar-meta)">
-                            {subtitle}
+                            <span className="portal-session-text" data-slot="session-text">
+                              <span className="portal-session-title" data-slot="session-title">
+                                {room.name}
+                              </span>
+                              <span className="portal-session-preview" data-slot="session-preview" title={subtitle}>
+                                {subtitle}
+                              </span>
+                            </span>
+                          </button>
+                          <span className="portal-session-meta" data-slot="session-meta">
+                            {stamp && age && (
+                              <time dateTime={stamp.toISOString()} title={stamp.toLocaleString()}>
+                                {age}
+                              </time>
+                            )}
                           </span>
                         </div>
-                      )}
-                      <span className="shrink-0 [font-family:var(--portal-font-body)] text-[length:var(--portal-sidebar-caption)] leading-[var(--portal-sidebar-label-line)] tabular-nums text-(--portal-sidebar-meta) transition-opacity group-hover/ws-row:opacity-0 group-focus-within/ws-row:opacity-0">
-                        {room ? compactAgo(room.updatedAt / 1000) : ''}
-                      </span>
-                      {removeButton(() => props.onRemoveRoom(member), !room)}
-                    </div>
-                  )
-                })}
+                        <RowRemoveButton label={copy.remove} onRemove={() => props.onRemoveRoom(member)} />
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
             {addMode === 'room' && roomPickerItems.length > 0 && (

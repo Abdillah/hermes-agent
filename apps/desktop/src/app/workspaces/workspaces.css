@@ -203,10 +203,42 @@
   gap: 0;
   padding: 0;
   border-inline-end: 1px solid var(--portal-stroke-divider);
-  background: var(--artwork-panel-noise), var(--portal-sidebar-panel-background);
   color: var(--ui-text-primary);
   font-size: var(--portal-type-ui-size);
   line-height: 1.4;
+}
+
+/* The Workspaces sidebar is a Chats sidebar variant: use its veil over the artwork, and its
+   field-under-Glass treatment, rather than the page-panel fill the generic page rules paint. */
+:root[data-shell='portal'] .workspaces-sidebar-host .page-sidebar-panel[data-page-panel].portal-sidebar {
+  background: var(--artwork-panel-noise), var(--portal-sidebar-panel-background);
+}
+
+:root[data-shell='portal'][data-hermes-glass]
+  .workspaces-sidebar-host
+  .page-sidebar-panel[data-page-panel].portal-sidebar {
+  background: var(--artwork-panel-noise);
+}
+
+/* Unresolved workspace members keep the dashed ghost row; its remove action stays discoverable. */
+:root[data-shell='portal'] .workspaces-sidebar .portal-session-row.workspaces-session-ghost {
+  border: 1px dashed var(--portal-stroke-hairline);
+  color: var(--portal-text-tertiary);
+}
+
+:root[data-shell='portal'] .workspaces-sidebar .workspaces-session-ghost .workspaces-row-id {
+  color: inherit;
+  font-family: var(--portal-font-signal);
+  font-size: var(--portal-type-meta-size);
+  font-weight: var(--portal-weight-regular);
+}
+
+:root[data-shell='portal'] .workspaces-sidebar .portal-row-action.workspaces-row-action-visible {
+  opacity: 0.7;
+}
+
+:root[data-shell='portal'] .workspaces-sidebar .portal-row-action.workspaces-row-action-visible:hover {
+  opacity: 1;
 }
 
 :root[data-shell='portal'] .workspaces-main-content > .workspaces-notice {
