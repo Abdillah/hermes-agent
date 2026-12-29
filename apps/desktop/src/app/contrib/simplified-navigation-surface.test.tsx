@@ -4,15 +4,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
+import { setForegroundPaneTree } from '@/components/pane-shell/tree/foreground'
 import { group, split } from '@/components/pane-shell/tree/model'
 import {
   $hiddenStripTabs,
   $hiddenTreePanes,
   $layoutTree,
+  defaultTreeStore,
   noteActiveTreeGroup,
   setTreePaneHidden
 } from '@/components/pane-shell/tree/store'
 import { $routeCollapsedPanes } from '@/components/pane-shell/tree/store-route-collapse'
+import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
 import { $sidebarOpen, setSidebarOpen } from '@/store/layout'
 import { $shellChoice } from '@/store/shell-variant'
@@ -72,6 +75,9 @@ afterEach(() => {
   $hiddenStripTabs.set(new Set())
   $hiddenTreePanes.set(new Set())
   $routeCollapsedPanes.set(new Set())
+  setForegroundPaneTree(defaultTreeStore)
+  workspacesTreeStore.$layoutTree.set(null)
+  workspacesTreeStore.noteActiveTreeGroup(null)
   $layoutTree.set(null)
   noteActiveTreeGroup(null)
   setSidebarOpen(true)
@@ -140,6 +146,29 @@ it('restores classic page visibility when v2 is disabled while preserving explic
   act(() => $shellChoice.set(false))
   expect($hiddenStripTabs.get().has('sessions')).toBe(true)
   expect($hiddenTreePanes.get().has('sessions')).toBe(true)
+})
+
+it('keeps Workspaces active and Chats collapsed after switching from Chats when a Workspaces chat tile takes focus', async () => {
+  mount('/')
+  const workspaces = screen.getByRole('button', { name: 'Workspaces' })
+  const chats = screen.getByRole('button', { name: 'Chats' })
+  expect(chats.getAttribute('aria-current')).toBe('page')
+
+  fireEvent.click(workspaces)
+  expect(workspaces.getAttribute('aria-current')).toBe('page')
+  expect($routeCollapsedPanes.get().has('sessions')).toBe(true)
+
+  act(() => {
+    workspacesTreeStore.$layoutTree.set(
+      group(['workspace', 'workspace-chat:chat-one'], { active: 'workspace-chat:chat-one', id: 'workspace-chats' })
+    )
+    workspacesTreeStore.noteActiveTreeGroup('workspace-chats')
+    setForegroundPaneTree(workspacesTreeStore)
+  })
+
+  await waitFor(() => expect(workspaces.getAttribute('aria-current')).toBe('page'))
+  expect(chats.hasAttribute('aria-current')).toBe(false)
+  expect($routeCollapsedPanes.get().has('sessions')).toBe(true)
 })
 
 it('shows sessions for a focused chat tile even with a global page in the workspace', () => {

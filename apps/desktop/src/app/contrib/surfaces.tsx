@@ -17,7 +17,7 @@ import { $activeConnectionId } from '@/store/connections'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $freshDraftReady, $gatewayState } from '@/store/session'
-import { $focusedSessionIsTile } from '@/store/session-focus'
+import { $focusedChatsSessionIsTile } from '@/store/session-focus'
 import { $setupGuideOnboarding } from '@/store/shell-policy'
 import { usePortalShell } from '@/store/shell-variant'
 
@@ -125,7 +125,7 @@ export const SidebarSurface = memo(function SidebarSurface({
   // Under a route overlay the redesign's sidebar is covered, and beside a page it is collapsed, but
   // never gone (route-cover.tsx, NavigationWithChatSidebar): it keeps the view it was showing, so moving
   // between pages and overlays never re-renders it.
-  const focusedTile = useStore($focusedSessionIsTile)
+  const focusedTile = useStore($focusedChatsSessionIsTile)
   const covered = portal && (isOverlayView(currentView) || (currentView !== 'chat' && !focusedTile))
   const [shownView, setShownView] = useState(currentView)
 

@@ -5,7 +5,7 @@ import { useLocation } from 'react-router'
 import { $hiddenStripTabs, $hiddenTreePanes, setTreePaneHidden } from '@/components/pane-shell/tree/store'
 import { setPaneRouteCollapsed } from '@/components/pane-shell/tree/store-route-collapse'
 import { setSidebarOpen } from '@/store/layout'
-import { $focusedSessionIsTile } from '@/store/session-focus'
+import { $focusedChatsSessionIsTile } from '@/store/session-focus'
 import { usePortalShell } from '@/store/shell-variant'
 import { $signInFailed } from '@/store/visitor-access'
 import { isAuxiliaryWindow } from '@/store/windows'
@@ -31,7 +31,7 @@ export function SimplifiedNavigationSurface(props: Props) {
 
 function NavigationWithChatSidebar(props: Props) {
   const { pathname } = useLocation()
-  const focusedChat = useStore($focusedSessionIsTile)
+  const focusedChat = useStore($focusedChatsSessionIsTile)
   const hiddenTabs = useStore($hiddenStripTabs)
   const hiddenPanes = useStore($hiddenTreePanes)
   // The sign-in recovery screen has the stage to itself (18732:33066). Only a docked sidebar: below

@@ -24,6 +24,7 @@ vi.mock('@/store/profile', () => ({ $activeGatewayProfile: atom('default') }))
 // The sidebar surface reads whether a chat tile has focus (store/session-focus derives it from the
 // session store mocked below).
 vi.mock('@/store/session-focus', () => ({
+  $focusedChatsSessionIsTile: atom(false),
   $focusedSessionIsTile: atom(false),
   $focusedStoredSessionId: atom(null)
 }))

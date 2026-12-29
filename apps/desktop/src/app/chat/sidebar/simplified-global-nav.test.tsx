@@ -4,8 +4,10 @@ import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { connectionsCopy } from '@/app/capabilities/connectors/redesign/connections-copy'
+import { setForegroundPaneTree } from '@/components/pane-shell/tree/foreground'
 import { group, split } from '@/components/pane-shell/tree/model'
-import { $layoutTree, noteActiveTreeGroup } from '@/components/pane-shell/tree/store'
+import { $layoutTree, defaultTreeStore, noteActiveTreeGroup } from '@/components/pane-shell/tree/store'
+import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
 import type { CronJob } from '@/hermes'
 import { en } from '@/i18n/en'
@@ -41,6 +43,9 @@ const CONNECTIONS = connectionsCopy('en').page.title
 afterEach(() => {
   cleanup()
   document.documentElement.removeAttribute('data-renderer-animations-paused')
+  setForegroundPaneTree(defaultTreeStore)
+  workspacesTreeStore.$layoutTree.set(null)
+  workspacesTreeStore.noteActiveTreeGroup(null)
   $layoutTree.set(null)
   noteActiveTreeGroup(null)
   $selectedStoredSessionId.set(null)
@@ -223,6 +228,20 @@ it('follows the focused chat tile instead of the workspace page underneath it', 
   expect(capabilities.hasAttribute('aria-current')).toBe(false)
   act(() => noteActiveTreeGroup('workspace-group'))
   expect(capabilities.getAttribute('aria-current')).toBe('page')
+  expect(chats.hasAttribute('aria-current')).toBe(false)
+})
+
+it('keeps Workspaces active when a Workspaces chat tile has focus', () => {
+  workspacesTreeStore.$layoutTree.set(
+    group(['workspace', 'workspace-chat:chat-one'], { active: 'workspace-chat:chat-one', id: 'workspace-chats' })
+  )
+  workspacesTreeStore.noteActiveTreeGroup('workspace-chats')
+  setForegroundPaneTree(workspacesTreeStore)
+  mount('/workspaces')
+
+  const workspaces = screen.getByRole('button', { name: 'Workspaces' })
+  const chats = screen.getByRole('button', { name: 'Chats' })
+  expect(workspaces.getAttribute('aria-current')).toBe('page')
   expect(chats.hasAttribute('aria-current')).toBe(false)
 })
 

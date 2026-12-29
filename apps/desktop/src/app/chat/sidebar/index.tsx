@@ -130,7 +130,7 @@ import {
   sessionPinId
 } from '@/store/session'
 import { $sessionDotStateById, sessionStatusBucket } from '@/store/session-dot-state'
-import { $focusedSessionIsTile, $focusedStoredSessionId } from '@/store/session-focus'
+import { $focusedChatsSessionIsTile, $focusedStoredSessionId } from '@/store/session-focus'
 import { $unconfirmedPinWrites } from '@/store/session-pin-sync'
 import { $removedSessionIds } from '@/store/session-removal'
 import { $workingSessionIds } from '@/store/session-states'
@@ -405,8 +405,8 @@ export function ChatSidebar({
   // The sidebar highlight tracks the FOCUSED session — the interacted tile's
   // tab, else the main selection — so it stays 1:1 with whatever tab is active.
   const selectedSessionId = useStore($focusedStoredSessionId)
-  const focusedSessionIsTile = useStore($focusedSessionIsTile)
-  const currentView = focusedSessionIsTile ? 'chat' : routeView
+  const focusedChatsTile = useStore($focusedChatsSessionIsTile)
+  const currentView = focusedChatsTile ? 'chat' : routeView
   const sessions = useStore($sessions)
   const cronSessions = useStore($cronSessions)
   const cronJobs = useStore($cronJobs)

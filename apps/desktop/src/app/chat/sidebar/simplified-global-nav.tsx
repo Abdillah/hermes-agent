@@ -48,7 +48,7 @@ import type { IaAction } from '@/store/ia-metrics-contract'
 import { $inboxAvailable, $inboxUnreadCount } from '@/store/inbox'
 import { $sidebarOpen, toggleSidebarOpen } from '@/store/layout'
 import { $selectedStoredSessionId } from '@/store/session'
-import { $focusedSessionIsTile } from '@/store/session-focus'
+import { $focusedChatsSessionIsTile } from '@/store/session-focus'
 import { applySidebarNavPrefs, SIDEBAR_NAV_PREFS_AREA } from '@/store/sidebar-nav'
 
 import { useConnectionsCopy } from '../../capabilities/connectors/redesign/connections-copy'
@@ -789,7 +789,7 @@ function useGlobalNavResize() {
 export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavProps) {
   const { t } = useI18n()
   const { pathname, search } = useLocation()
-  const focusedSessionIsTile = useStore($focusedSessionIsTile)
+  const focusedChatsTile = useStore($focusedChatsSessionIsTile)
   // Chats goes to the main chat's route, never a tile's: the route names the main chat, so a focused
   // tile returns to the layout it sits in instead of being pulled into the main pane.
   const sessionId = useStore($selectedStoredSessionId)
@@ -823,9 +823,10 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
     pathname === SETTINGS_ROUTE && new URLSearchParams(search).get('agentProfile')
       ? 'profiles'
       : appViewForPath(pathname)
-  // A focused tile makes the rail follow the chat, except under an overlay (Settings): that covers
-  // the whole tree, so Chats must navigate back instead of folding a sidebar nobody can see.
-  const view = focusedSessionIsTile && !isOverlayView(routeView) ? 'chat' : routeView
+  // A focused Chats tile makes the rail follow the chat, except under an overlay (Settings): that
+  // covers the whole tree, so Chats must navigate back instead of folding a sidebar nobody can see.
+  // Workspaces' own chat tiles stay on the Workspaces route.
+  const view = focusedChatsTile && !isOverlayView(routeView) ? 'chat' : routeView
   const pluginPages = useSimplifiedPluginPages()
   const workspacesCopy = useWorkspacesCopy()
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
@@ -950,7 +951,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
           metric: 'ia.rail.plugin' as const,
           spot: undefined,
           // A plugin page owns its route's subtree (`/board/settings` is still the board).
-          active: !focusedSessionIsTile && (pathname === page.route || pathname.startsWith(`${page.route}/`))
+          active: !focusedChatsTile && (pathname === page.route || pathname.startsWith(`${page.route}/`))
         }))
       ].filter(inboxNavShown(inboxAvailable)),
       navPrefs

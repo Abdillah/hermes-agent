@@ -187,6 +187,15 @@ export const $focusedTreePaneId = computed(
  *  derivation without dragging session-states in. */
 export const $focusedSessionIsTile = computed($focusedTreePaneId, active => tileSessionIdFromPane(active) !== null)
 
+/** Whether the focused pane is one of Chats' own `session-tile:` panes. A Workspaces
+ *  `workspace-chat:` pane also counts as a focused session tile globally ($focusedSessionIsTile),
+ *  but it belongs to the Workspaces surface, so Chats-only navigation chrome must not treat a
+ *  Workspaces route as a chat layout. */
+export const $focusedChatsSessionIsTile = computed(
+  [$focusedTreePaneId, $foregroundPaneTree],
+  (active, foreground) => foreground === defaultTreeStore && Boolean(active?.startsWith(TILE_PANE_PREFIX))
+)
+
 export const $focusedStoredSessionId = computed(
   [$focusedTreePaneId, $selectedStoredSessionId],
   (active, selected) => tileSessionIdFromPane(active) ?? selected
