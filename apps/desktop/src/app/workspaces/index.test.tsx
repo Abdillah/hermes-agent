@@ -223,7 +223,10 @@ const fake = vi.hoisted(() => {
     (room: { binding: { connectionId: string; profile: string }; room: { room_id: string } }) =>
       `canonical:${room.binding.connectionId}:${room.binding.profile}:${room.room.room_id}`
   )
-  return { bindGatewayGroupRoom, calls, canonicalGroupRequest, requestGatewayForAgent, reset }
+  const setLocal = (next: FakeWorkspace[]) => {
+    local = next
+  }
+  return { bindGatewayGroupRoom, calls, canonicalGroupRequest, requestGatewayForAgent, reset, setLocal }
 })
 
 vi.mock('@/store/gateway', async importOriginal => ({
@@ -688,6 +691,126 @@ describe('WorkspacesView', () => {
         expect.objectContaining({ id: 'new-chat-1' })
       )
     )
+  })
+
+  it('resolves an existing unsent empty chat member from the workspaces session page', async () => {
+    fake.setLocal([
+      {
+        id: 'w_empty',
+        slug: 'empty',
+        name: 'Empty workspace',
+        goal: '',
+        archived: false,
+        created_at: 1,
+        members: [
+          {
+            kind: 'chat',
+            connection_id: 'inst-local',
+            profile: 'default',
+            resource_id: 'local-empty',
+            added_at: 1
+          }
+        ]
+      }
+    ])
+    listAllProfileSessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'local-empty',
+          profile: 'default',
+          connection_id: 'local',
+          title: '',
+          preview: '',
+          source: 'gui',
+          started_at: 5,
+          message_count: 0
+        }
+      ]
+    })
+
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+    expect(screen.queryByText('local-empty')).toBeNull()
+  })
+
+  it('resolves a chat member stored on an older local-reset lineage id', async () => {
+    fake.setLocal([
+      {
+        id: 'w_lineage',
+        slug: 'lineage',
+        name: 'Lineage workspace',
+        goal: '',
+        archived: false,
+        created_at: 1,
+        members: [
+          {
+            kind: 'chat',
+            connection_id: 'inst-local',
+            profile: 'default',
+            resource_id: 'local-lineage-owner',
+            added_at: 1
+          }
+        ]
+      }
+    ])
+    listAllProfileSessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'local-lineage-tip',
+          _lineage_ids: ['local-lineage-owner', 'local-lineage-tip'],
+          profile: 'default',
+          connection_id: 'local',
+          title: '',
+          preview: '',
+          source: 'gui',
+          started_at: 5,
+          message_count: 0
+        }
+      ]
+    })
+
+    renderPage()
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+    expect(screen.queryByText('local-lineage-owner')).toBeNull()
+  })
+
+  it('keeps a newly created empty chat resolved after a sidebar refresh drops it from $sessions', async () => {
+    const emptyChatId = 'local-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    const row = {
+      id: emptyChatId,
+      profile: 'default',
+      connection_id: 'local',
+      title: '',
+      preview: '',
+      source: 'gui',
+      started_at: 7,
+      message_count: 0
+    } as SessionInfo
+    const createWorkspaceChat = vi.fn(async () => {
+      seeded.sessions.set([row, ...seeded.sessions.get()])
+      return row
+    })
+    renderPage({ createWorkspaceChat })
+    await screen.findByRole('button', { name: 'Launch research' })
+
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'New chat' }), {
+      button: 0,
+      pointerType: 'mouse'
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Maia · This device/ }))
+
+    await waitFor(() =>
+      expect(
+        fake.calls.some(call => call.method === 'workspaces.add_member' && call.params.resource_id === emptyChatId)
+      ).toBe(true)
+    )
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+
+    // A sidebar refresh lists only message_count >= 1 sessions, dropping the optimistic empty row.
+    act(() => seeded.sessions.set(seeded.sessions.get().filter(session => session.id !== emptyChatId)))
+
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+    expect(screen.queryByText(emptyChatId)).toBeNull()
   })
 
   it('launches a new chat for an agent chosen from the reused Chats picker', async () => {

@@ -54,7 +54,13 @@ import { requestGatewayForAgent } from '@/store/gateway'
 import { $sidebarOpen } from '@/store/layout'
 import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import { $activeGatewayProfile } from '@/store/profile'
-import { $selectedStoredSessionId, $sessions, sessionOwnerRouteFromRow, sessionPinId } from '@/store/session'
+import {
+  $selectedStoredSessionId,
+  $sessions,
+  sessionMatchesStoredId,
+  sessionOwnerRouteFromRow,
+  sessionPinId
+} from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 
 import type { WorkspacePickerAgent } from './add-member-dialog'
@@ -136,15 +142,31 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const portal = usePortalShell()
   const liveSessions = useStore($sessions)
   const [fetchedSessions, setFetchedSessions] = useState<readonly SessionInfo[]>([])
+  // Rows this page itself created or filed. An unsent chat is absent from the
+  // sidebar's recents page (min_messages=1), so a sidebar refresh drops its
+  // optimistic row from `$sessions`; keep the Workspaces copy until the
+  // dedicated list (or a later live refresh) knows it.
+  const [knownSessions, setKnownSessions] = useState<readonly SessionInfo[]>([])
+  const sessionFetchSequence = useRef(0)
   const sessions = useMemo(() => {
     const merged = new Map<string, SessionInfo>()
 
+    // Authoritative pages and live rows come first and win the same identity;
+    // a locally known fallback only fills identities they omit, so member
+    // lookups prefer fresher titles/activity whenever the row is listed.
     for (const row of [...fetchedSessions, ...liveSessions]) {
       merged.set(sessionRowKey(row), row)
     }
 
+    for (const row of knownSessions) {
+      const key = sessionRowKey(row)
+      if (!merged.has(key)) {
+        merged.set(key, row)
+      }
+    }
+
     return [...merged.values()]
-  }, [fetchedSessions, liveSessions])
+  }, [fetchedSessions, knownSessions, liveSessions])
   const registry = useStore($connectionsRegistry)
   const { agents } = useSimplifiedAgents(sessions)
   const rooms = useGatewayGroupRooms()
@@ -171,22 +193,36 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   // min_messages is 0 because a Workspaces "New chat" files its freshly created session before
   // the first turn; with 1, an unsent chat could not resolve its own member and rendered as a
   // raw local-<hash> ghost after a reload.
-  useEffect(() => {
-    let cancelled = false
+  const refreshSessions = useCallback(async () => {
+    const sequence = ++sessionFetchSequence.current
     const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
 
-    void listAllProfileSessions(500, 0, 'exclude', 'recent', 'all', { excludeSources: excludedSources })
-      .then(result => {
-        if (!cancelled) {
-          setFetchedSessions(result?.sessions ?? [])
-        }
+    try {
+      const result = await listAllProfileSessions(500, 0, 'exclude', 'recent', 'all', {
+        excludeSources: excludedSources
       })
-      .catch(() => undefined)
-
-    return () => {
-      cancelled = true
+      if (sequence === sessionFetchSequence.current) {
+        setFetchedSessions(result?.sessions ?? [])
+      }
+    } catch {
+      // Keep the last good page; known and live rows still resolve members.
     }
   }, [])
+
+  const rememberSessionRow = useCallback((row: SessionInfo) => {
+    setKnownSessions(prev => {
+      const key = sessionRowKey(row)
+      return [...prev.filter(existing => sessionRowKey(existing) !== key), row]
+    })
+  }, [])
+
+  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- request generation counter, not an atom mirror
+  useEffect(() => {
+    void refreshSessions()
+    return () => {
+      sessionFetchSequence.current += 1
+    }
+  }, [refreshSessions])
 
   // Mirrors usePageSidebarOpen(): docked on wide, the page sheet on tablet, and beside the compact
   // rail sheet whenever the rail is showing.
@@ -373,8 +409,8 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     (member: WorkspaceWireMember): SessionInfo | undefined =>
       sessions.find(
         row =>
-          sessionPinId(row) === member.resource_id &&
-          row.profile === member.profile &&
+          sessionMatchesStoredId(row, member.resource_id) &&
+          (row.profile || 'default') === member.profile &&
           installIdFor(row.connection_id) === member.connection_id
       ),
     [installIdFor, sessions]
@@ -467,6 +503,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   )
 
   const addChat = async (entry: WorkspaceEntry, row: SessionInfo) => {
+    rememberSessionRow(row)
     await setGoalForChat(entry.authority, entry.workspace, row)
     await rpcFor(entry.authority, 'workspaces.add_member', {
       id: entry.workspace.id,
@@ -476,6 +513,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       resource_id: sessionPinId(row)
     })
     await load()
+    void refreshSessions()
   }
 
   // Reconciliation sweep (design H1/H9): re-write each chat member's goal snapshot on
@@ -939,13 +977,13 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
 
     for (const tile of $workspaceChatTiles.get()) {
-      const row = sessions.find(candidate => candidate.id === tile.storedSessionId)
+      const row = sessions.find(candidate => sessionMatchesStoredId(candidate, tile.storedSessionId))
       const member = row
         ? selectedEntry.workspace.members.find(
             candidate =>
               candidate.kind === 'chat' &&
-              candidate.resource_id === sessionPinId(row) &&
-              candidate.profile === (row.profile || 'default') &&
+              sessionMatchesStoredId(row, candidate.resource_id) &&
+              (row.profile || 'default') === candidate.profile &&
               candidate.connection_id === installIdFor(row.connection_id)
           )
         : undefined
