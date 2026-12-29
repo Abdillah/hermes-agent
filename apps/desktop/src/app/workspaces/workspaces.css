@@ -185,33 +185,6 @@
   flex: 1;
 }
 
-/* Page-owned controls projected into the workspace page header band
-   (WorkspacePageHeaderControl -> WORKSPACE_PAGE_HEADER_AREA). */
-:root[data-shell='portal'] .workspaces-page-header-actions {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.375rem;
-  block-size: 100%;
-  padding-inline-end: 0.25rem;
-  -webkit-app-region: no-drag;
-}
-
-/* This header is page chrome, not a tab: drop PaneTab's active underline and tab fill. */
-:root[data-shell='portal']
-  [data-tree-group]
-  > [data-panel-header]
-  [data-panel-page-header]:has([data-slot='workspaces-page-header-actions'])
-  [data-slot='pane-tab'] {
-  background-color: transparent;
-  box-shadow: none;
-}
-
-/* The projected header owns the top band; the page's own column titles start at the frame top
-   inset instead of adding a second page-top clearance below it. */
-
 /* The Workspaces tree mirrors Chats: the sidebar and inspector are their own tree panes, so their
    content fills the pane body instead of using the page's absolute overlay sheet geometry. */
 :root[data-shell='portal'] .workspaces-sidebar-host {

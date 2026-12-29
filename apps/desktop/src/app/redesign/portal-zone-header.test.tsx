@@ -514,6 +514,34 @@ it('every compact workspace page opens with one navigation row, with or without 
   }
 })
 
+it('leaves the Workspaces route header to the Workspaces tree shell at compact widths', () => {
+  const dispose = registry.register({
+    area: 'panes',
+    data: { headerVeto: true, placement: 'main' },
+    id: 'workspace',
+    render: () => <div data-testid="workspaces-body" />,
+    title: 'Workspaces'
+  })
+
+  $shellChoice.set(true)
+  $widthClass.set('compact')
+  $narrowViewport.set(true)
+  $workspaceIsPage.set(true)
+
+  try {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/workspaces']}>
+        <TreeGroup node={group(['workspace'], { id: 'main' })} parentAxis="column" topEdge />
+      </MemoryRouter>
+    )
+
+    expect(container.querySelector('[data-panel-header]')).toBeNull()
+    expect(container.querySelector('[data-slot="compact-nav-toggle"]')).toBeNull()
+  } finally {
+    act(() => dispose())
+  }
+})
+
 it('a route tile kept mounted behind the workspace leaves the active page its compact navigation row (HADESK-367)', () => {
   const disposers = [
     registry.register({

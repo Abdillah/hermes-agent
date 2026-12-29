@@ -21,9 +21,9 @@ import {
   workspaceRoomPaneId
 } from '@/app/chat/workspace-room-tile'
 import type { WiringActions } from '@/app/contrib/types'
-import { WorkspacePageHeaderControl } from '@/app/contrib/workspace-page-header'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
+import { CompactNavButton } from '@/app/shell/compact-nav'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
 import { setForegroundPaneTree } from '@/components/pane-shell/tree/foreground'
@@ -58,6 +58,7 @@ import { $selectedStoredSessionId, $sessions, sessionOwnerRouteFromRow, sessionP
 import { usePortalShell } from '@/store/shell-variant'
 
 import type { WorkspacePickerAgent } from './add-member-dialog'
+import { WorkspacesTreeChromeContext } from './chrome'
 import { CreateWorkspaceForm } from './create-form'
 import { WorkspaceInspector } from './inspector'
 import {
@@ -1241,35 +1242,42 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         aria-label={copy.title}
         className={cn('workspaces-page relative flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
       >
-        {portal && (
-          <WorkspacePageHeaderControl id="workspaces:page-actions">
-            <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
-              <WorkspacesPanelToggle open={panelOpen} />
-              <WorkspacesInspectorToggle
-                label={copy.details}
-                onToggle={() => setInspectorOpen(value => !value)}
-                open={inspectorOpen}
-              />
-            </div>
-          </WorkspacePageHeaderControl>
-        )}
-
         {widthClass !== 'wide' && sidebarNode && !sidebarInSheet && sidebarNode}
         {widthClass !== 'wide' && sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
 
         <div className="workspaces-tree-host relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <WorkspacesPaneContentProvider
+          <WorkspacesTreeChromeContext.Provider
             value={{
-              inspector: inspectorNode,
-              inspectorTitle: selectedEntry?.workspace.name ?? copy.details,
-              main: mainContent,
-              mainTitle: selectedEntry?.workspace.name ?? copy.title,
-              showSidebar: portal && widthClass === 'wide',
-              sidebar: sidebarNode
+              leading: (
+                <div className="portal-chat-bar-leading" data-slot="portal-chat-bar-leading">
+                  <CompactNavButton />
+                </div>
+              ),
+              tools: (
+                <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
+                  <WorkspacesPanelToggle open={panelOpen} />
+                  <WorkspacesInspectorToggle
+                    label={copy.details}
+                    onToggle={() => setInspectorOpen(value => !value)}
+                    open={inspectorOpen}
+                  />
+                </div>
+              )
             }}
           >
-            <LayoutTreeRoot store={workspacesTreeStore} />
-          </WorkspacesPaneContentProvider>
+            <WorkspacesPaneContentProvider
+              value={{
+                inspector: inspectorNode,
+                inspectorTitle: selectedEntry?.workspace.name ?? copy.details,
+                main: mainContent,
+                mainTitle: selectedEntry?.workspace.name ?? copy.title,
+                showSidebar: portal && widthClass === 'wide',
+                sidebar: sidebarNode
+              }}
+            >
+              <LayoutTreeRoot store={workspacesTreeStore} />
+            </WorkspacesPaneContentProvider>
+          </WorkspacesTreeChromeContext.Provider>
         </div>
       </section>
       {newRoomEntry && (

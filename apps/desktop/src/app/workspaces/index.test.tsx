@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WiringActions } from '@/app/contrib/types'
 import { $widthClass } from '@/app/redesign/breakpoints'
+import { usePortalZoneHeader } from '@/app/redesign/portal-conversation-header'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { allPaneIds } from '@/components/pane-shell/tree/model'
+import { provideZoneHeader } from '@/components/pane-shell/tree/renderer/zone-header-provider'
 import { defaultTreeStore } from '@/components/pane-shell/tree/store'
 import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import type { SessionInfo } from '@/hermes'
@@ -22,6 +24,8 @@ import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 
 import { WorkspacesView } from './index'
+
+provideZoneHeader(usePortalZoneHeader)
 
 // Render test for the Workspaces page (design/20261226-workspaces.md): the
 // gateway is a stateful in-memory fake implementing the workspaces.* surface
@@ -461,11 +465,10 @@ describe('WorkspacesView', () => {
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.querySelector('[data-overlay-surface]')).toBeNull()
     expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
-    // The Details toggle and panel toggle live in the page-header action area (projected into the
-    // workspace pane header in the app), not a floating page-corner cluster.
-    const headerActions = container.querySelector('[data-slot="workspaces-page-header-actions"]')
-    expect(headerActions?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
-    expect(headerActions?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
+    // The Details toggle and panel toggle live in the Workspaces main chat bar, beside the tabs.
+    const mainHeader = container.querySelector('[data-tree-group="grp-workspaces-main"] > [data-panel-header]')
+    expect(mainHeader?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
+    expect(mainHeader?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
   })
 
   it('keeps page-surface styling off the embedded chat host', async () => {
@@ -994,6 +997,53 @@ describe('WorkspacesView', () => {
     await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).toBeNull())
     fireEvent.click(inspectorToggle!)
     await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).not.toBeNull())
+  })
+
+  it('puts the Workspaces tab dropdown in the compact chat bar alongside the menu and switches', async () => {
+    const origMatchMedia = window.matchMedia
+    globalThis.document.documentElement.dataset.hermesDesktopHost = 'browser'
+    window.matchMedia = (() => ({
+      addEventListener: () => {},
+      matches: true,
+      removeEventListener: () => {}
+    })) as unknown as typeof window.matchMedia
+    $widthClass.set('compact')
+
+    try {
+      const { container } = renderPage()
+      fireEvent.click(await screen.findByRole('button', { name: en.simplifiedAgents.showPanel }))
+      await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+      fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+      await screen.findByTestId('workspace-chat')
+
+      const mainHeader = container.querySelector<HTMLElement>(
+        '[data-tree-group="grp-workspaces-main"] > [data-panel-header]'
+      )
+      expect(mainHeader).not.toBeNull()
+      const leading = mainHeader!.querySelector('[data-slot="portal-chat-bar-leading"]')
+      const picker = mainHeader!.querySelector<HTMLElement>('[data-slot="compact-tab-picker"]')
+      const tools = mainHeader!.querySelector('[data-slot="portal-chat-bar-tools"]')
+      expect(leading?.querySelector('[data-slot="compact-nav-toggle"]')).not.toBeNull()
+      expect(picker).not.toBeNull()
+      expect(tools?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
+      expect(tools?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
+      // One top bar: menu leading, tab dropdown filling the middle, Workspaces switches trailing.
+      expect(leading!.compareDocumentPosition(picker!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(picker!.compareDocumentPosition(tools!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(container.querySelectorAll('[data-slot="compact-tab-picker"]')).toHaveLength(1)
+
+      fireEvent.pointerDown(picker!, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      const options = screen.getAllByRole('menuitemradio')
+      expect(options).toHaveLength(2)
+      expect(options[0]?.textContent).toBe('Launch')
+      expect(options[1]?.textContent).toBeTruthy()
+      fireEvent.click(options[0]!)
+      const active = workspacesTreeStore.$layoutTree.get()
+      expect(active?.type === 'split' ? active.children[1] : active).toMatchObject({ active: 'workspace' })
+    } finally {
+      window.matchMedia = origMatchMedia
+      delete globalThis.document.documentElement.dataset.hermesDesktopHost
+    }
   })
 
   it('opens multiple member chats and rooms as tabs in the Workspaces pane tree, isolated from Chats', async () => {

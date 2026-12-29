@@ -8,6 +8,7 @@ import { $workspaceIsPage, appViewForPath, isOverlayView, SETTINGS_ROUTE } from 
 import { CompactNavButton, CompactNavRow } from '@/app/shell/compact-nav'
 import { useSidebarEdges } from '@/app/shell/titlebar-controls'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
+import { useWorkspacesTreeChrome } from '@/app/workspaces/chrome'
 import { toggleLayoutEditMode } from '@/components/pane-shell/edit-mode'
 import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
 import type { GroupNode } from '@/components/pane-shell/tree/model'
@@ -20,10 +21,12 @@ import {
   $paneVisible,
   activateTreePane,
   closeTabPane,
+  defaultTreeStore,
   displayedPaneInGroup,
   moveTreePanes,
   noteActiveTreeGroup
 } from '@/components/pane-shell/tree/store'
+import { usePaneTree } from '@/components/pane-shell/tree/store-context'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -204,6 +207,8 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
   // The side panel's ⋮ rows, shared by the dropdown, the tools-cluster right-click,
   // and the header's empty areas (gapMenu) — one items function for all of them.
   const panelMenuItems = usePortalPanelMoreItems(options.shown)
+  const paneTree = usePaneTree()
+  const workspacesTreeChrome = useWorkspacesTreeChrome()
   const portal = usePortalShell()
   const advanced = useStore($showsAdvancedChrome)
   const compact = useStore($widthClass) === 'compact'
@@ -212,6 +217,34 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
   const conversationZones = useStore($portalConversationZones)
   useStore($tabStripDefault)
   const strip = tabStripVisibleForZone({ ...options, mode: node.tabStrip })
+
+  // Secondary trees (Workspaces) own their surface chrome but reuse the portal chat-bar geometry:
+  // their main chat zone renders the same single 48px row as Chats' conversation zone, with the
+  // compact navigation button leading, the tab strip/compact picker in the middle, and the page's
+  // own Workspaces controls trailing. Other zones (sidebar/inspector) stay headerless.
+  if (paneTree !== defaultTreeStore) {
+    const chatZone = options.shown.some(paneTree.isChatStripPane)
+
+    if (!portal || !chatZone) {
+      return {
+        conversationBar: false,
+        conversationHeader: null,
+        hideNewTab: true,
+        stripless: true,
+        stripVisible: portal ? false : strip
+      }
+    }
+
+    return {
+      conversationBar: true,
+      conversationHeader: workspacesTreeChrome?.tools ?? null,
+      headerLeading: compact && workspacesTreeChrome?.leading ? workspacesTreeChrome.leading : null,
+      hideNewTab: true,
+      stripless: true,
+      stripVisible: true
+    }
+  }
+
   const tree = $layoutTree.get()
   const zoneKind = portal
     ? classifyPortalZone(node, {
@@ -306,8 +339,10 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
   if (zoneKind === 'page') {
     // The compact page's one navigation row: a 48px row above the page's own header, opening the
     // global navigation sheet. Every workspace page gets it, whether or not the page scrolls its
-    // own title (HADESK-999).
-    const compactPage = portal && compact && !node.minimized && !isOverlayView(appViewForPath(pathname))
+    // own title (HADESK-999). Workspaces renders its own isolated pane-tree shell whose main header
+    // already carries that compact navigation control, so the outer page does not add a second row.
+    const view = appViewForPath(pathname)
+    const compactPage = portal && compact && !node.minimized && !isOverlayView(view) && view !== 'workspaces'
 
     return {
       conversationBar: false,
@@ -524,9 +559,7 @@ export function PortalChatsToggle({ variant = 'chrome' }: { variant?: 'chrome' |
     }
   }
 
-  const icon = (
-    <TitlebarIcon name={compact ? 'menu' : open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
-  )
+  const icon = <TitlebarIcon name={compact ? 'menu' : open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
 
   if (variant === 'simple') {
     return (
