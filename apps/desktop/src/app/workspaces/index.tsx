@@ -2,10 +2,12 @@ import './workspaces.css'
 
 import { useStore } from '@nanostores/react'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
 import { agentOwner, type SimplifiedAgent, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
 import type { WiringActions } from '@/app/contrib/types'
+import { WorkspacePageHeaderControl } from '@/app/contrib/workspace-page-header'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
@@ -835,6 +837,42 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     (selectedMember?.kind === 'chat' && Boolean(centerChatRow)) ||
     (selectedMember?.kind === 'room' && Boolean(selectedTarget?.roomKey))
 
+  const sidebarNode = portal ? (
+    <div className="contents" data-page-surface="">
+      <WorkspacesSidebar
+        agentLabel={agentLabel}
+        chatAgent={chatAgentForSession}
+        copy={copy}
+        entries={entries}
+        errors={errors}
+        loading={loading}
+        notice={null}
+        onAddChat={(entry, row) => void addChat(entry, row)}
+        onAddRoom={(entry, room) => void addRoom(entry, room)}
+        onNew={openCreate}
+        onNewChat={(entry, agent) => void newChat(entry, agent)}
+        onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
+        onRemoveChat={(entry, member) => void removeChat(entry, member)}
+        onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
+        onSelectChat={(entry, member) => selectChat(entry, member)}
+        onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
+        onSelectWorkspace={selectWorkspace}
+        resolveChat={rowForChatMember}
+        resolveRoom={roomForMember}
+        roomAgents={roomAgentChoices}
+        rooms={rooms}
+        selectedEntry={selectedEntry}
+        selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}
+        sessions={sessions}
+      />
+    </div>
+  ) : null
+
+  // Below wide the page sidebar is a fixed sheet. The layout frame is its own isolated stacking
+  // context, so a sheet rendered inside it sits beneath the root sheet scrim; portal it to the
+  // body so it participates in the scrim's stacking order and its rows stay clickable.
+  const sidebarInSheet = widthClass !== 'wide' && panelOpen && sidebarNode !== null
+
   return (
     <>
     <section
@@ -842,46 +880,20 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
     >
       {portal && (
-        <div className="workspaces-page-tools" data-slot="workspaces-page-tools">
-          <WorkspacesInspectorToggle
-            label={copy.details}
-            onToggle={() => setInspectorOpen(value => !value)}
-            open={inspectorOpen}
-          />
-          <WorkspacesPanelToggle open={panelOpen} />
-        </div>
+        <WorkspacePageHeaderControl id="workspaces:page-actions">
+          <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
+            <WorkspacesPanelToggle open={panelOpen} />
+            <WorkspacesInspectorToggle
+              label={copy.details}
+              onToggle={() => setInspectorOpen(value => !value)}
+              open={inspectorOpen}
+            />
+          </div>
+        </WorkspacePageHeaderControl>
       )}
 
-      {portal && (
-        <div className="contents" data-page-surface="">
-          <WorkspacesSidebar
-            agentLabel={agentLabel}
-            chatAgent={chatAgentForSession}
-            copy={copy}
-            entries={entries}
-            errors={errors}
-            loading={loading}
-            notice={null}
-            onAddChat={(entry, row) => void addChat(entry, row)}
-            onAddRoom={(entry, room) => void addRoom(entry, room)}
-            onNew={openCreate}
-            onNewChat={(entry, agent) => void newChat(entry, agent)}
-            onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
-            onRemoveChat={(entry, member) => void removeChat(entry, member)}
-            onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
-            onSelectChat={(entry, member) => selectChat(entry, member)}
-            onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
-            onSelectWorkspace={selectWorkspace}
-            resolveChat={rowForChatMember}
-            resolveRoom={roomForMember}
-            roomAgents={roomAgentChoices}
-            rooms={rooms}
-            selectedEntry={selectedEntry}
-            selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}
-            sessions={sessions}
-          />
-        </div>
-      )}
+      {sidebarNode && !sidebarInSheet && sidebarNode}
+      {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
 
       <div
         className="workspaces-shell"

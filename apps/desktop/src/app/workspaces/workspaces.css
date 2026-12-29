@@ -365,16 +365,34 @@
   font-weight: var(--portal-weight-regular);
 }
 
-/* Page-owned controls float at the page's top end, like the overlay chrome they replaced. */
-:root[data-shell='portal'] .workspaces-page-tools {
-  position: absolute;
-  z-index: 20;
-  inset-inline-end: max(var(--portal-space-tight), var(--window-controls-right, 0px));
-  top: var(--portal-space-tight);
+/* Page-owned controls projected into the workspace page header band
+   (WorkspacePageHeaderControl -> WORKSPACE_PAGE_HEADER_AREA). */
+:root[data-shell='portal'] .workspaces-page-header-actions {
   display: flex;
+  min-width: 0;
+  flex: 1;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.375rem;
+  block-size: 100%;
+  padding-inline-end: 0.25rem;
   -webkit-app-region: no-drag;
+}
+
+/* This header is page chrome, not a tab: drop PaneTab's active underline and tab fill. */
+:root[data-shell='portal']
+  [data-tree-group]
+  > [data-panel-header]
+  [data-panel-page-header]:has([data-slot='workspaces-page-header-actions'])
+  [data-slot='pane-tab'] {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* The projected header owns the top band; the page's own column titles start at the frame top
+   inset instead of adding a second page-top clearance below it. */
+:root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
+  padding-block-start: var(--portal-frame-inset);
 }
 
 /* The PageSidebarPanel rides the page's leading edge; the shell starts past it while it is
@@ -382,7 +400,6 @@
    The page-surface wrapper is display:contents so the panel remains the positioned child of
    the page, while page styling never wraps the center chat. */
 :root[data-shell='portal'] .workspaces-page > [data-page-surface] > .page-sidebar-panel {
-  padding-block-start: var(--portal-page-top);
   border-inline-end: 1px solid var(--portal-stroke-divider);
 }
 
@@ -753,7 +770,7 @@
   flex-direction: column;
   gap: 1.5rem;
   overflow-y: auto;
-  padding: var(--portal-page-top) var(--portal-frame-inset) var(--portal-page-end-space);
+  padding: var(--portal-frame-inset) var(--portal-frame-inset) var(--portal-page-end-space);
   border-inline-start: 1px solid var(--portal-stroke-divider);
   background: var(--portal-sidebar-background);
 }

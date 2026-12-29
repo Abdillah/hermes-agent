@@ -441,6 +441,11 @@ describe('WorkspacesView', () => {
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.querySelector('[data-overlay-surface]')).toBeNull()
     expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
+    // The Details toggle and panel toggle live in the page-header action area (projected into the
+    // workspace pane header in the app), not a floating page-corner cluster.
+    const headerActions = container.querySelector('[data-slot="workspaces-page-header-actions"]')
+    expect(headerActions?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
+    expect(headerActions?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
   })
 
   it('keeps page-surface styling off the embedded chat host', async () => {
@@ -450,7 +455,7 @@ describe('WorkspacesView', () => {
 
     expect(chat.closest('[data-page-surface]')).toBeNull()
     expect(chat.closest('[data-overlay-surface]')).toBeNull()
-    expect(container.querySelector('.page-sidebar-panel')?.closest('[data-page-surface]')).not.toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')?.closest('[data-page-surface]')).not.toBeNull()
     expect(container.querySelector('.workspaces-inspector')?.closest('[data-page-surface]')).not.toBeNull()
   })
 
@@ -812,20 +817,20 @@ describe('WorkspacesView', () => {
   it('toggles the sidebar panel from the page chrome at wide widths', async () => {
     const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
-    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
-    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
   })
 
   it('opens the page sidebar sheet from the compact navigation menu button', async () => {
     $widthClass.set('compact')
     const { container } = renderPage()
     await screen.findByText('Pick a chat or room on the left to open it here.')
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
 
     const menu = screen.getByRole('button', { name: en.simplifiedAgents.showPanel })
     expect(menu.getAttribute('aria-expanded')).toBe('false')
@@ -838,23 +843,26 @@ describe('WorkspacesView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
     expect($shellSheet.get()).toBeNull()
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 
   it('toggles the sidebar sheet from the chrome toggle at medium widths', async () => {
     $widthClass.set('medium')
     const { container } = renderPage()
     await screen.findByText('Pick a chat or room on the left to open it here.')
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
     expect($shellSheet.get()).toBe('page')
     expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
-    expect(container.querySelector('.page-sidebar-panel')).not.toBeNull()
+    const panel = container.ownerDocument.querySelector('.page-sidebar-panel')
+    expect(panel).not.toBeNull()
+    expect(panel?.closest('[data-page-surface]')).not.toBeNull()
+    expect(panel?.parentElement?.parentElement).toBe(container.ownerDocument.body)
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
     expect($shellSheet.get()).toBeNull()
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 
   it('closes the compact sidebar sheet when New workspace opens the form', async () => {
@@ -866,7 +874,7 @@ describe('WorkspacesView', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }))
     expect($shellSheet.get()).toBeNull()
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
     expect(screen.getByPlaceholderText('Launch prep')).toBeTruthy()
   })
 
@@ -880,7 +888,7 @@ describe('WorkspacesView', () => {
     await openSwitcher()
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Remote Lab' }))
     await waitFor(() => expect($shellSheet.get()).toBeNull())
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
     expect(screen.getAllByText('Remote Lab').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
@@ -893,6 +901,6 @@ describe('WorkspacesView', () => {
     expect($shellSheet.get()).toBe('page')
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
     expect($shellSheet.get()).toBeNull()
-    expect(container.querySelector('.page-sidebar-panel')).toBeNull()
+    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 })
