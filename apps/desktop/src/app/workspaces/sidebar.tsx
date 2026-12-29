@@ -168,7 +168,12 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
   const memberChatRoots = new Set(chatMembers.map(member => member.resource_id))
   const memberRoomIds = new Set(roomMembers.map(member => member.resource_id))
   const addableChats = props.sessions.filter(
-    row => !row.hidden && !row.archived && !isDelegatedSubagent(row) && !memberChatRoots.has(sessionPinId(row))
+    row =>
+      (row.message_count ?? 0) > 0 &&
+      !row.hidden &&
+      !row.archived &&
+      !isDelegatedSubagent(row) &&
+      !memberChatRoots.has(sessionPinId(row))
   )
   const addableRooms = props.rooms.filter(room => !memberRoomIds.has(room.room.room_id))
   const chatPickerItems: WorkspacePickerItem[] = addableChats.map(row => ({

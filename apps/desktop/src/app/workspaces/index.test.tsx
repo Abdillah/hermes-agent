@@ -592,7 +592,7 @@ describe('WorkspacesView', () => {
 
     renderPage()
     await screen.findByText('Launch research')
-    expect(listAllProfileSessions).toHaveBeenCalledWith(500, 1, 'exclude', 'recent', 'all', {
+    expect(listAllProfileSessions).toHaveBeenCalledWith(500, 0, 'exclude', 'recent', 'all', {
       excludeSources: ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
     })
 

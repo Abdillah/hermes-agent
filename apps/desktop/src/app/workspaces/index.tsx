@@ -143,11 +143,14 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   // Fetch a dedicated page for the Workspaces pickers and member resolution instead. Keep
   // messaging-sourced chats: they are real conversations under their profile (the sidebar's
   // recents slice excludes them only because it fetches messaging as a separate slice).
+  // min_messages is 0 because a Workspaces "New chat" files its freshly created session before
+  // the first turn; with 1, an unsent chat could not resolve its own member and rendered as a
+  // raw local-<hash> ghost after a reload.
   useEffect(() => {
     let cancelled = false
     const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
 
-    void listAllProfileSessions(500, 1, 'exclude', 'recent', 'all', { excludeSources: excludedSources })
+    void listAllProfileSessions(500, 0, 'exclude', 'recent', 'all', { excludeSources: excludedSources })
       .then(result => {
         if (!cancelled) {
           setFetchedSessions(result?.sessions ?? [])
