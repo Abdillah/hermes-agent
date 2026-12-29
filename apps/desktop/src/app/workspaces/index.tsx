@@ -35,7 +35,7 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tip } from '@/components/ui/tooltip'
-import { listAllProfileSessions, type SessionInfo } from '@/hermes'
+import type { SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { cn } from '@/lib/utils'
@@ -81,7 +81,6 @@ import {
 import { WorkspaceInspector } from './inspector'
 import {
   buildWorkspaceListTargets,
-  mergeWorkspaceEntries,
   resolveSelectedWorkspace,
   workspaceConnectionKey,
   type WorkspaceEntry,
@@ -95,6 +94,20 @@ import { initWorkspacesPaneTree } from './pane-tree'
 import { WORKSPACES_INSPECTOR_PANE, WORKSPACES_MAIN_PANE, WorkspacesPaneContentProvider } from './panes'
 import { connectionForInstallId, installIdForConnection } from './resolve'
 import { WorkspacesSidebar } from './sidebar'
+import {
+  $workspaceEntries,
+  $workspaceErrors,
+  $workspaceFetchedSessions,
+  $workspaceKnownSessions,
+  $workspaceListLoaded,
+  $workspaceListLoading,
+  ensureWorkspaceList,
+  ensureWorkspaceSessions,
+  loadWorkspaceList,
+  refreshWorkspaceSessions,
+  rememberWorkspaceSessionRow,
+  setWorkspaceErrors
+} from './store'
 import { useWorkspacesCopy } from './workspaces-copy'
 
 // The Workspaces pane-tree instance is independent from Chats' default tree; initialise its root
@@ -154,13 +167,12 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const portal = usePortalShell()
   const liveSessions = useStore($sessions)
   const drafts = useStore($workspaceDrafts)
-  const [fetchedSessions, setFetchedSessions] = useState<readonly SessionInfo[]>([])
+  const fetchedSessions = useStore($workspaceFetchedSessions)
   // Rows this page itself created or filed. An unsent chat is absent from the
   // sidebar's recents page (min_messages=1), so a sidebar refresh drops its
   // optimistic row from `$sessions`; keep the Workspaces copy until the
   // dedicated list (or a later live refresh) knows it.
-  const [knownSessions, setKnownSessions] = useState<readonly SessionInfo[]>([])
-  const sessionFetchSequence = useRef(0)
+  const knownSessions = useStore($workspaceKnownSessions)
   const sessions = useMemo(() => {
     const merged = new Map<string, SessionInfo>()
 
@@ -212,42 +224,14 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
   // The sidebar's `$sessions` page is only the most recent window (50 rows merged across
   // profiles and devices), so a busy agent can crowd every other agent out of "Add a chat".
-  // Fetch a dedicated page for the Workspaces pickers and member resolution instead. Keep
-  // messaging-sourced chats: they are real conversations under their profile (the sidebar's
-  // recents slice excludes them only because it fetches messaging as a separate slice).
-  // min_messages is 0 because a Workspaces "New chat" files its freshly created session before
-  // the first turn; with 1, an unsent chat could not resolve its own member and rendered as a
-  // raw local-<hash> ghost after a reload.
-  const refreshSessions = useCallback(async () => {
-    const sequence = ++sessionFetchSequence.current
-    const excludedSources = ['acp', 'cron', 'kanban', 'oneshot', 'subagent', 'tool']
+  // The global Workspaces store keeps a dedicated page for pickers/member resolution and
+  // refreshes it on sessions.changed; the cache survives route remounts.
+  const refreshSessions = useCallback(() => refreshWorkspaceSessions(), [])
+  const rememberSessionRow = useCallback((row: SessionInfo) => rememberWorkspaceSessionRow(row), [])
 
-    try {
-      const result = await listAllProfileSessions(500, 0, 'exclude', 'recent', 'all', {
-        excludeSources: excludedSources
-      })
-      if (sequence === sessionFetchSequence.current) {
-        setFetchedSessions(result?.sessions ?? [])
-      }
-    } catch {
-      // Keep the last good page; known and live rows still resolve members.
-    }
-  }, [])
-
-  const rememberSessionRow = useCallback((row: SessionInfo) => {
-    setKnownSessions(prev => {
-      const key = sessionRowKey(row)
-      return [...prev.filter(existing => sessionRowKey(existing) !== key), row]
-    })
-  }, [])
-
-  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- request generation counter, not an atom mirror
   useEffect(() => {
-    void refreshSessions()
-    return () => {
-      sessionFetchSequence.current += 1
-    }
-  }, [refreshSessions])
+    void ensureWorkspaceSessions()
+  }, [])
 
   // Mirrors usePageSidebarOpen(): docked on wide, the page sheet on tablet, and beside the compact
   // rail sheet whenever the rail is showing.
@@ -266,16 +250,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     [activeConnectionId, activeGatewayProfile, agents, localLabel, registry]
   )
 
-  const [entries, setEntries] = useState<WorkspaceEntry[]>([])
-  const [errors, setErrors] = useState<string[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loaded, setLoaded] = useState(false)
+  const entries = useStore($workspaceEntries)
+  const errors = useStore($workspaceErrors)
+  const loading = useStore($workspaceListLoading)
+  const loaded = useStore($workspaceListLoaded)
   const [creating, setCreating] = useState(false)
   const [newRoomEntryKey, setNewRoomEntryKey] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(widthClass === 'wide')
   const [reconciledWorkspace, setReconciledWorkspace] = useState<string | null>(null)
-  const loadSequence = useRef(0)
 
   const installIdFor = useCallback(
     (connectionId: string | null | undefined): string => installIdForConnection(registry?.connections, connectionId),
@@ -286,44 +269,11 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     [registry]
   )
 
-  const load = useCallback(async () => {
-    const sequence = ++loadSequence.current
-    setLoading(true)
-    const settled = await Promise.allSettled(
-      targets.map(async target => {
-        const response = await requestGatewayForAgent<{ workspaces?: WorkspaceWire[] }>(
-          target.connectionId,
-          target.profile,
-          'workspaces.list',
-          { profile: target.profile },
-          15_000
-        )
-        return response.workspaces ?? []
-      })
-    )
-    if (sequence !== loadSequence.current) {
-      return
-    }
-    const results: (WorkspaceWire[] | undefined)[] = []
-    const failures: string[] = []
-    settled.forEach((result, index) => {
-      if (result.status === 'fulfilled') {
-        results[index] = result.value
-      } else {
-        const target = targets[index]
-        const message = result.reason instanceof Error ? result.reason.message : String(result.reason)
-        failures.push(`${target.deviceLabel}: ${message}`)
-      }
-    })
-    setEntries(mergeWorkspaceEntries(targets, results))
-    setErrors(failures)
-    setLoading(false)
-    setLoaded(true)
-  }, [targets])
+  const load = useCallback(() => loadWorkspaceList(targets, { force: true }), [targets])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void ensureWorkspaceList(targets)
+  }, [targets])
 
   const selectedEntry = resolveSelectedWorkspace(entries, persistedWorkspace)
   const selectedEntryKey = selectedEntry?.key ?? null
@@ -891,7 +841,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       openChatMember(workspaceDraftSessionRow(draft))
       dismissPanelSheet()
     } catch (error) {
-      setErrors([error instanceof Error ? error.message : String(error)])
+      setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
     }
   }
 
@@ -964,7 +914,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         : rooms.find(candidate => candidate.key === group)
 
       if (!room) {
-        setErrors([copy.unavailableItem])
+        setWorkspaceErrors([copy.unavailableItem])
 
         return
       }
@@ -975,7 +925,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       openRoomMember(member, room, roomKey, room.name)
       dismissPanelSheet()
     } catch (error) {
-      setErrors([error instanceof Error ? error.message : String(error)])
+      setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
     }
   }
 
@@ -1267,7 +1217,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       clearSelectedMember(entry.key)
       await load()
     } catch (error) {
-      setErrors([error instanceof Error ? error.message : String(error)])
+      setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
     }
   }
 
@@ -1285,7 +1235,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         $portalWorkspaceSelected.set(workspaceEntryKey(createTarget.ownerKey, response.workspace.id))
       }
     } catch (error) {
-      setErrors([error instanceof Error ? error.message : String(error)])
+      setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
     }
   }
 

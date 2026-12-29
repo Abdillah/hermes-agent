@@ -17,6 +17,7 @@ import type { SessionInfo } from '@/hermes'
 import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
 import { setSidebarOpen } from '@/store/layout'
+import { $projectsChangeTick, $sessionsChangeTick } from '@/store/live-sync'
 import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import { $selectedStoredSessionId } from '@/store/session'
 import type * as SessionStore from '@/store/session'
@@ -24,6 +25,7 @@ import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 
 import { $workspaceDrafts, completeWorkspaceDraft } from './draft-chat'
+import { resetWorkspaceStoreForTests } from './store'
 
 import { WorkspacesView } from './index'
 
@@ -401,6 +403,7 @@ vi.mock('@/store/connection-registry-state', async importOriginal => {
 })
 
 beforeEach(() => {
+  resetWorkspaceStoreForTests()
   $shellChoice.set(true)
   $portalWorkspaceSelected.set(null)
   $portalWorkspaceLastMember.set({})
@@ -413,6 +416,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetWorkspaceStoreForTests()
   $workspaceDrafts.set([])
   fake.reset()
   $shellSheet.set(null)
@@ -552,6 +556,89 @@ describe('WorkspacesView', () => {
     const room = await screen.findByTestId('workspace-room')
     expect(room.getAttribute('data-group')).toBe('canonical:local:default:room-1')
     expect(fake.bindGatewayGroupRoom).toHaveBeenCalled()
+  })
+
+  it('serves the cached Workspaces list across remounts without refetching', async () => {
+    const first = renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    const firstLists = fake.calls.filter(call => call.method === 'workspaces.list').length
+    const firstSessionFetches = listAllProfileSessions.mock.calls.length
+    expect(firstLists).toBe(2)
+    expect(firstSessionFetches).toBe(1)
+    first.unmount()
+
+    fake.calls.length = 0
+    listAllProfileSessions.mockClear()
+
+    renderPage()
+    expect(await screen.findByRole('button', { name: /^Workspaces: Launch/ })).toBeTruthy()
+    expect(await screen.findByText('Launch research')).toBeTruthy()
+    expect(fake.calls.filter(call => call.method === 'workspaces.list')).toHaveLength(0)
+    expect(listAllProfileSessions).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the cached Workspaces list in the background after projects.changed', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    const listsBefore = fake.calls.filter(call => call.method === 'workspaces.list').length
+
+    fake.setLocal([
+      {
+        id: 'w_launch',
+        slug: 'launch',
+        name: 'Launch Updated',
+        goal: 'Ship Saturday',
+        archived: false,
+        created_at: 1,
+        members: []
+      }
+    ])
+    act(() => $projectsChangeTick.set($projectsChangeTick.get() + 1))
+
+    expect(
+      await screen.findByRole('button', { name: /^Workspaces: Launch Updated/ }, { timeout: 2500 })
+    ).toBeTruthy()
+    expect(fake.calls.filter(call => call.method === 'workspaces.list').length).toBeGreaterThan(listsBefore)
+    expect(screen.queryByText(/Ship Friday/)).toBeNull()
+  })
+
+  it('refreshes the dedicated session page in the background after sessions.changed', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    listAllProfileSessions.mockClear()
+    listAllProfileSessions.mockResolvedValue({
+      sessions: [
+        {
+          id: 'ses-new',
+          profile: 'default',
+          connection_id: 'local',
+          title: 'Fresh chat',
+          preview: '',
+          source: 'desktop',
+          started_at: 9,
+          message_count: 1
+        }
+      ]
+    })
+    act(() => $sessionsChangeTick.set($sessionsChangeTick.get() + 1))
+
+    await waitFor(() => expect(listAllProfileSessions).toHaveBeenCalledTimes(1), { timeout: 2500 })
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing chat' }))
+    expect(within(await screen.findByRole('dialog')).getByRole('option', { name: 'Fresh chat' })).toBeTruthy()
+  })
+
+  it('refetches on remount when the cached list was invalidated while unmounted', async () => {
+    const first = renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    first.unmount()
+
+    fake.calls.length = 0
+    act(() => $projectsChangeTick.set($projectsChangeTick.get() + 1))
+    renderPage()
+    await waitFor(() =>
+      expect(fake.calls.filter(call => call.method === 'workspaces.list')).toHaveLength(2)
+    )
+    expect(await screen.findByRole('button', { name: /^Workspaces: Launch/ })).toBeTruthy()
   })
 
   it('remembers the last opened chat across Workspaces remounts', async () => {
