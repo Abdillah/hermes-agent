@@ -38,7 +38,7 @@ import {
   LAYOUTS_AREA,
   saveCurrentLayoutAs
 } from '../presets'
-import { $activePresetId } from '../store'
+import { usePaneTree } from '../store-context'
 import { $zoneEditorOpen } from '../zone-editor'
 
 /** Miniature render of a layout tree — the preset card thumbnail. A zone whose
@@ -88,8 +88,9 @@ function PickerSectionLabel({ children }: { children: ReactNode }) {
 }
 
 function PresetCard({ preset }: { preset: Contribution }) {
+  const paneTree = usePaneTree()
   const { t } = useI18n()
-  const activeId = useStore($activePresetId)
+  const activeId = useStore(paneTree.$activePresetId)
   const tree = isLayoutNode(preset.data) ? preset.data : null
 
   if (!tree) {

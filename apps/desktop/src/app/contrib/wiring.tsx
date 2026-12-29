@@ -101,6 +101,7 @@ import { closeWorkspaceTab } from '../chat/close-tab'
 import { requestComposerInsert } from '../chat/composer/focus'
 import { useComposerActions } from '../chat/hooks/use-composer-actions'
 import { openNewSessionTab as openNewSessionTabAction, openNewSessionTabFor } from '../chat/new-session-tab'
+import { openWorkspaceChatTile } from '../chat/workspace-chat-tile'
 import { CommandPalette } from '../command-palette'
 import { triggerAndRefreshCronJobs } from '../cron/cron-actions'
 import { useHeldPromptRun } from '../discovery/held-prompt-run'
@@ -1112,18 +1113,14 @@ export function ContribWiring({ children }: { children: ReactNode }) {
   const openStoredSession = (sessionId: string, session?: SessionInfo) =>
     openStoredSessionFromWiring(sessionId, session, navigate, runtimeIdByStoredSessionIdRef.current)
 
-  // The Workspaces page shows a member chat without changing the route: the route
-  // stays `/workspaces` while the primary chat surface is selected/resumed onto
-  // that member's stored session and owner.
-  const openWorkspaceChat = useCallback(
-    async (sessionId: string, session?: SessionInfo) => {
-      const listedRow = session ?? ownerLookupSessionRows().find(row => sessionMatchesStoredId(row, sessionId))
-      const ownerRoute = sessionOwnerRouteFromRow(listedRow)
-      noteUserSessionOpen()
-      await resumeSession(sessionId, false, ownerRoute)
-    },
-    [resumeSession]
-  )
+  // The Workspaces page shows member chats as tabs in its own pane tree, never by
+  // loading them into Chats' main conversation: opening here only claims/creates the
+  // Workspaces tile (its `SessionTilePane` resumes against the row's owner route).
+  const openWorkspaceChat = useCallback(async (sessionId: string, session?: SessionInfo) => {
+    const listedRow = session ?? ownerLookupSessionRows().find(row => sessionMatchesStoredId(row, sessionId))
+    const ownerRoute = sessionOwnerRouteFromRow(listedRow)
+    openWorkspaceChatTile(sessionId, 'center', 'workspace', { ownerRoute, workspaceMode: 'sessions' })
+  }, [])
 
   /** Create a real chat for a Workspaces "New chat" action without leaving `/workspaces`. The
    *  optimistic listed row resolves immediately so Workspaces can file it + write its goal

@@ -45,12 +45,9 @@ import {
   subZonePosition
 } from '@/components/pane-shell/tree/renderer/drag-session'
 import {
-  $layoutTree,
-  $treeDragging,
-  closeTreePane,
+  defaultTreeStore,
   type DropHint,
-  noteActiveTreeGroup,
-  revealTreePane,
+  type PaneTreeStore,
   SESSION_TILE_DRAG
 } from '@/components/pane-shell/tree/store'
 import type { EngineZone, ZoneRect } from '@/components/pane-shell/tree/zones-engine'
@@ -143,9 +140,14 @@ export function startSessionDrag(
      * resolve one drop twice.
      */
     pins?: boolean
+    /** The tree instance this drag's live hover visuals (`$treeDragging`) and
+     *  reveal/close actions target. Defaults to the Chats instance for every
+     *  existing caller. */
+    paneTree?: PaneTreeStore
   }
 ) {
   const pins = opts?.pins !== false
+  const paneTree = opts?.paneTree ?? defaultTreeStore
   let zones: EngineZone[] = []
   let strips: StripSnapshot[] = []
   let surfaces: SurfaceSnapshot[] = []
@@ -204,10 +206,12 @@ export function startSessionDrag(
   startDragSession(e, {
     ghost: { label: sessionLabel(payload) },
     onTap: opts?.onTap,
+    paneTree,
 
     onEngage() {
-      zones = snapshotZones()
-      strips = snapshotStrips()
+      const layout = paneTree.$layoutTree.get()
+      zones = snapshotZones(layout)
+      strips = snapshotStrips(layout)
       surfaces = snapshotSurfaces()
       composers = queryAllVisible('[data-slot="composer-root"]').map(snapRect)
       zoneHost = new Map(zones.map(zone => [zone.id, tileZoneHost(zone.id)]))
@@ -238,7 +242,7 @@ export function startSessionDrag(
       source?.style.setProperty('opacity', '0.45')
       // The same sentinel the zone overlay + chat surfaces key off — the
       // whole drop language (sheets, pills, caret, link overlay) lights up.
-      $treeDragging.set(SESSION_TILE_DRAG)
+      paneTree.$treeDragging.set(SESSION_TILE_DRAG)
     },
 
     onEnd() {
@@ -360,15 +364,15 @@ export function startSessionDrag(
         // idempotent — e.g. persisted from an earlier run): a drop must never
         // feel dead, so front/unhide/un-dismiss it either way.
         const pane = `session-tile:${payload.id}`
-        revealTreePane(pane)
+        paneTree.revealTreePane(pane)
 
         // Pointerdown targeted the drag source. The new split is now the
         // user's chat target, even before a click inside its transcript.
-        const tree = $layoutTree.get()
+        const tree = paneTree.$layoutTree.get()
         const dropped = tree && $portalShell.get() && findGroupOfPane(tree, pane)
 
         if (dropped) {
-          noteActiveTreeGroup(dropped.id)
+          paneTree.noteActiveTreeGroup(dropped.id)
         }
 
         // Dragging MAIN's own tab out is a MOVE. A session lives in exactly one
@@ -381,7 +385,7 @@ export function startSessionDrag(
           const next = nextSessionTileForWorkspace()
 
           if (next && next !== payload.id) {
-            closeTreePane('workspace')
+            paneTree.closeTreePane('workspace')
           } else {
             requestFreshSession()
           }

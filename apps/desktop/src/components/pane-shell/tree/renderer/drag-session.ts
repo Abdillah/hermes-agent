@@ -35,16 +35,8 @@ import { ESCAPE_PRIORITY, pushEscapeLayer } from '@/lib/escape-layers'
 import { guardGuestPointers } from '@/lib/guest-pointer-guard'
 import { reorderCommitHaptic, reorderStepHaptic } from '@/lib/reorder'
 
-import { type DropPosition, findGroupOfPane } from '../model'
-import {
-  $dropHint,
-  $layoutTree,
-  $treeDragging,
-  type DropHint,
-  mergeTreeZones,
-  moveTreePanes,
-  reorderTreePanes
-} from '../store'
+import { collectGroups, type DropPosition, findGroupOfPane, type LayoutNode } from '../model'
+import { defaultTreeStore, type DropHint, type PaneTreeStore } from '../store'
 import { clearTabSelection, selectionFor } from '../tab-selection'
 import { type EngineZone, HighlightedZones, primaryZone, type ZoneRect } from '../zones-engine'
 
@@ -59,14 +51,20 @@ const DRAG_THRESHOLD_PX = 8
  *  ease into their nearest edge along the quadrant diagonals. */
 const CENTER_RADIUS = 0.62
 
-export function snapshotZones(): EngineZone[] {
+export function snapshotZones(tree?: LayoutNode | null): EngineZone[] {
   // Stable guest bodies carry group identity for focus/tooltip lookup, but
   // only the tree's placement owns the full zone (including its tab strip).
-  return [...document.querySelectorAll<HTMLElement>('[data-tree-group]:not([data-pane-host])')].map(el => {
-    const r = el.getBoundingClientRect()
+  // When a tree is supplied, restrict to its own groups so a second mounted
+  // instance's zones never become drop targets for this one.
+  const allowed = tree ? new Set(collectGroups(tree).map(group => group.id)) : null
 
-    return { id: el.dataset.treeGroup!, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
-  })
+  return [...document.querySelectorAll<HTMLElement>('[data-tree-group]:not([data-pane-host])')]
+    .filter(el => !allowed || allowed.has(el.dataset.treeGroup ?? ''))
+    .map(el => {
+      const r = el.getBoundingClientRect()
+
+      return { id: el.dataset.treeGroup!, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
+    })
 }
 
 /** Radial drop position within `rect`: inside the center ellipse = the center
@@ -145,16 +143,20 @@ export interface StripSnapshot {
   slots: StripSlot[]
 }
 
-export function snapshotStrips(): StripSnapshot[] {
-  return [...document.querySelectorAll<HTMLElement>('[data-zone-tabstrip]')].map(el => {
-    const r = el.getBoundingClientRect()
+export function snapshotStrips(tree?: LayoutNode | null): StripSnapshot[] {
+  const allowed = tree ? new Set(collectGroups(tree).map(group => group.id)) : null
 
-    return {
-      groupId: el.dataset.zoneTabstrip!,
-      rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-      slots: stripSlots(el)
-    }
-  })
+  return [...document.querySelectorAll<HTMLElement>('[data-zone-tabstrip]')]
+    .filter(el => !allowed || allowed.has(el.dataset.zoneTabstrip ?? ''))
+    .map(el => {
+      const r = el.getBoundingClientRect()
+
+      return {
+        groupId: el.dataset.zoneTabstrip!,
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+        slots: stripSlots(el)
+      }
+    })
 }
 
 export const rectContains = (rect: ZoneRect, x: number, y: number, pad = 0) =>
@@ -212,6 +214,10 @@ export interface DragSessionSpec {
    *  stay visibly "held" (a sidebar row, unlike a dimmed tab). See
    *  `@/lib/drag-ghost`. */
   ghost?: { label: string }
+  /** The tree instance whose `$dropHint`/`$treeDragging` this session's live
+   *  hover visuals publish to while the pointer moves. Defaults to the Chats
+   *  instance for every existing caller (`startPaneDrag`, `startSessionDrag`). */
+  paneTree?: PaneTreeStore
 }
 
 /** After an ENGAGED drag, the release still synthesizes a `click` on the
@@ -249,6 +255,7 @@ export function startDragSession(e: ReactPointerEvent<HTMLElement>, spec: DragSe
     return
   }
 
+  const { $dropHint: dropHint, $treeDragging: treeDragging } = spec.paneTree ?? defaultTreeStore
   const handle = e.currentTarget
   const { pointerId } = e
   const sx = e.clientX
@@ -274,12 +281,12 @@ export function startDragSession(e: ReactPointerEvent<HTMLElement>, spec: DragSe
   }
 
   const publishHint = (next: DropHint | null) => {
-    if (!sameHint($dropHint.get(), next)) {
-      if (next?.stack !== undefined && $dropHint.get()?.stack?.before !== next.stack.before) {
+    if (!sameHint(dropHint.get(), next)) {
+      if (next?.stack !== undefined && dropHint.get()?.stack?.before !== next.stack.before) {
         reorderStepHaptic()
       }
 
-      $dropHint.set(next)
+      dropHint.set(next)
     }
   }
 
@@ -383,15 +390,15 @@ export function startDragSession(e: ReactPointerEvent<HTMLElement>, spec: DragSe
       suppressDragClick(commit)
 
       if (commit) {
-        spec.onCommit($dropHint.get())
+        spec.onCommit(dropHint.get())
       }
     } else if (commit) {
       spec.onTap?.()
     }
 
     spec.onEnd?.()
-    $dropHint.set(null)
-    $treeDragging.set(null)
+    dropHint.set(null)
+    treeDragging.set(null)
   }
 
   const onUp = () => finish(true)
@@ -453,7 +460,12 @@ export function startPaneDrag(
   /** Multi-tab selection riding this drag (strip order, includes `paneId`).
    *  The whole block moves/reorders together; `paneId` stays the pressed tab
    *  (it fronts at the destination). */
-  selection?: readonly string[]
+  selection?: readonly string[],
+  /** The tree instance this drag's source/commit reads and writes, INCLUDING the
+   *  live $dropHint/$treeDragging published while the pointer moves (threaded into
+   *  startDragSession's spec below). Defaults to the Chats instance for every
+   *  existing caller. */
+  paneTree: PaneTreeStore = defaultTreeStore
 ) {
   if (e.button !== 0) {
     return
@@ -474,7 +486,7 @@ export function startPaneDrag(
   // which made a drop near the frame edge lose the neighbouring zone's sheet
   // (and light the ineligible zone instead).
   const sourceGroup = (() => {
-    const tree = $layoutTree.get()
+    const tree = paneTree.$layoutTree.get()
 
     return tree ? findGroupOfPane(tree, paneId) : null
   })()
@@ -505,9 +517,10 @@ export function startPaneDrag(
     // The layout never restructures mid-drag, so zone/strip rects are stable.
     // The drained source zone (nothing left to receive the block) is no target:
     // neither its body nor its tab strip can be a destination.
-    zones = snapshotZones().filter(zone => zone.id !== drainedSourceId)
-    strips = snapshotStrips().filter(strip => strip.groupId !== drainedSourceId)
-    $treeDragging.set(paneId)
+    const layout = paneTree.$layoutTree.get()
+    zones = snapshotZones(layout).filter(zone => zone.id !== drainedSourceId)
+    strips = snapshotStrips(layout).filter(strip => strip.groupId !== drainedSourceId)
+    paneTree.$treeDragging.set(paneId)
     markSource()
   }
 
@@ -533,6 +546,7 @@ export function startPaneDrag(
   startDragSession(e, {
     ghost: ghostLabel ? { label: ghostLabel } : undefined,
     onTap,
+    paneTree,
 
     onEngage(x, y) {
       if (reorder && withinStrip(x, y)) {
@@ -636,7 +650,7 @@ export function startPaneDrag(
         const toIndex = hint.stack.before ? others.indexOf(hint.stack.before) : others.length
 
         if (toIndex >= 0) {
-          reorderTreePanes(reorder.groupId, moving, toIndex)
+          paneTree.reorderTreePanes(reorder.groupId, moving, toIndex)
           reorderCommitHaptic()
           spendSelection()
         }
@@ -651,13 +665,13 @@ export function startPaneDrag(
 
         if (targets.length > 1) {
           // Shift-span: merge the highlighted zones, dropping the block across them.
-          mergeTreeZones([...targets], moving, hint?.groupId ?? null)
+          paneTree.mergeTreeZones([...targets], moving, hint?.groupId ?? null)
           spendSelection()
         } else if (hint?.groupId) {
           // strip = stack at the divider slot; center = join the stack;
           // an edge = split the zone and land there. The whole selection
           // rides — the pressed tab fronts at the destination.
-          moveTreePanes(
+          paneTree.moveTreePanes(
             moving,
             { groupId: hint.groupId, pos: hint.pos ?? 'center', before: hint.stack?.before },
             paneId

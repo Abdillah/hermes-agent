@@ -83,6 +83,10 @@ export function mergeSessionTile(previous: SessionTile, next: SessionTile, store
     merged.ownerRoute = next.ownerRoute
   }
 
+  if (next.openSurfaces !== undefined || previous.openSurfaces !== undefined) {
+    merged.openSurfaces = [...new Set([...(previous.openSurfaces ?? []), ...(next.openSurfaces ?? [])])]
+  }
+
   if (next.runtimeId !== undefined) {
     merged.runtimeId = next.runtimeId
   }

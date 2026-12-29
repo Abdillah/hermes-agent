@@ -41,19 +41,8 @@ import { usePortalShell } from '@/store/shell-variant'
 import { $layoutEditMode, $layoutEditRevealsHidden } from '../../edit-mode'
 import type { LayoutNode, SplitNode } from '../model'
 import { allPaneIds } from '../model'
-import {
-  $collapsedTreeSides,
-  $hiddenTreePanes,
-  $narrowViewport,
-  isCollapsePane,
-  paneRootSide,
-  persistTree,
-  presetSplitWeights,
-  setTreeGroupMinimized,
-  setTreeSplitWeights,
-  type TreeSide
-} from '../store'
-import { $routeCollapsedPanes } from '../store-route-collapse'
+import { type TreeSide } from '../store'
+import { usePaneTree } from '../store-context'
 
 import {
   allFixedAbsorberIndex,
@@ -137,21 +126,23 @@ export function TreeSplit({
   leftEdge?: boolean
   rightEdge?: boolean
 }) {
+  const paneTree = usePaneTree()
   const containerRef = useRef<HTMLDivElement>(null)
-  const panes = useContributions('panes')
-  const hiddenPanes = useStore($hiddenTreePanes)
-  const routeCollapsed = useStore($routeCollapsedPanes)
-  const narrow = useStore($narrowViewport)
+  const panes = useContributions(paneTree.paneArea)
+  const hiddenPanes = useStore(paneTree.$hiddenTreePanes)
+  const routeCollapsed = useStore(paneTree.$routeCollapsedPanes)
+  const narrow = useStore(paneTree.$narrowViewport)
   // Scoped to THIS subtree's panes: a sash drag writes size overrides on every
   // pointermove, but only the splits whose subtree actually resized should
   // re-render — not every split in the tree.
   const overrides = useSubtreeOverrides(useMemo(() => allPaneIds(node), [node]))
-  const editMode = useStore($layoutEditMode)
-  const revealsHidden = useStore($layoutEditRevealsHidden)
+  const globalEditMode = useStore($layoutEditMode)
+  const editMode = globalEditMode && paneTree.supportsLayoutEdit
+  const revealsHidden = useStore($layoutEditRevealsHidden) && paneTree.supportsLayoutEdit
   const horizontal = node.orientation === 'row'
   // A side toggle only changes the root row's tracks. Every other split reads an inert set,
   // so ⌘B/⌘J and the Chats icon do not re-render the whole tree.
-  const collapsedSides = useStore(rootRow && horizontal ? $collapsedTreeSides : noCollapsedSides)
+  const collapsedSides = useStore(rootRow && horizontal ? paneTree.$collapsedTreeSides : noCollapsedSides)
   // Classic keeps main's pointer-only seam; the redesign's is a focusable window splitter.
   const portal = usePortalShell()
   const axis = node.orientation
@@ -308,7 +299,7 @@ export function TreeSplit({
       // A tool panel (terminal / logs) may be dragged down to its collapsed
       // header — the generic 80px floor is not its floor. Below that the
       // release minimizes the zone instead of leaving a useless sliver.
-      const toolZone = allPaneIds(child).length > 0 && allPaneIds(child).every(isCollapsePane)
+      const toolZone = allPaneIds(child).length > 0 && allPaneIds(child).every(paneTree.isCollapsePane)
       const floor = toolZone ? COLLAPSED_ZONE_PX : MIN_PANE_PX
       const paneIds = zone ? shownPaneIds(zone, trackCtx) : []
 
@@ -471,7 +462,7 @@ export function TreeSplit({
       })
 
       if (weightsChanged) {
-        setTreeSplitWeights(node.id, weights)
+        paneTree.setTreeSplitWeights(node.id, weights)
       }
     }
 
@@ -485,7 +476,7 @@ export function TreeSplit({
       )?.collapseId
 
       if (collapsedSide) {
-        setTreeGroupMinimized(collapsedSide, true)
+        paneTree.setTreeGroupMinimized(collapsedSide, true)
       } else {
         commitPlan(plan)
       }
@@ -686,7 +677,7 @@ export function TreeSplit({
           window.removeEventListener('pointercancel', cleanup, true)
           window.removeEventListener('blur', cleanup)
           handle.removeEventListener('lostpointercapture', cleanup)
-          persistTree()
+          paneTree.persistTree()
         }
       }
 
@@ -760,7 +751,7 @@ export function TreeSplit({
       model.settlePlan(plan)
     }
 
-    persistTree()
+    paneTree.persistTree()
   }
 
   // Double-click a sash: every neighbor returns to its DEFAULT size.
@@ -791,7 +782,7 @@ export function TreeSplit({
         }
       }
 
-      const preset = presetSplitWeights(node.id, node.weights.length)
+      const preset = paneTree.presetSplitWeights(node.id, node.weights.length)
       const weights = preset ?? [...node.weights]
 
       const rect = container.getBoundingClientRect()
@@ -834,7 +825,7 @@ export function TreeSplit({
         }
       }
 
-      setTreeSplitWeights(node.id, !preset && !pinned ? weights.map(() => 1) : weights)
+      paneTree.setTreeSplitWeights(node.id, !preset && !pinned ? weights.map(() => 1) : weights)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -872,7 +863,7 @@ export function TreeSplit({
       return false
     }
 
-    const side = paneRootSide(allPaneIds(node.children[i])[0])
+    const side = paneTree.paneRootSide(allPaneIds(node.children[i])[0])
 
     return side !== null && collapsedSides.has(side)
   }

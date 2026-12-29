@@ -73,6 +73,7 @@ import {
   $sessionTileDelegateRevision,
   $sessionTiles,
   closeSessionTile,
+  DEFAULT_TILE_SURFACE,
   discardSessionTile,
   dropSessionState,
   patchSessionTile,
@@ -1413,10 +1414,17 @@ function SessionTileTabDescription({ storedSessionId }: { storedSessionId: strin
   return portal && !canonicalBotChat ? <PortalChatTabStatus storedSessionId={storedSessionId} /> : null
 }
 
-/** Keep pane contributions mirroring `$sessionTiles` (+ titles from
+/** The Chats surface's view over the shared `$sessionTiles` runtime: a tile held open ONLY by
+ *  another surface (e.g. Workspaces) must never register a `session-tile:` pane in Chats' area,
+ *  and conversely a tile open in both surfaces is one shared record with two independent panes. */
+const $chatSessionTiles = computed($sessionTiles, tiles =>
+  tiles.filter(tile => !tile.openSurfaces || tile.openSurfaces.length === 0 || tile.openSurfaces.includes(DEFAULT_TILE_SURFACE))
+)
+
+/** Keep pane contributions mirroring Chats' open session tiles (+ titles from
  *  `$sessions`). Tiles dock against main on the chosen edge, flex width. */
 export const watchSessionTiles = paneMirror<SessionTile>({
-  source: $sessionTiles,
+  source: $chatSessionTiles,
   // $projectTree: a tile whose session is older than the recents page resolves
   // its title through the tree, which loads after the tiles register.
   // $cronSessions/$messagingSessions: `tileStoredRow` reads every sidebar

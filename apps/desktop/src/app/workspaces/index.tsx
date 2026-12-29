@@ -1,24 +1,41 @@
 import './workspaces.css'
 
 import { useStore } from '@nanostores/react'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
 import { agentOwner, type SimplifiedAgent, useSimplifiedAgents } from '@/app/chat/sidebar/use-simplified-agents'
+import {
+  $workspaceChatTiles,
+  closeWorkspaceChatTile,
+  openWorkspaceChatTile,
+  WORKSPACE_ANCHOR_PANE
+} from '@/app/chat/workspace-chat-tile'
+import {
+  $workspaceRoomTiles,
+  clearWorkspaceRoomTiles,
+  closeWorkspaceRoomTile,
+  openWorkspaceRoomTile,
+  workspaceRoomPaneId
+} from '@/app/chat/workspace-room-tile'
 import type { WiringActions } from '@/app/contrib/types'
 import { WorkspacePageHeaderControl } from '@/app/contrib/workspace-page-header'
 import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
+import { setForegroundPaneTree } from '@/components/pane-shell/tree/foreground'
+import { findGroup, findGroupOfPane } from '@/components/pane-shell/tree/model'
+import { LayoutTreeRoot } from '@/components/pane-shell/tree/renderer'
+import { defaultTreeStore } from '@/components/pane-shell/tree/store'
+import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Tip } from '@/components/ui/tooltip'
 import { listAllProfileSessions, type SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { lazyView } from '@/lib/lazy-view'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { cn } from '@/lib/utils'
 import {
@@ -29,14 +46,13 @@ import {
 import { canonicalGroupRequest } from '@/plugins/hermes-bots/canonical-groups'
 import { CreateGroupChatDialog } from '@/plugins/hermes-bots/create-dialog'
 import { $lastRoster } from '@/plugins/hermes-bots/data'
-import { GroupChatWorkspace } from '@/plugins/hermes-bots/group-chat-view'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $activeConnectionId } from '@/store/connections'
 import { requestGatewayForAgent } from '@/store/gateway'
 import { $sidebarOpen } from '@/store/layout'
 import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import { $activeGatewayProfile } from '@/store/profile'
-import { $selectedStoredSessionId, $sessions, sessionPinId } from '@/store/session'
+import { $selectedStoredSessionId, $sessions, sessionOwnerRouteFromRow, sessionPinId } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 
 import type { WorkspacePickerAgent } from './add-member-dialog'
@@ -54,13 +70,14 @@ import {
   type WorkspaceWire,
   type WorkspaceWireMember
 } from './model'
+import { initWorkspacesPaneTree } from './pane-tree'
 import { connectionForInstallId, installIdForConnection } from './resolve'
 import { WorkspacesSidebar } from './sidebar'
 import { useWorkspacesCopy } from './workspaces-copy'
 
-// Code-split so preloading the Workspaces page never pulls the full chat/thread bundle
-// until a member chat is actually opened in the center pane.
-const PrimaryChatSurface = lazyView(async () => (await import('@/app/chat/primary-chat-view')).PrimaryChatSurface)
+// The Workspaces pane-tree instance is independent from Chats' default tree; initialise its root
+// zone + pane mirrors before this page mounts.
+initWorkspacesPaneTree()
 
 interface WorkspacesViewProps {
   actions: WiringActions
@@ -133,6 +150,10 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const currentSessionId = useStore($selectedStoredSessionId)
   const persistedWorkspace = useStore($portalWorkspaceSelected)
   const lastMembers = useStore($portalWorkspaceLastMember)
+  const workspaceTree = useStore(workspacesTreeStore.$layoutTree)
+  const activeWorkspaceGroupId = useStore(workspacesTreeStore.$activeTreeGroup)
+  const workspaceChatTiles = useStore($workspaceChatTiles)
+  const workspaceRoomTiles = useStore($workspaceRoomTiles)
   const widthClass = useStore($widthClass)
   const sidebarDocked = useStore($sidebarOpen)
   const openSheet = useStore($shellSheet)
@@ -166,9 +187,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   // Mirrors usePageSidebarOpen(): docked on wide, the page sheet on tablet, and beside the compact
   // rail sheet whenever the rail is showing.
   const panelOpen =
-    widthClass === 'wide'
-      ? sidebarDocked
-      : openSheet === 'page' || (widthClass === 'compact' && openSheet === 'nav')
+    widthClass === 'wide' ? sidebarDocked : openSheet === 'page' || (widthClass === 'compact' && openSheet === 'nav')
 
   const targets = useMemo(
     () =>
@@ -366,6 +385,51 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     [installIdFor, rooms]
   )
 
+  const focusWorkspacePane = useCallback((paneId: string) => {
+    const tree = workspacesTreeStore.$layoutTree.get()
+    const group = tree ? findGroupOfPane(tree, paneId) : null
+
+    // revealTreePane is the idempotent "show + front" primitive and commits
+    // only when the pane actually needs activating/restoring.
+    if (!group || group.minimized || group.active !== paneId) {
+      workspacesTreeStore.revealTreePane(paneId)
+    }
+
+    const nextTree = workspacesTreeStore.$layoutTree.get()
+    const nextGroup = nextTree ? findGroupOfPane(nextTree, paneId) : null
+
+    if (nextGroup) {
+      workspacesTreeStore.noteActiveTreeGroup(nextGroup.id)
+    }
+  }, [])
+
+  const openChatMember = useCallback(
+    (row: SessionInfo) => {
+      const ownerRoute = sessionOwnerRouteFromRow(row)
+      openWorkspaceChatTile(row.id, 'center', WORKSPACE_ANCHOR_PANE, {
+        ownerRoute,
+        workspaceMode: 'sessions'
+      })
+      focusWorkspacePane(`workspace-chat:${row.id}`)
+    },
+    [focusWorkspacePane]
+  )
+
+  const openRoomMember = useCallback(
+    (member: WorkspaceWireMember, room: GatewayGroupRoom | undefined, roomKey: string | undefined, title?: string) => {
+      const memberKey = workspaceMemberKey(member)
+      const resolvedKey = roomKey ?? (room ? bindGatewayGroupRoom(room) : undefined)
+
+      if (!resolvedKey) {
+        return
+      }
+
+      openWorkspaceRoomTile(memberKey, resolvedKey, title || room?.name || member.resource_id)
+      focusWorkspacePane(workspaceRoomPaneId(memberKey))
+    },
+    [focusWorkspacePane]
+  )
+
   const setGoalForChat = useCallback(
     async (authority: WorkspaceListTarget, workspace: WorkspaceWire, row: SessionInfo) => {
       const agent = agents.find(candidate => {
@@ -473,6 +537,9 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       resource_id: member.resource_id
     })
     clearSelectionIfMember(entry, member)
+    if (row) {
+      closeWorkspaceChatTile(row.id)
+    }
     await load()
   }
 
@@ -611,6 +678,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       resource_id: member.resource_id
     })
     clearSelectionIfMember(entry, member)
+    closeWorkspaceRoomTile(workspaceMemberKey(member))
     await load()
   }
 
@@ -651,12 +719,20 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const selectChat = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
     setCreating(false)
     rememberMember(entry, member)
+    const row = rowForChatMember(member)
+
+    if (row) {
+      openChatMember(row)
+    }
+
     dismissPanelSheet()
   }
 
   const selectRoom = (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => {
     setCreating(false)
-    rememberMember(entry, member, bindGatewayGroupRoom(room))
+    const roomKey = bindGatewayGroupRoom(room)
+    rememberMember(entry, member, roomKey)
+    openRoomMember(member, room, roomKey, room.name)
     dismissPanelSheet()
   }
 
@@ -683,6 +759,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
       await addChat(entry, row)
       rememberMember(entry, member)
+      openChatMember(row)
       dismissPanelSheet()
     } catch (error) {
       setErrors([error instanceof Error ? error.message : String(error)])
@@ -714,7 +791,9 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       }
 
       const member = await addRoom(entry, room)
-      rememberMember(entry, member, bindGatewayGroupRoom(room))
+      const roomKey = bindGatewayGroupRoom(room)
+      rememberMember(entry, member, roomKey)
+      openRoomMember(member, room, roomKey, room.name)
       dismissPanelSheet()
     } catch (error) {
       setErrors([error instanceof Error ? error.message : String(error)])
@@ -734,25 +813,216 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   }
 
   const selectedTarget = selectedEntry ? lastMembers[selectedEntry.key] : undefined
-  const selectedMember =
+  const activeWorkspacePaneId = useMemo(() => {
+    if (!workspaceTree) {
+      return null
+    }
+
+    const group =
+      (activeWorkspaceGroupId && findGroup(workspaceTree, activeWorkspaceGroupId)) ||
+      findGroupOfPane(workspaceTree, WORKSPACE_ANCHOR_PANE) ||
+      (workspaceTree.type === 'group' ? workspaceTree : null)
+
+    return group?.active ?? null
+  }, [activeWorkspaceGroupId, workspaceTree])
+
+  const memberByPane = useMemo(() => {
+    const map = new Map<string, WorkspaceWireMember>()
+
+    if (!selectedEntry) {
+      return map
+    }
+
+    for (const member of selectedEntry.workspace.members) {
+      if (member.kind === 'chat') {
+        const row = rowForChatMember(member)
+
+        if (row) {
+          map.set(`workspace-chat:${row.id}`, member)
+        }
+      } else {
+        map.set(workspaceRoomPaneId(workspaceMemberKey(member)), member)
+      }
+    }
+
+    return map
+  }, [rowForChatMember, selectedEntry])
+
+  const activeMember = activeWorkspacePaneId ? memberByPane.get(activeWorkspacePaneId) : undefined
+  const selectedMember = activeMember ?? null
+  const targetMember =
     selectedEntry && selectedTarget
       ? (selectedEntry.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
         null)
       : null
-  const centerChatRow = selectedMember?.kind === 'chat' ? rowForChatMember(selectedMember) : undefined
+  const activeChatRow = selectedMember?.kind === 'chat' ? rowForChatMember(selectedMember) : undefined
+  const openWorkspacePaneIds = useMemo(
+    () => [
+      ...workspaceChatTiles.map(tile => `workspace-chat:${tile.storedSessionId}`),
+      ...workspaceRoomTiles.map(tile => workspaceRoomPaneId(tile.key))
+    ],
+    [workspaceChatTiles, workspaceRoomTiles]
+  )
   const newRoomEntry = newRoomEntryKey ? (entries.find(entry => entry.key === newRoomEntryKey) ?? null) : null
 
-  // Keep the primary chat surface on the selected workspace chat without changing
-  // the `/workspaces` page route (the page's center pane shows it).
+  // Restore/open the remembered member for the selected workspace (or after a member click updates
+  // the remembered target), and focus its tab in the Workspaces pane tree.
   useEffect(() => {
-    if (creating || !centerChatRow) {
+    if (creating || loading || !selectedEntry) {
       return
     }
-    if (currentSessionId === centerChatRow.id) {
+
+    const target = lastMembers[selectedEntry.key]
+
+    if (!target) {
       return
     }
-    void actions.openWorkspaceChat(centerChatRow.id, centerChatRow)
-  }, [actions, centerChatRow, creating, currentSessionId])
+
+    const member = selectedEntry.workspace.members.find(candidate => workspaceMemberKey(candidate) === target.memberKey)
+
+    if (!member) {
+      return
+    }
+
+    if (member.kind === 'chat') {
+      const row = rowForChatMember(member)
+
+      if (row) {
+        openChatMember(row)
+      }
+
+      return
+    }
+
+    const room = roomForMember(member)
+    openRoomMember(member, room, target.roomKey, room?.name)
+  }, [creating, lastMembers, loading, openChatMember, openRoomMember, roomForMember, rowForChatMember, selectedEntry])
+
+  // Reconcile open Workspaces panes against the selected workspace's members: switching workspaces
+  // closes tabs belonging to the previous workspace, and removing a member closes its tab.
+  useEffect(() => {
+    if (!selectedEntry) {
+      return
+    }
+
+    const roomMemberKeys = new Set(
+      selectedEntry.workspace.members.filter(member => member.kind === 'room').map(member => workspaceMemberKey(member))
+    )
+
+    for (const tile of $workspaceRoomTiles.get()) {
+      if (!roomMemberKeys.has(tile.key)) {
+        closeWorkspaceRoomTile(tile.key)
+      }
+    }
+
+    for (const tile of $workspaceChatTiles.get()) {
+      const row = sessions.find(candidate => candidate.id === tile.storedSessionId)
+      const member = row
+        ? selectedEntry.workspace.members.find(
+            candidate =>
+              candidate.kind === 'chat' &&
+              candidate.resource_id === sessionPinId(row) &&
+              candidate.profile === (row.profile || 'default') &&
+              candidate.connection_id === installIdFor(row.connection_id)
+          )
+        : undefined
+
+      if (!member) {
+        closeWorkspaceChatTile(tile.storedSessionId)
+      }
+    }
+  }, [installIdFor, selectedEntry, sessions])
+
+  // Keep Chats' workspace-tile path in sync with the active Workspaces chat (Chats' action only
+  // claims/opens the Workspaces tile; it never mutates the Chats main conversation).
+  useEffect(() => {
+    if (creating || !activeChatRow) {
+      return
+    }
+
+    if (currentSessionId === activeChatRow.id) {
+      return
+    }
+
+    void actions.openWorkspaceChat(activeChatRow.id, activeChatRow)
+  }, [actions, activeChatRow, creating, currentSessionId])
+
+  // Mirror the active Workspaces tab back into the remembered member; clear it when the last tab
+  // is closed so a later remount does not reopen a tab the user explicitly dismissed.
+  const previousOpenPanesRef = useRef<ReadonlySet<string>>(new Set())
+
+  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- transition history: detects a pane leaving the open set
+  useEffect(() => {
+    const open = new Set(openWorkspacePaneIds)
+
+    if (!selectedEntry) {
+      previousOpenPanesRef.current = open
+
+      return
+    }
+
+    const workspaceKey = selectedEntry.key
+    const current = $portalWorkspaceLastMember.get()[workspaceKey]
+
+    if (activeMember) {
+      const memberKey = workspaceMemberKey(activeMember)
+      const roomTile =
+        activeMember.kind === 'room' ? $workspaceRoomTiles.get().find(tile => tile.key === memberKey) : undefined
+      const roomKey = roomTile?.roomKey
+
+      if (current?.memberKey !== memberKey || (roomKey && current.roomKey !== roomKey)) {
+        $portalWorkspaceLastMember.set({
+          ...$portalWorkspaceLastMember.get(),
+          [workspaceKey]: { memberKey, ...(roomKey ? { roomKey } : {}) }
+        })
+      }
+    } else if (current) {
+      const targetMember = selectedEntry.workspace.members.find(
+        member => workspaceMemberKey(member) === current.memberKey
+      )
+      const targetRow = targetMember?.kind === 'chat' ? rowForChatMember(targetMember) : undefined
+      const targetPaneId =
+        targetMember?.kind === 'room'
+          ? workspaceRoomPaneId(current.memberKey)
+          : targetRow
+            ? `workspace-chat:${targetRow.id}`
+            : null
+
+      if (targetPaneId && !open.has(targetPaneId) && previousOpenPanesRef.current.has(targetPaneId)) {
+        const next = { ...$portalWorkspaceLastMember.get() }
+        delete next[workspaceKey]
+        $portalWorkspaceLastMember.set(next)
+      }
+    }
+
+    previousOpenPanesRef.current = open
+  }, [activeMember, openWorkspacePaneIds, rowForChatMember, selectedEntry])
+
+  // Shell keyboard/global actions target the active Workspaces surface while it is mounted.
+  useEffect(() => {
+    setForegroundPaneTree(workspacesTreeStore)
+
+    return () => setForegroundPaneTree(defaultTreeStore)
+  }, [])
+
+  useEffect(() => {
+    if (selectedEntry) {
+      setForegroundPaneTree(workspacesTreeStore)
+    }
+  }, [openWorkspacePaneIds, selectedEntry])
+
+  // Unmounting the Workspaces surface releases every Workspaces-owned pane/session-tile claim so
+  // no orphan pane registration, pane closer, or session-tile surface claim survives.
+  useEffect(
+    () => () => {
+      for (const tile of $workspaceChatTiles.get()) {
+        closeWorkspaceChatTile(tile.storedSessionId)
+      }
+
+      clearWorkspaceRoomTiles()
+    },
+    []
+  )
 
   const saveGoal = async (entry: WorkspaceEntry, goal: string) => {
     await rpcFor(entry.authority, 'workspaces.update', { id: entry.workspace.id, goal })
@@ -773,6 +1043,12 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       await rpcFor(entry.authority, 'workspaces.delete', { id: entry.workspace.id })
       if (persistedWorkspace === entry.key) {
         $portalWorkspaceSelected.set(null)
+      }
+      if (selectedEntry?.key === entry.key) {
+        for (const tile of $workspaceChatTiles.get()) {
+          closeWorkspaceChatTile(tile.storedSessionId)
+        }
+        clearWorkspaceRoomTiles()
       }
       clearSelectedMember(entry.key)
       await load()
@@ -814,37 +1090,28 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     />
   )
 
+  const hasOpenWorkspacePanes = openWorkspacePaneIds.length > 0
+  const unavailableTarget =
+    Boolean(selectedEntry) &&
+    !selectedMember &&
+    Boolean(targetMember) &&
+    (targetMember?.kind === 'room' ? !selectedTarget?.roomKey : !rowForChatMember(targetMember!))
+
   if (creating) {
     center = <CreateWorkspaceForm copy={copy} onCancel={() => setCreating(false)} onCreate={createWorkspace} />
-  } else if (selectedMember?.kind === 'chat' && centerChatRow) {
+  } else if (selectedEntry && hasOpenWorkspacePanes) {
     center = (
-      <div className="workspaces-center" data-kind="chat">
-        <Suspense fallback={<p className="workspaces-status">…</p>}>
-          <PrimaryChatSurface actions={actions} />
-        </Suspense>
+      <div className="workspaces-center" data-kind="tabs">
+        <LayoutTreeRoot store={workspacesTreeStore} />
       </div>
     )
-  } else if (selectedMember?.kind === 'room' && selectedTarget?.roomKey) {
-    center = (
-      <div className="workspaces-center" data-kind="room">
-        <GroupChatWorkspace
-          group={selectedTarget.roomKey}
-          members={[]}
-          onBack={() => selectedEntry && clearSelectedMember(selectedEntry.key)}
-          origin="key"
-          visible
-        />
-      </div>
-    )
-  } else if (selectedMember) {
+  } else if (unavailableTarget) {
     center = <EmptyState className="workspaces-empty" description={copy.unavailableItem} title={copy.title} />
   } else if (loading && entries.length === 0 && !loaded) {
     center = <p className="workspaces-status">…</p>
   }
 
-  const centerEmbedsSurface =
-    (selectedMember?.kind === 'chat' && Boolean(centerChatRow)) ||
-    (selectedMember?.kind === 'room' && Boolean(selectedTarget?.roomKey))
+  const centerEmbedsSurface = !creating && !unavailableTarget && Boolean(selectedEntry) && hasOpenWorkspacePanes
 
   const sidebarNode = portal ? (
     <div className="contents" data-page-surface="">
@@ -885,93 +1152,90 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
   return (
     <>
-    <section
-      aria-label={copy.title}
-      className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
-    >
-      {portal && (
-        <WorkspacePageHeaderControl id="workspaces:page-actions">
-          <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
-            <WorkspacesPanelToggle open={panelOpen} />
-            <WorkspacesInspectorToggle
-              label={copy.details}
-              onToggle={() => setInspectorOpen(value => !value)}
-              open={inspectorOpen}
-            />
-          </div>
-        </WorkspacePageHeaderControl>
-      )}
-
-      {sidebarNode && !sidebarInSheet && sidebarNode}
-      {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
-
-      <div
-        className="workspaces-shell"
-        data-inspector-open={inspectorOpen ? '' : undefined}
-        data-portal={portal ? '' : undefined}
+      <section
+        aria-label={copy.title}
+        className={cn('workspaces-page flex h-full min-h-0 min-w-0 flex-col', !portal && 'gap-2 p-3')}
       >
-        {!portal && (
-          <div className="workspaces-classic-bar">
-            <select
-              aria-label={copy.title}
-              className="workspaces-select"
-              onChange={event => {
-                const entry = entries.find(candidate => candidate.key === event.target.value)
-                if (entry) {
-                  selectWorkspace(entry)
-                }
-              }}
-              value={selectedEntry?.key ?? ''}
-            >
-              {entries.map(entry => (
-                <option key={entry.key} value={entry.key}>
-                  {entry.workspace.name} · {entry.authority.deviceLabel}
-                </option>
-              ))}
-            </select>
-            <Button onClick={openCreate} variant="secondary">
-              <Codicon name="add" />
-              {copy.createTitle}
-            </Button>
-          </div>
+        {portal && (
+          <WorkspacePageHeaderControl id="workspaces:page-actions">
+            <div className="workspaces-page-header-actions" data-slot="workspaces-page-header-actions">
+              <WorkspacesPanelToggle open={panelOpen} />
+              <WorkspacesInspectorToggle
+                label={copy.details}
+                onToggle={() => setInspectorOpen(value => !value)}
+                open={inspectorOpen}
+              />
+            </div>
+          </WorkspacePageHeaderControl>
         )}
+
+        {sidebarNode && !sidebarInSheet && sidebarNode}
+        {sidebarNode && sidebarInSheet && createPortal(sidebarNode, document.body)}
 
         <div
-          className="workspaces-center-wrap"
-          data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}
+          className="workspaces-shell"
+          data-inspector-open={inspectorOpen ? '' : undefined}
+          data-portal={portal ? '' : undefined}
         >
-          {notice && (
-            <p className="workspaces-notice">
-              {notice} — {copy.takeoverDeferred}
-            </p>
+          {!portal && (
+            <div className="workspaces-classic-bar">
+              <select
+                aria-label={copy.title}
+                className="workspaces-select"
+                onChange={event => {
+                  const entry = entries.find(candidate => candidate.key === event.target.value)
+                  if (entry) {
+                    selectWorkspace(entry)
+                  }
+                }}
+                value={selectedEntry?.key ?? ''}
+              >
+                {entries.map(entry => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.workspace.name} · {entry.authority.deviceLabel}
+                  </option>
+                ))}
+              </select>
+              <Button onClick={openCreate} variant="secondary">
+                <Codicon name="add" />
+                {copy.createTitle}
+              </Button>
+            </div>
           )}
-          {center}
-        </div>
 
-        {selectedEntry && inspectorOpen && (
-          <div className="contents" data-page-surface={portal ? '' : undefined}>
-            <WorkspaceInspector
-              copy={copy}
-              entry={selectedEntry}
-              key={selectedEntry.key}
-              onDelete={() => deleteWorkspace(selectedEntry)}
-              onSaveGoal={goal => saveGoal(selectedEntry, goal)}
-            />
+          <div className="workspaces-center-wrap" data-page-surface={portal && !centerEmbedsSurface ? '' : undefined}>
+            {notice && (
+              <p className="workspaces-notice">
+                {notice} — {copy.takeoverDeferred}
+              </p>
+            )}
+            {center}
           </div>
-        )}
-      </div>
-    </section>
-    {newRoomEntry && (
-      <CreateGroupChatDialog
-        onClose={() => setNewRoomEntryKey(null)}
-        onCreated={(group, origin, created) => {
-          setNewRoomEntryKey(null)
-          void newGroupChat(newRoomEntry, group, origin, created)
-        }}
-        open
-        roster={roster}
-      />
-    )}
+
+          {selectedEntry && inspectorOpen && (
+            <div className="contents" data-page-surface={portal ? '' : undefined}>
+              <WorkspaceInspector
+                copy={copy}
+                entry={selectedEntry}
+                key={selectedEntry.key}
+                onDelete={() => deleteWorkspace(selectedEntry)}
+                onSaveGoal={goal => saveGoal(selectedEntry, goal)}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+      {newRoomEntry && (
+        <CreateGroupChatDialog
+          onClose={() => setNewRoomEntryKey(null)}
+          onCreated={(group, origin, created) => {
+            setNewRoomEntryKey(null)
+            void newGroupChat(newRoomEntry, group, origin, created)
+          }}
+          open
+          roster={roster}
+        />
+      )}
     </>
   )
 }

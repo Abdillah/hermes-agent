@@ -7,8 +7,12 @@ import { $capture } from '@/store/keybinds'
 export const $heldTabModifier = atom(false)
 
 /** One delayed observer; it never consumes or dispatches a key. */
-export function useTabKeyHints() {
+export function useTabKeyHints(enabled = true) {
   useEffect(() => {
+    if (!enabled || typeof window === 'undefined') {
+      return
+    }
+
     let timer: ReturnType<typeof setTimeout> | undefined
     let down = false
 
@@ -41,5 +45,5 @@ export function useTabKeyHints() {
       window.removeEventListener('keyup', sync, true)
       window.removeEventListener('blur', clear)
     }
-  }, [])
+  }, [enabled])
 }

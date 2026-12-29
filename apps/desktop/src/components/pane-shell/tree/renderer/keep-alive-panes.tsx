@@ -27,9 +27,7 @@ import {
   PaneVisibleContext,
   usePaneVisible
 } from '../../pane-visibility'
-import { $offscreenStartPanes } from '../parked-panes'
-import { $collapsedTreeSides, $treePaneEpochs, paneRootSide } from '../store'
-import { $routeCollapsedPanes } from '../store-route-collapse'
+import { usePaneTree } from '../store-context'
 
 import { paneChrome } from './track-model'
 
@@ -59,9 +57,10 @@ const PlacementContext = createContext<PlacePane | null>(null)
  * remounts nor DOM moves are safe for a native guest: even moveBefore destroys
  * an Electron webview's guest. Only its CSS anchor and contexts may change. */
 export function KeepAlivePanes({ children }: { children: ReactNode }) {
-  const panes = useContributions('panes')
-  const epochs = useStore($treePaneEpochs)
-  const offscreenStarts = useStore($offscreenStartPanes)
+  const tree = usePaneTree()
+  const panes = useContributions(tree.paneArea)
+  const epochs = useStore(tree.$treePaneEpochs)
+  const offscreenStarts = useStore(tree.$offscreenStartPanes)
   const [placements, setPlacements] = useState<Placements>(() => new Map())
 
   const place = useCallback<PlacePane>((id, placement) => {
@@ -227,16 +226,17 @@ export function KeepAlivePaneSlot({
   windowStart,
   windowEnd
 }: KeepAlivePaneSlotProps) {
+  const tree = usePaneTree()
   const place = useContext(PlacementContext)
-  const sides = useStore($collapsedTreeSides)
-  const editing = useStore($layoutEditMode)
-  const routeCollapsed = useStore($routeCollapsedPanes)
-  const side = paneRootSide(paneId)
+  const sides = useStore(tree.$collapsedTreeSides)
+  const globalEditing = useStore($layoutEditMode)
+  const editing = globalEditing && tree.supportsLayoutEdit
+  const routeCollapsed = useStore(tree.$routeCollapsedPanes)
+  const side = tree.paneRootSide(paneId)
 
   // A route-collapsed zone is display:none while its slot stays mounted, so its anchor is gone: the
   // live body must hide here, or it falls back to the window's corner over the page.
-  const shown =
-    visible && !routeCollapsed.has(paneId) && (overlay || editing || side === null || !sides.has(side))
+  const shown = visible && !routeCollapsed.has(paneId) && (overlay || editing || side === null || !sides.has(side))
 
   const id = useId()
   const anchor = `--pane-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`

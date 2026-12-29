@@ -6,9 +6,8 @@ import { $comboIndex } from '@/store/keybinds'
 
 import { $layoutEditMode } from '../edit-mode'
 
-import { $activeTreeGroup, $collapsedTreeSides, $hiddenTreePanes, $hoveredTreeGroup, $layoutTree } from './store'
+import { usePaneTree } from './store-context'
 import { $heldTabModifier } from './tab-key-hint-state'
-import { treeTabSlotTarget } from './tab-zone-target'
 
 /** Subscribe in the tiny lead, not the pane/transcript subtree. */
 export function TabKeyHint({ children, groupId, slot }: { children: ReactNode; groupId: string; slot: number }) {
@@ -23,16 +22,22 @@ export function TabKeyHint({ children, groupId, slot }: { children: ReactNode; g
 }
 
 function HeldTabKeyHint({ groupId, slot }: { groupId: string; slot: number }) {
-  useStore($activeTreeGroup)
-  useStore($hoveredTreeGroup)
-  useStore($layoutTree)
-  useStore($hiddenTreePanes)
-  useStore($collapsedTreeSides)
+  const paneTree = usePaneTree()
+
+  useStore(paneTree.$activeTreeGroup)
+  useStore(paneTree.$hoveredTreeGroup)
+  useStore(paneTree.$layoutTree)
+  useStore(paneTree.$hiddenTreePanes)
+  useStore(paneTree.$collapsedTreeSides)
   useStore($layoutEditMode)
   useStore($registryVersion)
   const bindings = useStore($comboIndex)
 
-  if (slot > 9 || bindings.get(`mod+${slot}`)?.[0] !== `view.tabSlot.${slot}` || treeTabSlotTarget()?.id !== groupId) {
+  if (
+    slot > 9 ||
+    bindings.get(`mod+${slot}`)?.[0] !== `view.tabSlot.${slot}` ||
+    paneTree.treeTabSlotTarget()?.id !== groupId
+  ) {
     return null
   }
 

@@ -49,7 +49,7 @@ import {
 import { gridIsTreeExpressible, gridToTree, type PanePlacementHint } from './grid-to-tree'
 import { allPaneIds } from './model'
 import { applyLayoutPreset, saveLayoutPresetTree } from './presets'
-import { $layoutTree } from './store'
+import { usePaneTree } from './store-context'
 
 export const $zoneEditorOpen = atom(false)
 
@@ -102,6 +102,7 @@ function resizerGeometry(resizer: GridResizer, zones: GridZone[]) {
 }
 
 export function ZoneEditor() {
+  const paneTree = usePaneTree()
   const { t } = useI18n()
   const open = useStore($zoneEditorOpen)
   const [model, setModel] = useState<GridLayout>(() => initPriorityGrid(3))
@@ -365,7 +366,7 @@ export function ZoneEditor() {
   }
 
   const save = () => {
-    const paneIds = allPaneIds($layoutTree.get() ?? { type: 'group', id: 'tmp', panes: [], active: '' })
+    const paneIds = allPaneIds(paneTree.$layoutTree.get() ?? { type: 'group', id: 'tmp', panes: [], active: '' })
     // Placement hints ride on the pane contributions (`data.placement`), so
     // zones are assigned by ROLE (main/left/right/bottom), not index order.
     const contributions = registry.getArea('panes')

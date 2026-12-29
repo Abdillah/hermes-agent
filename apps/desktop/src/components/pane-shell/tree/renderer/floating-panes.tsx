@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils'
 import { modeLayout } from '@/store/interface-mode'
 
 import { hiddenPaneProps, PaneLifecycleContext, PaneVisibleContext } from '../../pane-visibility'
-import { $hiddenTreePanes } from '../store'
+import { usePaneTree } from '../store-context'
 
 import {
   anchoredRect,
@@ -208,8 +208,9 @@ function FloatingPane({ pane }: { pane: Contribution }) {
 
 /** Every `placement: 'floating'` contribution, rendered above the tree. */
 export function FloatingPanes() {
-  const panes = useContributions('panes')
-  const hidden = useStore($hiddenTreePanes)
+  const paneTree = usePaneTree()
+  const panes = useContributions(paneTree.paneArea)
+  const hidden = useStore(paneTree.$hiddenTreePanes)
 
   const onboardingActive = useOnboardingChatActive()
 

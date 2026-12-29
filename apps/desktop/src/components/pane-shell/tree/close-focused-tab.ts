@@ -4,58 +4,48 @@ import { $layoutEditRevealsHidden } from '../edit-mode'
 import { $workspaceMode, $workspaceOwnerKey, workspaceScopeKey } from '../workspace-scope'
 
 import { focusedGuestGroupId } from './focused-guest'
+import { foregroundPaneTree } from './foreground'
 import { collectGroups, findGroup, type GroupNode } from './model'
 import { resolveDisplayedGroupPanes } from './renderer/strip-visibility'
-import {
-  $collapsedTreeSides,
-  $hiddenTreePanes,
-  $layoutTree,
-  $narrowViewport,
-  $panesWithCloser,
-  closeTabPane,
-  isHideOnlyPane,
-  tabTargetGroup,
-  treeSideOfPane
-} from './store'
-import { $routeCollapsedPanes } from './store-route-collapse'
+import type { PaneTreeStore } from './store'
 import { isTreeZoneVisible } from './tab-zone-target'
 
-const paneData = (paneId: string): { placement?: string; uncloseable?: boolean } | undefined =>
-  registry.getArea('panes').find(c => c.id === paneId)?.data as
+const paneData = (tree: PaneTreeStore, paneId: string): { placement?: string; uncloseable?: boolean } | undefined =>
+  registry.getArea(tree.paneArea).find(c => c.id === paneId)?.data as
     | { placement?: string; uncloseable?: boolean }
     | undefined
 
-function displayedForClose(group: { active?: string; panes: readonly string[] }) {
-  const registered = registry.getArea('panes')
+function displayedForClose(tree: PaneTreeStore, group: { active?: string; panes: readonly string[] }) {
+  const registered = registry.getArea(tree.paneArea)
 
   return resolveDisplayedGroupPanes(group, {
-    hiddenPanes: $hiddenTreePanes.get(),
+    hiddenPanes: tree.$hiddenTreePanes.get(),
     memoryKey: workspaceScopeKey($workspaceMode.get(), $workspaceOwnerKey.get()),
-    narrow: $narrowViewport.get(),
+    narrow: tree.$narrowViewport.get(),
     paneFor: id => registered.find(c => c.id === id),
-    revealsHidden: $layoutEditRevealsHidden.get(),
-    routeCollapsed: $routeCollapsedPanes.get()
+    revealsHidden: $layoutEditRevealsHidden.get() && tree.supportsLayoutEdit,
+    routeCollapsed: tree.$routeCollapsedPanes.get()
   })
 }
 
-function isCloseableFocusedTab(paneId: string): boolean {
-  if (!paneId || paneId === 'workspace' || isHideOnlyPane(paneId)) {
+function isCloseableFocusedTab(tree: PaneTreeStore, paneId: string): boolean {
+  if (!paneId || paneId === 'workspace' || tree.isHideOnlyPane(paneId)) {
     return false
   }
 
   // Any closeable pane closes; a pinned pane (`uncloseable: true`, e.g. Portal's
   // Overview) still closes via ⌘W when it owns a closer.
-  return !paneData(paneId)?.uncloseable || $panesWithCloser.get().has(paneId)
+  return !paneData(tree, paneId)?.uncloseable || tree.$panesWithCloser.get().has(paneId)
 }
 
 /** The zone hosting a keyboard-focused `<webview>` guest, if any: a ⌘W
  *  arriving now was typed INSIDE that page and must close its tab, not the
  *  zone the pointer happens to rest over (#163609, see focused-guest.ts). */
-function focusedGuestGroup(): GroupNode | null {
-  const tree = $layoutTree.get()
+function focusedGuestGroup(tree: PaneTreeStore): GroupNode | null {
+  const layout = tree.$layoutTree.get()
   const groupId = focusedGuestGroupId()
 
-  return tree && groupId ? findGroup(tree, groupId) : null
+  return layout && groupId ? findGroup(layout, groupId) : null
 }
 
 /** ⌘W target resolver — single owner across every pane zone (chat strips,
@@ -69,33 +59,33 @@ function focusedGuestGroup(): GroupNode | null {
  *  `closeWorkspaceTab` instead of falling through to close a previously-focused
  *  split pane. Standing left chrome (`hideOnly`: sessions / Bots) and hidden,
  *  collapsed, or minimized zones are skipped. */
-export function closeFocusedTreeTab(): boolean {
+export function closeFocusedTreeTab(tree: PaneTreeStore = foregroundPaneTree()): boolean {
   const eligible = (candidate: GroupNode) => {
-    const { activeId, shown } = displayedForClose(candidate)
+    const { activeId, shown } = displayedForClose(tree, candidate)
 
-    if (!isTreeZoneVisible(candidate, shown, activeId)) {
+    if (!isTreeZoneVisible(tree, candidate, shown, activeId)) {
       return false
     }
 
-    return activeId === 'workspace' || isCloseableFocusedTab(activeId)
+    return activeId === 'workspace' || isCloseableFocusedTab(tree, activeId)
   }
 
-  const guest = focusedGuestGroup()
-  const group = guest && eligible(guest) ? guest : tabTargetGroup(eligible)
+  const guest = focusedGuestGroup(tree)
+  const group = guest && eligible(guest) ? guest : tree.tabTargetGroup(eligible)
 
   if (!group) {
     return false
   }
 
-  const { activeId: active } = displayedForClose(group)
+  const { activeId: active } = displayedForClose(tree, group)
 
-  if (!isCloseableFocusedTab(active)) {
+  if (!isCloseableFocusedTab(tree, active)) {
     return false
   }
 
-  const side = treeSideOfPane(active)
-  const wasCollapsed = Boolean(side && $collapsedTreeSides.get().has(side))
-  closeTabPane(active)
+  const side = tree.treeSideOfPane(active)
+  const wasCollapsed = Boolean(side && tree.$collapsedTreeSides.get().has(side))
+  tree.closeTabPane(active)
 
   // A pane closer that also drives a side-collapse toggle (e.g. Files) can
   // collapse the entire column even when sibling tabs remain shown in the same
@@ -103,21 +93,21 @@ export function closeFocusedTreeTab(): boolean {
   // this close (never a user's pre-existing collapse in layout edit mode),
   // without calling `setTreeSideCollapsed(side, false)` (which would restore
   // dismissed panes).
-  if (side && !wasCollapsed && $collapsedTreeSides.get().has(side)) {
-    const hasRemainingOnSide = collectGroups($layoutTree.get()).some(candidate => {
+  if (side && !wasCollapsed && tree.$collapsedTreeSides.get().has(side)) {
+    const hasRemainingOnSide = collectGroups(tree.$layoutTree.get()).some(candidate => {
       if (candidate.minimized) {
         return false
       }
 
-      const { shown } = displayedForClose(candidate)
+      const { shown } = displayedForClose(tree, candidate)
 
-      return shown.some(id => id !== active && treeSideOfPane(id) === side)
+      return shown.some(id => id !== active && tree.treeSideOfPane(id) === side)
     })
 
     if (hasRemainingOnSide) {
-      const collapsed = new Set($collapsedTreeSides.get())
+      const collapsed = new Set(tree.$collapsedTreeSides.get())
       collapsed.delete(side)
-      $collapsedTreeSides.set(collapsed)
+      tree.$collapsedTreeSides.set(collapsed)
     }
   }
 

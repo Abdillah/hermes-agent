@@ -7,12 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WiringActions } from '@/app/contrib/types'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { $shellSheet } from '@/app/shell/shell-sheet'
+import { allPaneIds } from '@/components/pane-shell/tree/model'
+import { defaultTreeStore } from '@/components/pane-shell/tree/store'
+import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import type { SessionInfo } from '@/hermes'
 import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
 import { setSidebarOpen } from '@/store/layout'
 import { $portalWorkspaceLastMember, $portalWorkspaceSelected } from '@/store/portal-workspaces'
 import type * as SessionStore from '@/store/session'
+import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 
 import { WorkspacesView } from './index'
@@ -929,5 +933,37 @@ describe('WorkspacesView', () => {
     const panel = container.ownerDocument.querySelector('.page-sidebar-panel')
     expect(panel).not.toBeNull()
     expect(panel?.parentElement?.parentElement).toBe(container.ownerDocument.body)
+  })
+
+  it('opens multiple member chats and rooms as tabs in the Workspaces pane tree, isolated from Chats', async () => {
+    const { container } = renderPage()
+    const activeBefore = defaultTreeStore.$layoutTree.get()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+    fireEvent.click(await screen.findByRole('button', { name: 'Local Room' }))
+    await screen.findByTestId('workspace-room')
+
+    const tabs = [...container.querySelectorAll('[data-tree-tab]')].map(el => el.getAttribute('data-tree-tab'))
+    expect(tabs).toContain('workspace-chat:ses-1')
+    expect(tabs.some(id => id?.startsWith('workspace-room:'))).toBe(true)
+    expect(allPaneIds(workspacesTreeStore.$layoutTree.get()!)).toEqual(
+      expect.arrayContaining(['workspace-chat:ses-1', expect.stringMatching(/^workspace-room:/)])
+    )
+    expect(defaultTreeStore.$layoutTree.get()).toBe(activeBefore)
+  })
+
+  it('releases Workspaces-owned pane/session claims on unmount', async () => {
+    const { unmount } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+    expect($sessionTiles.get().find(tile => tile.storedSessionId === 'ses-1')?.openSurfaces).toContain('workspaces')
+
+    unmount()
+
+    expect($sessionTiles.get().some(tile => tile.openSurfaces?.includes('workspaces'))).toBe(false)
+    expect(allPaneIds(workspacesTreeStore.$layoutTree.get()!)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^workspace-(chat|room):/)])
+    )
   })
 })

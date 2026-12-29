@@ -17,7 +17,7 @@
  */
 
 import { backendScopeKey, LOCAL_CONNECTION_ID, registryBackendScopeKey } from '@hermes/shared'
-import { atom, computed } from 'nanostores'
+import { atom, computed, type ReadableAtom } from 'nanostores'
 
 import { ambientOwnerConnectionId, setSessionOwnerResolver } from '@/api/client'
 import { routeSessionId } from '@/app/routes'
@@ -125,7 +125,12 @@ import {
 } from './session-tile-identity'
 import { nextWorkspaceSession, orderTilesByTree } from './session-tile-order'
 import { flushSettledTranscriptTail } from './session-transcript-tail-flush'
-import { ackSessionWithOwnerHints, beginBotChatTurn, lightUnreadCompletion, rotateBotChatUnread } from './session-unread'
+import {
+  ackSessionWithOwnerHints,
+  beginBotChatTurn,
+  lightUnreadCompletion,
+  rotateBotChatUnread
+} from './session-unread'
 import { $sessionListSpansProfiles } from './shell-policy'
 import { $portalShell } from './shell-variant'
 import { migrateTranscriptTailsForProfile } from './transcript-tail-cache'
@@ -1161,6 +1166,15 @@ export interface SessionTile {
   ownerRoute?: SessionOwnerRoute
   /** Stable title for hidden relationship chats absent from the Sessions list. */
   workspaceTabTitle?: string
+  /** Surfaces (e.g. `'chats'`, `'workspaces'`) currently holding this tile open.
+   *  Runtime-only (never persisted — absent from `StoredTile`, so it always
+   *  starts fresh on reload). The underlying session/transcript/draft state is
+   *  deliberately SHARED across surfaces (one real conversation); only the
+   *  open/close lifecycle is refcounted here, so closing/evicting in one
+   *  surface never destroys a tile another surface still has open. Absent or
+   *  empty means the implicit single surface `'chats'` (every pre-existing
+   *  caller that never passes a surface). */
+  openSurfaces?: readonly string[]
 }
 
 export interface SessionTileWorkspaceScope {
@@ -1177,6 +1191,19 @@ export interface SessionTileWorkspaceScope {
 const TILES_KEY = 'hermes.desktop.sessionTiles.v2'
 const LEGACY_TILES_KEY = 'hermes.desktop.sessionTiles.v1'
 const BOTS_TILE_BUCKET = '__bots_workspace__'
+
+// Surface-scoped tile ownership (design/multi-instance-panetree.md M3): the
+// implicit surface every pre-existing caller means when it never passes one.
+// Keeping this as the default param value everywhere (rather than normalizing
+// `undefined` -> this constant at read time) is what makes every existing
+// Chats call site behave identically with zero changes.
+export const DEFAULT_TILE_SURFACE = 'chats'
+
+/** `tile.openSurfaces`, defaulting an absent/empty list to the implicit single
+ *  surface every pre-M3 tile effectively had. */
+function tileSurfaces(tile: SessionTile): readonly string[] {
+  return tile.openSurfaces && tile.openSurfaces.length > 0 ? tile.openSurfaces : [DEFAULT_TILE_SURFACE]
+}
 
 function loadTilesByProfile(): Record<string, StoredTile[]> {
   const byProfile: Record<string, StoredTile[]> = Object.create(null)
@@ -1276,32 +1303,66 @@ let visibleTileScope = tileScopeKey()
  *  warm cache forever — the retained-`$messages` leak of #77311. Parked tiles
  *  are unreferenced for eviction; the tile's resume path re-hydrates from the
  *  backend on unpark exactly as a cold mount does. */
-export const $parkedTileStoredIds = atom<ReadonlySet<string>>(new Set())
+interface ParkedZoneEntry {
+  ids: readonly string[]
+  surface: string
+}
 
-const parkedTilesByZone = new Map<string, readonly string[]>()
+const parkedTilesByZone = new Map<string, ParkedZoneEntry>()
+const $parkedTilesRevision = atom(0)
 
-/** Each pane zone reports its own parked session tiles; the atom is the union. */
-export function setZoneParkedTiles(zoneKey: string, storedSessionIds: readonly string[]): void {
+/** Each pane zone reports its own parked session tiles per SURFACE. A shared tile is
+ *  unreferenced only when EVERY surface currently holding it reports it parked — a Workspaces
+ *  pane parked behind another tab must never evict the transcript a visible Chats pane (or the
+ *  reverse) still shows. */
+export function setZoneParkedTiles(
+  zoneKey: string,
+  storedSessionIds: readonly string[],
+  surface: string = DEFAULT_TILE_SURFACE
+): void {
+  const key = `${surface}\u0000${zoneKey}`
+
   if (storedSessionIds.length === 0) {
-    parkedTilesByZone.delete(zoneKey)
+    parkedTilesByZone.delete(key)
   } else {
-    parkedTilesByZone.set(zoneKey, storedSessionIds)
+    parkedTilesByZone.set(key, { ids: storedSessionIds, surface })
   }
 
-  const next = new Set([...parkedTilesByZone.values()].flat())
-  const prev = $parkedTileStoredIds.get()
-
-  if (next.size === prev.size && [...next].every(id => prev.has(id))) {
-    return
-  }
-
-  $parkedTileStoredIds.set(next)
+  $parkedTilesRevision.set($parkedTilesRevision.get() + 1)
 }
 
 export const $sessionTiles = atom<SessionTile[]>(
   isSecondaryWindow() || isBrowserWindow()
     ? []
     : [...(tilesByProfile[visibleTileScope] ?? []), ...(tilesByProfile[BOTS_TILE_BUCKET] ?? [])]
+)
+
+export const $parkedTileStoredIds: ReadableAtom<ReadonlySet<string>> = computed(
+  [$sessionTiles, $parkedTilesRevision],
+  (tiles, _revision) => {
+    const parkedSurfaces = new Map<string, Set<string>>()
+
+    for (const entry of parkedTilesByZone.values()) {
+      for (const storedId of entry.ids) {
+        const surfaces = parkedSurfaces.get(storedId) ?? new Set<string>()
+        surfaces.add(entry.surface)
+        parkedSurfaces.set(storedId, surfaces)
+      }
+    }
+
+    const next = new Set<string>()
+
+    for (const tile of tiles) {
+      const surfaces = tileSurfaces(tile)
+      const parked = parkedSurfaces.get(tile.storedSessionId)
+
+      if (parked && surfaces.every(surface => parked.has(surface))) {
+        next.add(tile.storedSessionId)
+      }
+    }
+
+    return next
+  }
 )
 
 function persistTiles() {
@@ -1589,9 +1650,17 @@ export function knownOwnerForSession(sessionId: null | string | undefined, rows 
   return getRuntimeSessionOwner(sessionId) ?? durable
 }
 
-setSessionOwnerResolver(knownOwnerForSession, (id, profile) => lineageAliases(id, ownerLookupSessionRows().filter(
-  row => (!row.connection_id || row.connection_id === 'local') && normalizeProfileKey(row.profile) === profile && sessionMatchesStoredId(row, id)
-)))
+setSessionOwnerResolver(knownOwnerForSession, (id, profile) =>
+  lineageAliases(
+    id,
+    ownerLookupSessionRows().filter(
+      row =>
+        (!row.connection_id || row.connection_id === 'local') &&
+        normalizeProfileKey(row.profile) === profile &&
+        sessionMatchesStoredId(row, id)
+    )
+  )
+)
 
 /** The profile whose chat is on screen — the rail's scope.
  *
@@ -2054,7 +2123,12 @@ export interface SessionTileDelegate {
    *  `authoritativeSnapshot` forces a message-bearing gateway resume; `fresh` replaces a stalled one. */
   resumeTile(
     storedSessionId: string,
-    options?: { authoritativeSnapshot?: boolean; fresh?: boolean; refreshTranscript?: boolean; requireTranscript?: boolean }
+    options?: {
+      authoritativeSnapshot?: boolean
+      fresh?: boolean
+      refreshTranscript?: boolean
+      requireTranscript?: boolean
+    }
   ): Promise<string>
   /** On reconnect retire busy/awaiting through the cache, focused view and tiles
    *  together (#93059). False leaves the mirror downgrade to the caller. */
@@ -2115,7 +2189,8 @@ export function openSessionTile(
   dir: TileDock = 'right',
   anchor?: string,
   before?: null | string,
-  explicitScope?: SessionTileWorkspaceScope
+  explicitScope?: SessionTileWorkspaceScope,
+  surface: string = DEFAULT_TILE_SURFACE
 ) {
   if (!sessionOwnerOpenable(storedSessionId, explicitScope?.ownerRoute)) {
     return
@@ -2123,6 +2198,27 @@ export function openSessionTile(
 
   const tiles = $sessionTiles.get()
   const existing = tiles.find(t => t.storedSessionId === storedSessionId)
+
+  // Already open (any surface): just record this surface's claim on it. The
+  // underlying tile/session/transcript/draft is one shared record — only the
+  // open/close refcount is per-surface (see DEFAULT_TILE_SURFACE docs).
+  let addedSurface = false
+  if (existing && !tileSurfaces(existing).includes(surface)) {
+    saveTiles(
+      tiles.map(t =>
+        t.storedSessionId === storedSessionId ? { ...t, openSurfaces: [...tileSurfaces(t), surface] } : t
+      )
+    )
+    addedSurface = true
+  }
+
+  // A non-default surface opening an already-open tile (e.g. Workspaces
+  // claiming a session Chats already has as a tile) only records its surface
+  // claim and returns: the existing tile's placement belongs to the surface
+  // that opened it, and the new surface's pane mirror registers its own pane.
+  if (addedSurface && surface !== DEFAULT_TILE_SURFACE) {
+    return
+  }
 
   // No scope on an already-open tile is a MOVE (a split drag re-docking a tab),
   // not a re-scope: keep the workspace it lives in instead of re-bucketing it
@@ -2146,14 +2242,28 @@ export function openSessionTile(
   const aliases = lineageAliases(storedSessionId, $sessions.get())
   const tileOfLineage = tiles.some(t => aliases.includes(t.storedSessionId))
 
-  if (workspaceScope.workspaceMode === 'sessions' && aliases.includes($selectedStoredSessionId.get() ?? '')) {
+  // The "never open the session already loaded in MAIN as a tile" rules are
+  // Chats-surface rules. Another surface (Workspaces) owns its own canvas and
+  // may show the same session beside Chats main under M3's shared runtime.
+  if (
+    surface === DEFAULT_TILE_SURFACE &&
+    workspaceScope.workspaceMode === 'sessions' &&
+    aliases.includes($selectedStoredSessionId.get() ?? '')
+  ) {
     return
   }
 
   // Portal puts the workspace chat and its tiles on ONE canvas, so a Bot Chat MAIN already
   // shows must front its pane instead of opening beside it as a second copy (except an unscoped
   // anchored workspace drop, where session-drag vacates main once the destination tile exists).
-  if (portalMainCopyIsOpen(aliases, tileOfLineage, { anchor, rememberedBot: Boolean(rememberedBotScope), storedSessionId })) {
+  if (
+    surface === DEFAULT_TILE_SURFACE &&
+    portalMainCopyIsOpen(aliases, tileOfLineage, {
+      anchor,
+      rememberedBot: Boolean(rememberedBotScope),
+      storedSessionId
+    })
+  ) {
     frontMainIfSelected(storedSessionId)
 
     return
@@ -2178,6 +2288,7 @@ export function openSessionTile(
         // draft runtime is otherwise orphan-reaped the moment the pruner
         // closes the unpinned socket (the resume/reclaim flicker loop,
         // #93892 shape).
+        openSurfaces: [surface],
         ownerProfile: workspaceScope.ownerProfile,
         ownerRoute: workspaceScope.ownerRoute,
         storedSessionId,
@@ -2254,10 +2365,7 @@ export function focusOpenSession(
   // sidebar highlight come home. Portal shares the workspace chat and its tiles on ONE canvas,
   // so a Bot Chat MAIN shows is open too — fronting it stops a second copy from opening.
   // Classic never claims main for Bot scopes: there a Bot tab must stay mintable.
-  if (
-    (workspaceScope.workspaceMode === 'sessions' || $portalShell.get()) &&
-    frontMainIfSelected(storedSessionId)
-  ) {
+  if ((workspaceScope.workspaceMode === 'sessions' || $portalShell.get()) && frontMainIfSelected(storedSessionId)) {
     return 'main'
   }
 
@@ -2408,10 +2516,29 @@ export function reuseBlankDraftTile(
 // a chat opened again by hand. A closed tile remembers its placement so it returns in place.
 bindClosedTabScope(() => visibleTileScope, $sessionTiles)
 
-export function closeSessionTile(storedSessionId: string) {
+export function closeSessionTile(storedSessionId: string, surface: string = DEFAULT_TILE_SURFACE) {
   const tile = $sessionTiles.get().find(t => t.storedSessionId === storedSessionId)
 
+  // Another surface still has this tile open: release only THIS surface's
+  // claim. The shared session/transcript/draft state, the tile's row in
+  // `$sessionTiles`, and its PANE in the other surface's tree are untouched —
+  // refcounted close is what keeps closing in one surface from destroying it
+  // for the other (design/multi-instance-panetree.md M3).
   if (tile) {
+    const remaining = tileSurfaces(tile).filter(s => s !== surface)
+
+    if (remaining.length > 0) {
+      saveTiles(
+        $sessionTiles.get().map(t => (t.storedSessionId === storedSessionId ? { ...t, openSurfaces: remaining } : t))
+      )
+
+      return
+    }
+  }
+
+  // ⌘⇧T's closed-tab stack belongs to the Chats surface only; a Workspaces
+  // pane closing must never read or push into Chats' layout/history.
+  if (tile && surface === DEFAULT_TILE_SURFACE) {
     const tree = $layoutTree.get()
     const paneId = `${TILE_PANE_PREFIX}${storedSessionId}`
     const group = tree ? findGroupOfPane(tree, paneId) : null

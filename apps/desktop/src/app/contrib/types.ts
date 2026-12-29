@@ -78,7 +78,7 @@ export interface WiringActions extends SidebarActions, ChatActions {
    *  Rendered surfaces subscribe to the active `$gateway` atom directly. */
   getGateway: () => ComponentProps<typeof ChatView>['gateway']
   openAgents: () => void
-  /** Resume a chat into the primary chat surface WITHOUT navigating (Workspaces center pane). */
+  /** Open a chat as a tab in the Workspaces pane tree WITHOUT navigating or touching Chats' main. */
   openWorkspaceChat: (sessionId: string, row?: SessionInfo) => Promise<void>
   openCommandCenterSection: (section: CommandCenterSection) => void
   requestGateway: GatewayRequester

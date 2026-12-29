@@ -9,14 +9,8 @@
 import type { ReadableAtom } from 'nanostores'
 import type { ReactElement, ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 
-import { setTreePaneParked, startTreePaneBody, startTreePaneOffscreen } from '@/components/pane-shell/tree/parked-panes'
 import type { TabActionsMenu } from '@/components/pane-shell/tree/renderer/track-model'
-import {
-  adoptContributedPanes,
-  registerPaneCloser,
-  removeTreePane,
-  treePanesWithPrefix
-} from '@/components/pane-shell/tree/store'
+import { defaultTreeStore, type PaneTreeStore } from '@/components/pane-shell/tree/store'
 import type { MenuKit } from '@/components/ui/actions-menu'
 import { registry } from '@/contrib/registry'
 import type { TileDock } from '@/store/session-states'
@@ -97,6 +91,10 @@ export interface PaneMirror<T> {
   /** Most retained tiles kept at once; the longest-retained is disposed
    *  first. Required with `retain`: every retained body costs memory. */
   retainLimit?: number
+  /** The pane-tree instance this mirror registers into (default/Chats when
+   *  omitted) — a Workspaces-scoped mirror passes its own isolated instance so
+   *  its panes land in that instance's registry area, never the default one. */
+  store?: PaneTreeStore
 }
 
 function sameDock(a: DockHint, b: DockHint) {
@@ -106,6 +104,16 @@ function sameDock(a: DockHint, b: DockHint) {
 /** Build a `watch*` fn: syncs once, then re-syncs on every source/also change.
  *  Module-level state lives in the returned closure, so call it once per app. */
 export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
+  const store = cfg.store ?? defaultTreeStore
+  const {
+    adoptContributedPanes,
+    registerPaneCloser,
+    removeTreePane,
+    setTreePaneParked,
+    startTreePaneBody,
+    startTreePaneOffscreen,
+    treePanesWithPrefix
+  } = store
   const registered = new Map<
     string,
     {
@@ -150,6 +158,7 @@ export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
     registered.get(key)?.dispose()
     registered.delete(key)
     parked.delete(key)
+    registerPaneCloser(paneId(key))
     setTreePaneParked(paneId(key), false)
     removeTreePane(paneId(key))
   }
@@ -187,7 +196,7 @@ export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
 
     const disposeRegistration = registry.register({
       id: paneId(key),
-      area: 'panes',
+      area: store.paneArea,
       title,
       data: {
         ...tabChrome(key),

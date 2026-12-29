@@ -30,8 +30,7 @@ import { useWindowControlsOverlap, windowControlsDragOverlap } from '../../geome
 import { $narrowOverlayPaneIds } from '../../narrow-overlay-state'
 import { NO_PANE_GROUP } from '../../pane-visibility'
 import { allPaneIds, findGroupOfPane, type LayoutNode } from '../model'
-import { $hiddenTreePanes, $layoutTree, $narrowViewport } from '../store'
-import { $routeCollapsedPanes } from '../store-route-collapse'
+import { usePaneTree } from '../store-context'
 
 import { KeepAlivePaneSlot, useStablePaneHosts } from './keep-alive-panes'
 import { fixedTrackSize, paneChrome, type TrackContext } from './track-model'
@@ -128,20 +127,21 @@ function EdgeStrips({ onEnter, sides }: { onEnter: (side: string) => void; sides
 }
 
 export function NarrowOverlays() {
+  const paneTree = usePaneTree()
   const titlebarHeight = useTitlebarHeight()
   // The redesign draws a revealed pane as a sheet on every host (app/shell/shell-sheet.ts): a visible
   // scrim that a tap dismisses, the panel starting under the band, sized by its sheet token.
   const portal = usePortalShell()
   const touchPointer = useStore($touchPointer)
   const edgeHoverReveal = useStore($edgeHoverReveal)
-  const narrow = useStore($narrowViewport)
+  const narrow = useStore(paneTree.$narrowViewport)
   const solo = useStore($chatOnboardingSolo)
-  const tree = useStore($layoutTree)
-  const panes = useContributions('panes')
+  const tree = useStore(paneTree.$layoutTree)
+  const panes = useContributions(paneTree.paneArea)
   const paneStates = useStore($paneStates)
   const stableHosts = useStablePaneHosts()
-  const hiddenPanes = useStore($hiddenTreePanes)
-  const routeCollapsed = useStore($routeCollapsedPanes)
+  const hiddenPanes = useStore(paneTree.$hiddenTreePanes)
+  const routeCollapsed = useStore(paneTree.$routeCollapsedPanes)
   const [reveal, setReveal] = useState<{ id: string; pinned: boolean } | null>(null)
 
   // A chat opened from this drawer is an explicit open intent: dismiss the
@@ -238,13 +238,13 @@ export function NarrowOverlays() {
       }
 
       // Open actions can unhide a pane and dispatch before React paints that change.
-      const currentTree = $layoutTree.get()
+      const currentTree = paneTree.$layoutTree.get()
 
       const match = panesRef.current.find(
         p =>
           paneChrome(p).collapsible &&
-          !$hiddenTreePanes.get().has(p.id) &&
-          !$routeCollapsedPanes.get().has(p.id) &&
+          !paneTree.$hiddenTreePanes.get().has(p.id) &&
+          !paneTree.$routeCollapsedPanes.get().has(p.id) &&
           currentTree &&
           findGroupOfPane(currentTree, p.id) &&
           (p.id === id || paneChrome(p).revealAliases?.includes(id))
@@ -265,7 +265,7 @@ export function NarrowOverlays() {
         if (mode === 'close') {
           // The browser host's titlebar Hide names the zone (its alias) while a
           // zone mate may be showing; native close names one pane, as on main.
-          const currentTree = $layoutTree.get()
+          const currentTree = paneTree.$layoutTree.get()
 
           const targetZone =
             currentTree && hostHas('narrowOverlayChrome') ? findGroupOfPane(currentTree, match.id) : null
@@ -293,7 +293,7 @@ export function NarrowOverlays() {
       window.removeEventListener(PANE_TOGGLE_REVEAL_EVENT, onToggle)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [narrow, solo])
+  }, [narrow, solo, paneTree.$hiddenTreePanes, paneTree.$layoutTree, paneTree.$routeCollapsedPanes])
 
   const sideOf = (c: Contribution) => (paneChrome(c).placement === 'left' ? 'left' : 'right')
   const revealed = reveal ? collapsibles.find(p => p.id === reveal.id) : undefined

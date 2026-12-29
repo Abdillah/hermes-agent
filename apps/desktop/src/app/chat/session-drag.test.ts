@@ -31,10 +31,20 @@ vi.mock('@/store/profile', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requestFreshSession: vi.fn()
 }))
-vi.mock('@/components/pane-shell/tree/store', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  closeTreePane: vi.fn()
-}))
+vi.mock('@/components/pane-shell/tree/store', async importOriginal => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const closeTreePane = vi.fn()
+
+  // `startSessionDrag` resolves tree actions off `opts.paneTree ?? defaultTreeStore`
+  // (design/multi-instance-panetree.md M3) rather than the flat named export, so
+  // the mock must replace `defaultTreeStore.closeTreePane` with the SAME spy the
+  // flat export below exposes.
+  return {
+    ...actual,
+    closeTreePane,
+    defaultTreeStore: { ...(actual.defaultTreeStore as object), closeTreePane }
+  }
+})
 vi.mock('./composer/focus', () => ({ requestComposerInsertRefs: vi.fn() }))
 vi.mock('@/store/projects', () => ({
   moveSessionToProject: vi.fn().mockResolvedValue(undefined),
