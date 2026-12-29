@@ -459,7 +459,12 @@ function MarkdownImageContent({
   const framed = Boolean(image.frameStyle)
 
   return (
-    <span className="relative my-2 block max-w-full" data-slot="aui_markdown-image" style={image.frameStyle}>
+    <span
+      className="relative my-2 block max-w-full"
+      data-slot="aui_markdown-image"
+      ref={image.containerRef}
+      style={image.frameStyle}
+    >
       {image.src ? (
         <ZoomableImage
           {...props}

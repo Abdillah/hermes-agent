@@ -108,7 +108,7 @@ export function ZoomableImage({
           ref={thumbnailRef}
           type="button"
         >
-          <img alt={alt ?? ''} className={className} src={src} {...props} />
+          <img alt={alt ?? ''} className={className} decoding="async" loading="lazy" src={src} {...props} />
         </button>
         {src && (
           <ImageActionButton className="group-hover/image:opacity-100" copy={copy} onClick={download} saving={saving} />

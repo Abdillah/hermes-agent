@@ -1551,7 +1551,9 @@ function LegacyGroupChatWorkspace({ group, members, onBack, visible = true }: Gr
                 <img
                   alt={img.name || 'attached image'}
                   className="max-h-40 max-w-60 rounded-md border border-(--ui-stroke-secondary) object-contain"
+                  decoding="async"
                   key={`${entryKey}:img:${imgIndex}`}
+                  loading="lazy"
                   src={img.data}
                   title={img.name || 'attached image'}
                 />

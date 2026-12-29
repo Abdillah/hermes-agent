@@ -9,10 +9,19 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useSessionView } from '@/app/chat/session-view'
 import { MediaPlaybackAttachment, OpenMediaFailedNote, useOpenMediaFile } from '@/components/chat/media-attachment'
 import { ZoomableImage } from '@/components/chat/zoomable-image'
+import { useNearViewport } from '@/hooks/use-near-viewport'
 import { isReadFileErrorResult } from '@/lib/desktop-fs'
 import { extractEmbeddedImages } from '@/lib/embedded-images'
 import { downscaleDataUrlForPreview, FALLBACK_PLACEHOLDER } from '@/lib/image-resize'
-import { deferNetworkPreview, gatewayMediaDataUrl, isBlockedRemoteFileMediaPath, isRemoteGateway, mediaKind, mediaName } from '@/lib/media'
+import {
+  deferNetworkPreview,
+  gatewayMediaDataUrl,
+  isBlockedRemoteFileMediaPath,
+  isRemoteGateway,
+  mediaKind,
+  mediaName
+} from '@/lib/media'
+import { scheduleMediaWork } from '@/lib/media-load-scheduler'
 
 import { DirectiveChip, hermesDirectiveFormatter, SessionRefChip, SlashChip } from './directive-text'
 import { unwrapReferenceValue } from './reference-kinds'
@@ -173,34 +182,60 @@ const DirectiveImage: FC<{ id: string; label: string }> = ({ id: refId, label })
   // (the whole point of the OS-drop preview path), so painting it is free of
   // the IPC read the path branch would issue.
   const isUrl = /^(?:https?|data|blob):/i.test(id)
+  const { near, priority, ref: containerRef, supported } = useNearViewport()
   // `src` is the bounded thumbnail painted inline; `zoomSrc` is the full-
   // resolution source the lightbox and download use. Keeping inline bounded is
   // what lets the in-flight bubble render an `@image:<path>` ref without the
   // multi-image paint freeze the 512px cap exists to prevent (#93204).
-  const [src, setSrc] = useState<string | null>(isUrl ? id : null)
-  const [zoomSrc, setZoomSrc] = useState<string | null>(isUrl ? id : null)
+  const [src, setSrc] = useState<string | null>(() => (isUrl && !supported ? id : null))
+  const [zoomSrc, setZoomSrc] = useState<string | null>(() => (isUrl && !supported ? id : null))
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    if (isUrl || !id || deferRead) {
+    if (!id || deferRead || !near) {
       return
+    }
+
+    if (isUrl) {
+      if (!supported) {
+        return
+      }
+
+      let alive = true
+      const request = scheduleMediaWork(() => id, priority)
+
+      void request.promise.then(src => {
+        if (!alive || src === null) {
+          return
+        }
+
+        setZoomSrc(src)
+        setSrc(src)
+      })
+
+      return () => {
+        alive = false
+        request.cancel()
+      }
     }
 
     let alive = true
 
     // Remote gateway: the image lives on the gateway's disk, not ours — fetch
     // it over the authenticated API. Local: read it straight off this disk.
-    const load =
+    const load = () =>
       window.hermesDesktop && isRemoteGateway()
         ? gatewayMediaDataUrl(id)
         : window.hermesDesktop?.readFileDataUrl(id, 'automatic')
+    const request = supported ? scheduleMediaWork(load, priority) : null
 
-    void Promise.resolve(load)
-      .then(async url => {
-        if (!alive) {
+    void (request ? request.promise : Promise.resolve(load()))
+      .then(async raw => {
+        if (!alive || raw === null) {
           return
         }
 
+        const url = raw
         // An unreadable file (moved, pruned, out of reach) falls back to the
         // chip rather than leaving the placeholder pulsing forever.
         if (isReadFileErrorResult(url) || !url) {
@@ -225,8 +260,9 @@ const DirectiveImage: FC<{ id: string; label: string }> = ({ id: refId, label })
 
     return () => {
       alive = false
+      request?.cancel()
     }
-  }, [deferRead, id, isUrl])
+  }, [deferRead, id, isUrl, near, priority, supported])
 
   if (failed || deferRead) {
     // The thumbnail's stand-in: an image ref's path is usually a gateway cache path, so name the file.
@@ -238,6 +274,7 @@ const DirectiveImage: FC<{ id: string; label: string }> = ({ id: refId, label })
       <span
         aria-hidden
         className="inline-block size-12 shrink-0 animate-pulse rounded-md bg-[color-mix(in_srgb,currentColor_8%,transparent)]"
+        ref={containerRef}
       />
     )
   }

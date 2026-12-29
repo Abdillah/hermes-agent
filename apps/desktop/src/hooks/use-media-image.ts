@@ -3,6 +3,7 @@ import { createContext, type CSSProperties, use, useEffect, useLayoutEffect, use
 
 import { useComposerScope } from '@/app/chat/composer/scope'
 import { useSessionView } from '@/app/chat/session-view'
+import { useNearViewport } from '@/hooks/use-near-viewport'
 import {
   gatewayImageProxyDataUrl,
   getMediaImageDimensions,
@@ -14,6 +15,7 @@ import {
   rememberMediaImageFailure,
   resolveMediaDisplaySrc
 } from '@/lib/media'
+import { scheduleMediaWork } from '@/lib/media-load-scheduler'
 import { $connection } from '@/store/session'
 
 // Only committed reservations cross a renderer-id replacement. The incoming
@@ -54,6 +56,7 @@ export function useMediaImage(
 
   const key = mediaImageKey(path, connection, owner, sessionId)
   const ownerKey = mediaImageKey('', connection, owner, sessionId)
+  const { near, priority, ref: containerRef, supported } = useNearViewport()
 
   const frames = use(ImageFramesContext)
   const bubble = use(ImageBubbleContext)
@@ -77,7 +80,7 @@ export function useMediaImage(
               aspectRatio: ratio,
               width: `min(calc(var(--image-preview-height) * ${ratio}), var(--image-preview-max-width), 100%${dimensions ? `, ${dimensions.width}px` : ''})`
             } satisfies CSSProperties)),
-      src: path && isInlineMediaSrc(path) ? path : '',
+      src: '',
       loaded: false,
       failed: false
     }
@@ -145,32 +148,63 @@ export function useMediaImage(
   }
 
   useEffect(() => {
+    if (!path || (supported && !near)) {
+      return
+    }
+
     let cancelled = false
 
-    if (path && !isInlineMediaSrc(path)) {
-      void resolveMediaDisplaySrc(path, owner, sessionId).then(
-        src => {
-          if (!cancelled) {
-            if (!src) {
-              rememberMediaImageFailure(key)
-            }
+    if (isInlineMediaSrc(path)) {
+      if (!supported) {
+        return
+      }
 
-            setState(current => (current.key === key ? { ...current, src, failed: !src } : current))
-          }
-        },
-        () => {
-          if (!cancelled) {
-            rememberMediaImageFailure(key)
-            setState(current => (current.key === key ? { ...current, failed: true } : current))
-          }
+      const request = scheduleMediaWork(() => path, priority)
+      void request.promise.then(src => {
+        if (!cancelled && src !== null) {
+          setState(current => (current.key === key ? { ...current, src } : current))
         }
-      )
+      })
+
+      return () => {
+        cancelled = true
+        request.cancel()
+      }
     }
+
+    const request = supported ? scheduleMediaWork(() => resolveMediaDisplaySrc(path, owner, sessionId), priority) : null
+    const load = request ? request.promise : Promise.resolve(resolveMediaDisplaySrc(path, owner, sessionId))
+
+    void load.then(
+      src => {
+        if (cancelled || src === null) {
+          return
+        }
+
+        if (!src) {
+          rememberMediaImageFailure(key)
+        }
+
+        setState(current => (current.key === key ? { ...current, src, failed: !src } : current))
+      },
+      () => {
+        if (!cancelled) {
+          rememberMediaImageFailure(key)
+          setState(current => (current.key === key ? { ...current, failed: true } : current))
+        }
+      }
+    )
 
     return () => {
       cancelled = true
+      request?.cancel()
     }
-  }, [key, path, owner, sessionId])
+  }, [key, near, owner, path, priority, sessionId, supported])
+
+  // Inline URLs are revealed only when the frame is near the viewport; a
+  // queued path read sets `state.src` when it finishes. Either way an offscreen
+  // row never hands a decode-heavy source to Chromium during another row's scroll.
+  const src = state.src || (!supported && near && path && isInlineMediaSrc(path) ? path : '')
 
   const onLoad = (image: HTMLImageElement) => {
     rememberMediaImageDimensions(key, image.naturalWidth, image.naturalHeight)
@@ -185,7 +219,9 @@ export function useMediaImage(
 
   return {
     ...state,
+    containerRef,
     onLoad,
-    onError
+    onError,
+    src
   }
 }

@@ -125,6 +125,7 @@ export const GeneratedImage: FC<{ aspectRatio?: string; result?: unknown }> = ({
         aria-live={pending ? 'polite' : undefined}
         className="group/image relative block max-w-full overflow-hidden rounded-2xl"
         data-slot="aui_generated-image"
+        ref={media.containerRef}
         role={pending ? 'status' : undefined}
         style={media.frameStyle}
       >
@@ -149,7 +150,9 @@ export const GeneratedImage: FC<{ aspectRatio?: string; result?: unknown }> = ({
                 'absolute inset-0 size-full object-contain opacity-0 transition-opacity duration-500 ease-out',
                 loaded && 'opacity-100'
               )}
+              decoding="async"
               draggable={false}
+              loading="lazy"
               onError={media.onError}
               onLoad={event => media.onLoad(event.currentTarget)}
               src={src}
