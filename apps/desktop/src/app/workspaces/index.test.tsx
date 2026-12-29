@@ -23,6 +23,8 @@ import type * as SessionStore from '@/store/session'
 import { $sessionTiles } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 
+import { $workspaceDrafts, completeWorkspaceDraft } from './draft-chat'
+
 import { WorkspacesView } from './index'
 
 provideZoneHeader(usePortalZoneHeader)
@@ -411,6 +413,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  $workspaceDrafts.set([])
   fake.reset()
   $shellSheet.set(null)
   $widthClass.set('wide')
@@ -424,7 +427,6 @@ afterEach(() => {
 
 function renderPage(overrides: Partial<WiringActions> = {}) {
   const actions = {
-    createWorkspaceChat: vi.fn(async () => null),
     openWorkspaceChat: vi.fn(async () => undefined),
     ...overrides
   } as unknown as WiringActions
@@ -647,21 +649,8 @@ describe('WorkspacesView', () => {
     expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(false)
   })
 
-  it('creates a new chat for the chosen agent and files it into the workspace with its goal snapshot', async () => {
-    const row = {
-      id: 'new-chat-1',
-      _lineage_root_id: 'new-chat-1',
-      profile: 'default',
-      connection_id: 'local',
-      title: '',
-      preview: '',
-      source: 'desktop',
-      started_at: 5,
-      message_count: 0
-    } as SessionInfo
-    const createWorkspaceChat = vi.fn(async () => row)
-    seeded.sessions.set([row, ...seeded.sessions.get()])
-    const { actions } = renderPage({ createWorkspaceChat })
+  it('opens an unsent draft for the chosen agent without creating a server session or membership', async () => {
+    renderPage()
     await screen.findByRole('button', { name: 'Launch research' })
 
     fireEvent.pointerDown(await screen.findByRole('button', { name: 'New chat' }), {
@@ -670,27 +659,35 @@ describe('WorkspacesView', () => {
     })
     fireEvent.click(await screen.findByRole('menuitem', { name: /Maia · This device/ }))
 
-    await waitFor(() =>
-      expect(createWorkspaceChat).toHaveBeenCalledWith(
-        expect.objectContaining({ connectionId: 'local', profile: 'default' })
-      )
-    )
-    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.add_member')).toBe(true))
-    const methods = fake.calls.map(call => call.method)
-    expect(methods.indexOf('workspaces.set_member_goal')).toBeLessThan(methods.indexOf('workspaces.add_member'))
-    const add = fake.calls.find(call => call.method === 'workspaces.add_member')!
-    expect(add.params).toMatchObject({
-      kind: 'chat',
-      connection_id: 'inst-local',
-      member_profile: 'default',
-      resource_id: 'new-chat-1'
+    await waitFor(() => expect($workspaceDrafts.get()).toHaveLength(1))
+    const draft = $workspaceDrafts.get()[0]!
+    expect(draft).toMatchObject({
+      status: 'draft',
+      owner: { connectionId: 'local', profile: 'default' },
+      memberConnectionId: 'inst-local',
+      memberProfile: 'default'
     })
-    await waitFor(() =>
-      expect(actions.openWorkspaceChat).toHaveBeenCalledWith(
-        'new-chat-1',
-        expect.objectContaining({ id: 'new-chat-1' })
+    expect(
+      fake.calls.some(
+        call =>
+          call.method === 'workspaces.add_member' ||
+          (call.method === 'workspaces.set_member_goal' && call.params.session_id === draft.id)
       )
-    )
+    ).toBe(false)
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+    expect(screen.queryByText(draft.id)).toBeNull()
+    expect($sessionTiles.get().find(tile => tile.storedSessionId === draft.id)).toMatchObject({
+      openSurfaces: ['workspaces'],
+      ownerRoute: { connectionId: 'local', profile: 'default' }
+    })
+
+    // A second New chat for the same agent reuses the untouched draft instead of minting another.
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'New chat' }), {
+      button: 0,
+      pointerType: 'mouse'
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Maia · This device/ }))
+    expect($workspaceDrafts.get()).toHaveLength(1)
   })
 
   it('resolves an existing unsent empty chat member from the workspaces session page', async () => {
@@ -774,23 +771,8 @@ describe('WorkspacesView', () => {
     expect(screen.queryByText('local-lineage-owner')).toBeNull()
   })
 
-  it('keeps a newly created empty chat resolved after a sidebar refresh drops it from $sessions', async () => {
-    const emptyChatId = 'local-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
-    const row = {
-      id: emptyChatId,
-      profile: 'default',
-      connection_id: 'local',
-      title: '',
-      preview: '',
-      source: 'gui',
-      started_at: 7,
-      message_count: 0
-    } as SessionInfo
-    const createWorkspaceChat = vi.fn(async () => {
-      seeded.sessions.set([row, ...seeded.sessions.get()])
-      return row
-    })
-    renderPage({ createWorkspaceChat })
+  it('promotes a filed draft to the real workspace member after the list refresh', async () => {
+    const { actions } = renderPage()
     await screen.findByRole('button', { name: 'Launch research' })
 
     fireEvent.pointerDown(await screen.findByRole('button', { name: 'New chat' }), {
@@ -798,36 +780,54 @@ describe('WorkspacesView', () => {
       pointerType: 'mouse'
     })
     fireEvent.click(await screen.findByRole('menuitem', { name: /Maia · This device/ }))
+    await waitFor(() => expect($workspaceDrafts.get()).toHaveLength(1))
+    const draft = $workspaceDrafts.get()[0]!
+    const row = {
+      id: 'stored-draft-1',
+      profile: 'default',
+      connection_id: 'local',
+      title: 'First message',
+      preview: 'First message',
+      source: 'tui',
+      started_at: 7,
+      message_count: 1
+    } as SessionInfo
+    const member = {
+      kind: 'chat' as const,
+      connection_id: 'inst-local',
+      profile: 'default',
+      resource_id: 'stored-draft-1',
+      added_at: 2
+    }
 
+    listAllProfileSessions.mockResolvedValue({ sessions: [row] })
+    fake.setLocal([
+      {
+        id: 'w_launch',
+        slug: 'launch',
+        name: 'Launch',
+        goal: 'Ship Friday',
+        archived: false,
+        created_at: 1,
+        members: [member]
+      }
+    ])
+    act(() => completeWorkspaceDraft(draft.id, { member, row, storedSessionId: 'stored-draft-1' }))
+
+    await waitFor(() => expect($workspaceDrafts.get()).toHaveLength(0))
+    expect(await screen.findByRole('button', { name: 'First message' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Untitled session' })).toBeNull()
+    expect($sessionTiles.get().some(tile => tile.storedSessionId === 'stored-draft-1')).toBe(true)
     await waitFor(() =>
-      expect(
-        fake.calls.some(call => call.method === 'workspaces.add_member' && call.params.resource_id === emptyChatId)
-      ).toBe(true)
+      expect(actions.openWorkspaceChat).toHaveBeenCalledWith(
+        'stored-draft-1',
+        expect.objectContaining({ id: 'stored-draft-1' })
+      )
     )
-    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
-
-    // A sidebar refresh lists only message_count >= 1 sessions, dropping the optimistic empty row.
-    act(() => seeded.sessions.set(seeded.sessions.get().filter(session => session.id !== emptyChatId)))
-
-    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
-    expect(screen.queryByText(emptyChatId)).toBeNull()
   })
 
-  it('launches a new chat for an agent chosen from the reused Chats picker', async () => {
-    const row = {
-      id: 'new-chat-2',
-      _lineage_root_id: 'new-chat-2',
-      profile: 'researcher',
-      connection_id: 'conn_homelab',
-      title: '',
-      preview: '',
-      source: 'desktop',
-      started_at: 6,
-      message_count: 0
-    } as SessionInfo
-    const createWorkspaceChat = vi.fn(async () => row)
-    seeded.sessions.set([row, ...seeded.sessions.get()])
-    renderPage({ createWorkspaceChat })
+  it('opens a draft for an agent chosen from the reused Chats picker on that agent owner', async () => {
+    renderPage()
     await screen.findByRole('button', { name: 'Launch research' })
 
     fireEvent.pointerDown(await screen.findByRole('button', { name: 'New chat' }), {
@@ -838,32 +838,26 @@ describe('WorkspacesView', () => {
     expect(screen.queryByRole('menuitem', { name: /Start blank chat/ })).toBeNull()
     fireEvent.click(await screen.findByRole('menuitem', { name: /Researcher · Homelab/ }))
 
-    await waitFor(() =>
-      expect(createWorkspaceChat).toHaveBeenCalledWith(
-        expect.objectContaining({ connectionId: 'conn_homelab', profile: 'researcher' })
+    await waitFor(() => expect($workspaceDrafts.get()).toHaveLength(1))
+    const draft = $workspaceDrafts.get()[0]!
+    expect(draft).toMatchObject({
+      status: 'draft',
+      owner: { connectionId: 'conn_homelab', profile: 'researcher' },
+      memberConnectionId: 'inst-homelab',
+      memberProfile: 'researcher'
+    })
+    expect(
+      fake.calls.some(
+        call =>
+          call.method === 'workspaces.add_member' ||
+          (call.method === 'workspaces.set_member_goal' && call.params.session_id === draft.id)
       )
-    )
-    await waitFor(() =>
-      expect(
-        fake.calls.some(
-          call =>
-            call.method === 'workspaces.set_member_goal' &&
-            call.connection === 'conn_homelab' &&
-            call.params.session_id === 'new-chat-2'
-        )
-      ).toBe(true)
-    )
-    await waitFor(() =>
-      expect(
-        fake.calls.some(
-          call =>
-            call.method === 'workspaces.add_member' &&
-            call.params.connection_id === 'inst-homelab' &&
-            call.params.member_profile === 'researcher' &&
-            call.params.resource_id === 'new-chat-2'
-        )
-      ).toBe(true)
-    )
+    ).toBe(false)
+    expect(await screen.findByRole('button', { name: 'Untitled session' })).toBeTruthy()
+    expect($sessionTiles.get().find(tile => tile.storedSessionId === draft.id)?.ownerRoute).toMatchObject({
+      connectionId: 'conn_homelab',
+      profile: 'researcher'
+    })
   })
 
   it('creates a new group chat from Workspaces and files the created room into the workspace', async () => {

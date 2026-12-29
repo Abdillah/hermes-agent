@@ -11,6 +11,15 @@ import { createClientSessionState } from '@/lib/chat-runtime'
 import { MAIN_COMPOSER_SCOPE } from './composer/scope'
 
 const requestGatewayMock = vi.hoisted(() => vi.fn())
+const draftMocks = vi.hoisted(() => ({
+  completeWorkspaceDraft: vi.fn(),
+  createWorkspaceDraftSession: vi.fn()
+}))
+
+vi.mock('@/app/workspaces/draft-chat', () => ({
+  completeWorkspaceDraft: draftMocks.completeWorkspaceDraft,
+  createWorkspaceDraftSession: draftMocks.createWorkspaceDraftSession
+}))
 
 const { $activeSessionId, $sessions, setSessions } = await import('@/store/session')
 const { $confirmRequest, settleConfirm } = await import('@/store/confirm')
@@ -547,5 +556,135 @@ describe('useSessionTileActions reloadFromMessage failed-submit rollback (#95745
     expect(rolledBack?.map(m => m.id)).toEqual(['u1', 'a1', 'u2', 'a2'])
     expect(rolledBack?.some(m => m.hidden)).toBe(false)
     expect($sessionStates.get()[RUNTIME_SESSION_ID]?.busy).toBe(false)
+  })
+})
+
+describe('workspace draft tile first send', () => {
+  const DRAFT_ID = '__workspace_draft__:test'
+  const createdRow = {
+    connection_id: 'local',
+    ended_at: null,
+    id: 'stored-workspace-new',
+    input_tokens: 0,
+    is_active: true,
+    last_active: 1,
+    message_count: 0,
+    model: null,
+    output_tokens: 0,
+    preview: 'hello from draft',
+    profile: 'default',
+    source: 'tui',
+    started_at: 1,
+    title: null,
+    tool_call_count: 0
+  }
+
+  beforeEach(() => {
+    draftMocks.createWorkspaceDraftSession.mockReset()
+    draftMocks.completeWorkspaceDraft.mockReset()
+    requestGatewayMock.mockReset()
+    $activeSessionId.set(null)
+    setSessions([])
+    $sessionStates.set({})
+    $sessionTiles.set([
+      {
+        openSurfaces: ['workspaces'],
+        storedSessionId: DRAFT_ID,
+        workspaceMode: 'sessions'
+      }
+    ])
+    setSessionTileDelegate({
+      archiveSession: vi.fn(async () => undefined),
+      branchSession: vi.fn(async () => undefined),
+      branchSessionAtMessage: vi.fn(async () => true),
+      deleteSession: vi.fn(async () => undefined),
+      executeSlash: vi.fn(async () => undefined),
+      interruptSession: vi.fn(async () => undefined),
+      resumeTile: vi.fn(async () => 'rt-unexpected'),
+      submitToSession: vi.fn(async () => ({ runtimeSessionId: 'rt-unexpected', storedSessionId: null })),
+      updateSession: vi.fn((runtimeId, updater, storedId) => {
+        const current = $sessionStates.get()[runtimeId] ?? createClientSessionState(storedId ?? null)
+        const next = updater(storedId ? { ...current, storedSessionId: storedId } : current)
+        $sessionStates.set({ ...$sessionStates.get(), [runtimeId]: next })
+
+        return next
+      })
+    })
+    requestGatewayMock.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'prompt.submit') {
+        return { admission_id: params?.submission_id, status: 'started' }
+      }
+
+      return {}
+    })
+  })
+
+  afterEach(() => {
+    $activeSessionId.set(null)
+    setSessions([])
+    $sessionStates.set({})
+    $sessionTiles.set([])
+    vi.restoreAllMocks()
+  })
+
+  it('creates the real session on first submit and rekeys the draft tile before sending the prompt', async () => {
+    draftMocks.createWorkspaceDraftSession.mockResolvedValue({
+      info: { cwd: '/work', model: 'model-a' },
+      member: {
+        connection_id: 'inst-local',
+        kind: 'chat',
+        profile: 'default',
+        resource_id: 'stored-workspace-new'
+      },
+      ownerRoute: null,
+      profile: 'default',
+      row: createdRow,
+      runtimeId: 'rt-workspace-new',
+      storedSessionId: 'stored-workspace-new'
+    })
+
+    const { result } = renderHook(() =>
+      useSessionTileActions({
+        requestGateway: requestGatewayMock,
+        runtimeId: '',
+        scope: MAIN_COMPOSER_SCOPE,
+        storedSessionId: DRAFT_ID
+      })
+    )
+
+    let accepted = false
+    await act(async () => {
+      accepted = await result.current.submitText('hello from draft')
+    })
+
+    expect(accepted).toBe(true)
+    expect(draftMocks.createWorkspaceDraftSession).toHaveBeenCalledTimes(1)
+    expect(draftMocks.createWorkspaceDraftSession.mock.calls[0]?.[0]).toBe(DRAFT_ID)
+    expect(draftMocks.createWorkspaceDraftSession.mock.calls[0]?.[1]).toBe('hello from draft')
+    expect(draftMocks.completeWorkspaceDraft).toHaveBeenCalledWith(DRAFT_ID, {
+      member: {
+        connection_id: 'inst-local',
+        kind: 'chat',
+        profile: 'default',
+        resource_id: 'stored-workspace-new'
+      },
+      row: createdRow,
+      storedSessionId: 'stored-workspace-new'
+    })
+    expect($sessionTiles.get().some(tile => tile.storedSessionId === DRAFT_ID)).toBe(false)
+    expect($sessionTiles.get().find(tile => tile.storedSessionId === 'stored-workspace-new')).toMatchObject({
+      openSurfaces: ['workspaces'],
+      runtimeId: 'rt-workspace-new'
+    })
+    expect(requestGatewayMock).toHaveBeenCalledWith(
+      'prompt.submit',
+      expect.objectContaining({ session_id: 'rt-workspace-new', text: 'hello from draft' }),
+      expect.anything()
+    )
+    expect($sessionStates.get()['rt-workspace-new']).toMatchObject({
+      storedSessionId: 'stored-workspace-new',
+      busy: true
+    })
+    expect($sessionStates.get()['rt-workspace-new']?.messages.some(message => message.role === 'user')).toBe(true)
   })
 })

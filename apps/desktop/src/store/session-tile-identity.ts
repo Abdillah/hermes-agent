@@ -5,6 +5,14 @@ import { TILE_PANE_PREFIX } from './session-focus'
 import { isSessionOwnerRoute, type SessionOwnerScope } from './session-request-router'
 import type { SessionTile } from './session-states'
 
+/** Synthetic tile ids for unsent Workspaces "New chat" drafts. Never sent to a backend or
+ *  persisted as a stored tile: the first submit replaces the id with the real session key. */
+export const WORKSPACE_DRAFT_PREFIX = '__workspace_draft__:'
+
+export function isWorkspaceDraftId(id: null | string | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(WORKSPACE_DRAFT_PREFIX)
+}
+
 export function ownerProfileKey(owner: SessionOwnerScope): string | undefined {
   if (isSessionOwnerRoute(owner)) {
     return normalizeProfileKey(owner.profile)
@@ -138,6 +146,7 @@ export function parseTileList(value: unknown): StoredTile[] {
   return Array.isArray(value)
     ? value
         .filter((t): t is SessionTile => Boolean(t && typeof (t as SessionTile).storedSessionId === 'string'))
+        .filter(t => !isWorkspaceDraftId(t.storedSessionId))
         .map(t => {
           const raw = t as SessionTile
 

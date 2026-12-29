@@ -985,7 +985,7 @@ export function useSessionTileDelegate({
           storedSessionId: storedSessionIdForRuntime(acceptedRuntimeId) ?? null
         }
       },
-      updateSession: (runtimeId, updater) => updateSessionState(runtimeId, updater)
+      updateSession: (runtimeId, updater, storedId) => updateSessionState(runtimeId, updater, storedId)
     }))
   }, [
     archiveSession,

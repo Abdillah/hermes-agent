@@ -13,6 +13,7 @@ import { isUndeliveredCorrectionRefusal } from '@hermes/shared'
 import { useCallback, useMemo, useRef } from 'react'
 
 import type { ClientSessionState, SessionRedirectResponse } from '@/app/types'
+import { completeWorkspaceDraft, createWorkspaceDraftSession } from '@/app/workspaces/draft-chat'
 import type { WorkspaceMode } from '@/contrib/types'
 import { useI18n } from '@/i18n'
 import { type ChatMessage, textPart } from '@/lib/chat-messages'
@@ -38,10 +39,12 @@ import {
   $sessionTiles,
   isSessionRemote,
   patchSessionTile,
+  rekeySessionTile,
   sessionTileDelegate,
   sessionTileOwnerRoute
 } from '@/store/session-states'
 import { broadcastSessionsChanged } from '@/store/session-sync'
+import { isWorkspaceDraftId } from '@/store/session-tile-identity'
 import { flushStreamDeltas } from '@/store/stream-delta-flush'
 import { clearSessionTodos } from '@/store/todos'
 import type { SessionInfo } from '@/types/hermes'
@@ -83,7 +86,8 @@ import {
   withSessionNotFoundResume
 } from '../session/hooks/use-prompt-actions/utils'
 import { bindAcceptedCorrection } from '../session/hooks/use-session-actions/optimistic-user-dedup'
-import { upsertOptimisticSession } from '../session/hooks/use-session-actions/utils'
+import { backgroundRuntimeOptions, runtimeOwner } from '../session/hooks/use-session-actions/runtime-owner'
+import { applyRuntimeInfo, upsertOptimisticSession } from '../session/hooks/use-session-actions/utils'
 
 import type { ComposerScope } from './composer/scope'
 
@@ -155,15 +159,36 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
   const { t } = useI18n()
   const copy = t.desktop
 
+  const draftProp = isWorkspaceDraftId(storedSessionId)
+  const routeToken = draftProp ? storedSessionId : runtimeId
   const runtimeIdRef = useRef(runtimeId)
-  runtimeIdRef.current = runtimeId
   const storedIdRef = useRef(storedSessionId)
-  storedIdRef.current = storedSessionId
+  const draftRef = useRef(draftProp)
+  const selectedStoredSessionIdRef = useRef<string | null>(draftProp ? null : storedSessionId)
+  const propStoredIdRef = useRef(storedSessionId)
+  const propRuntimeIdRef = useRef(runtimeId)
+
+  if (propStoredIdRef.current !== storedSessionId) {
+    propStoredIdRef.current = storedSessionId
+    storedIdRef.current = storedSessionId
+    draftRef.current = isWorkspaceDraftId(storedSessionId)
+    selectedStoredSessionIdRef.current = draftRef.current ? null : storedSessionId
+  }
+
+  if (propRuntimeIdRef.current !== runtimeId) {
+    propRuntimeIdRef.current = runtimeId
+    runtimeIdRef.current = runtimeId
+  }
+
   // A tile IS its session (see the comment on the useSubmitPrompt call below)
   // A tile owns one stable stored/runtime pair, so seed the shared ownership
-  // cache explicitly rather than relying on the primary route cache.
-  const runtimeIdByStoredSessionIdRef = useRef(new Map([[storedSessionId, runtimeId]]))
-  runtimeIdByStoredSessionIdRef.current.set(storedSessionId, runtimeId)
+  // cache explicitly rather than relying on the primary route cache. A draft
+  // gains its entry only when its first send creates the real session.
+  const runtimeIdByStoredSessionIdRef = useRef(new Map(draftProp ? [] : [[storedSessionId, runtimeId]]))
+
+  if (!draftProp && !draftRef.current) {
+    runtimeIdByStoredSessionIdRef.current.set(storedIdRef.current, runtimeIdRef.current)
+  }
 
   const bindRecoveredRuntime = useCallback((recoveredId: string) => {
     const storedId = storedIdRef.current
@@ -222,6 +247,10 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
   // row from the user's first message so the tab and sidebar name it right
   // away (see listTileSessionRow).
   const listTileSession = useCallback((preview: string) => {
+    if (draftRef.current) {
+      return
+    }
+
     const runtimeId = runtimeIdRef.current
     const state = $sessionStates.get()[runtimeId]
 
@@ -235,6 +264,49 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       workspaceMode: $sessionTiles.get().find(tile => tile.storedSessionId === storedIdRef.current)?.workspaceMode
     })
   }, [])
+
+  // The first send of a Workspaces draft creates its real backend session (and files it into
+  // the workspace) before prompt.submit. Later sends reuse the bound runtime.
+  const ensureDraftSession = useCallback(
+    async (preview: string | null = null): Promise<string | null> => {
+      const draftId = storedIdRef.current
+
+      if (!draftRef.current || !isWorkspaceDraftId(draftId)) {
+        return runtimeIdRef.current
+      }
+
+      const created = await createWorkspaceDraftSession(draftId, preview, requestGateway)
+
+      if (!created) {
+        return null
+      }
+
+      const runtimeInfo = applyRuntimeInfo(created.info, backgroundRuntimeOptions(created.ownerRoute, created.profile))
+      const owner = runtimeOwner(created.ownerRoute, created.profile)
+
+      sessionTileDelegate()?.updateSession(
+        created.runtimeId,
+        state => ({ ...state, ...(runtimeInfo ?? {}), owner: owner ?? state.owner }),
+        created.storedSessionId
+      )
+
+      draftRef.current = false
+      runtimeIdRef.current = created.runtimeId
+      storedIdRef.current = created.storedSessionId
+      selectedStoredSessionIdRef.current = created.storedSessionId
+      runtimeIdByStoredSessionIdRef.current.set(created.storedSessionId, created.runtimeId)
+      rekeySessionTile(draftId, created.storedSessionId, created.runtimeId)
+      patchSessionTile(created.storedSessionId, { error: undefined, runtimeId: created.runtimeId })
+      completeWorkspaceDraft(draftId, {
+        member: created.member,
+        row: created.row,
+        storedSessionId: created.storedSessionId
+      })
+
+      return created.runtimeId
+    },
+    [requestGateway]
+  )
 
   // Tile-side attachment staging: same upload rules as the primary submit
   // (skip synced/pathless, byte-upload files+images), against the tile scope.
@@ -310,21 +382,30 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
     activeSessionIdRef: runtimeIdRef,
     busyRef,
     copy,
-    createBackendSessionForSend: async () => runtimeIdRef.current,
-    getRoutedStoredSessionId: () => storedIdRef.current,
+    createBackendSessionForSend: async (preview, overrides) => {
+      if (draftRef.current) {
+        return ensureDraftSession(preview)
+      }
+
+      void overrides
+
+      return runtimeIdRef.current
+    },
+    getRoutedStoredSessionId: () => (draftRef.current ? null : storedIdRef.current),
     getRuntimeIdForStoredSession: storedId => (storedId === storedIdRef.current ? runtimeIdRef.current : null),
     // A tile IS its session — no route to abandon, so the create-abort guard's
     // token is a stable constant (the guard never trips for a tile).
-    getRouteToken: () => runtimeId,
+    getRouteToken: () => routeToken,
     onRuntimeRecovered: bindRecoveredRuntime,
     requestGateway: requestSessionGateway,
     runtimeIdByStoredSessionIdRef,
-    // Tile ids are always bound before this hook mounts, so routed recovery is
-    // unreachable here; keep the shared submit contract explicit.
+    // A stored tile resumes through the routed recovery above; an unsent draft
+    // has no stored session yet and creates on this same submit.
     resumeStoredSession: () => undefined,
-    selectedStoredSessionIdRef: storedIdRef,
+    selectedStoredSessionIdRef,
     syncAttachmentsForSubmit,
-    updateSessionState: (sessionId, updater) => sessionTileDelegate()!.updateSession(sessionId, updater),
+    updateSessionState: (sessionId, updater, storedSessionId) =>
+      sessionTileDelegate()!.updateSession(sessionId, updater, storedSessionId),
     scope: {
       removeAttachments: attachments => scope.attachments.removeOccurrences(attachments),
       patchAttachment: (expected, patch) => void scope.attachments.updateIfCurrent(expected, patch),
@@ -333,7 +414,9 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       // the primary view atoms must never see a tile turn.
       setAwaitingResponse: () => undefined,
       setBusy: () => undefined,
-      setMessages: () => undefined
+      setMessages: () => undefined,
+      // A draft has no runtime state clock until its create lands; never touch the main chat's.
+      setTurnStartedAt: () => undefined
     }
   })
 
@@ -362,6 +445,14 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
           return false
         }
 
+        if (draftRef.current) {
+          const created = await ensureDraftSession(visibleText)
+
+          if (!created) {
+            return false
+          }
+        }
+
         const accepted = await delegate.executeSlash(visibleText, runtimeIdRef.current, {
           ...options,
           attachments,
@@ -375,7 +466,14 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
 
       return await submitPromptText(rawText, options)
     },
-    [copy, listTileSession, scope.attachments.$attachments, submitPromptText, syncAttachmentsForSubmit]
+    [
+      copy,
+      ensureDraftSession,
+      listTileSession,
+      scope.attachments.$attachments,
+      submitPromptText,
+      syncAttachmentsForSubmit
+    ]
   )
 
   const cancelRun = useCallback(async (intent?: 'advance') => {

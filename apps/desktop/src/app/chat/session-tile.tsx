@@ -81,6 +81,7 @@ import {
   sessionTileDelegate,
   unbindTileRuntime
 } from '@/store/session-states'
+import { isWorkspaceDraftId } from '@/store/session-tile-identity'
 import { $portalShell, usePortalShell } from '@/store/shell-variant'
 import { $provisionalTileMessages, clearProvisionalTileMessages } from '@/store/tile-provisional-transcript'
 import type { SessionInfo } from '@/types/hermes'
@@ -604,6 +605,10 @@ function useTileResumeStallRecovery(
       attemptsRef.current = 0
     }
 
+    if (isWorkspaceDraftId(storedSessionId)) {
+      return
+    }
+
     if (runtimeId || error) {
       // Bound, or a reported failure whose Retry starts a fresh cycle.
       attemptsRef.current = 0
@@ -639,6 +644,7 @@ function useTileResumeStallRecovery(
 export function SessionTilePane({ primary = false, storedSessionId }: { primary?: boolean; storedSessionId: string }) {
   const { t } = useI18n()
   const portal = usePortalShell()
+  const draft = isWorkspaceDraftId(storedSessionId)
   const tiles = useStore($sessionTiles)
   const tile = tiles.find(t => t.storedSessionId === storedSessionId)
   const ownerRoute = tile?.ownerRoute
@@ -782,6 +788,10 @@ export function SessionTilePane({ primary = false, storedSessionId }: { primary?
   // Gating lives in shouldResumeSessionTile (unit-tested there).
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- legitimate non-atom ref write (see eslint rule comment)
   useEffect(() => {
+    if (draft) {
+      return
+    }
+
     // Retry (manual or the stall timer below) supersedes the attempt in flight.
     const fresh = retryRequest !== handledRetryRef.current
 
@@ -878,6 +888,7 @@ export function SessionTilePane({ primary = false, storedSessionId }: { primary?
   }, [
     canResume,
     delegateRevision,
+    draft,
     hasMessages,
     ownerRoute,
     retryRequest,
@@ -1001,7 +1012,13 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
 
     const probes = $sessionTiles
       .get()
-      .filter(tile => !tile.runtimeId && !tile.workspaceTabTitle && !tileStoredRow(tile.storedSessionId))
+      .filter(
+        tile =>
+          !isWorkspaceDraftId(tile.storedSessionId) &&
+          !tile.runtimeId &&
+          !tile.workspaceTabTitle &&
+          !tileStoredRow(tile.storedSessionId)
+      )
       .map(tile =>
         lookup(tile.storedSessionId, tile.ownerRoute)
           .then(result => {

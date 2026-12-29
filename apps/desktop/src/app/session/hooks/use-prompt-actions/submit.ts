@@ -129,6 +129,8 @@ export interface SubmitPromptDeps {
     setAwaitingResponse: (awaiting: boolean) => void
     setBusy: (busy: boolean) => void
     setMessages: (updater: (current: ChatMessage[]) => ChatMessage[]) => void
+    /** Per-surface turn-clock write; omitted = the main chat's global clock. */
+    setTurnStartedAt?: (next: number | null | ((current: number | null) => number | null)) => void
   }
 }
 
@@ -975,7 +977,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
         if (!sid) {
           if (targetIsCurrentView()) {
             scope.setMessages(current => [...current, buildUserMessage()])
-            setTurnStartedAt(enteredAt)
+            ;(scope.setTurnStartedAt ?? setTurnStartedAt)(enteredAt)
           }
           return
         }
@@ -1027,7 +1029,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
             scope.setMessages(current => current.filter(m => m.id !== optimisticId))
           }
 
-          setTurnStartedAt(clearOwnClock(enteredAt))
+          ;(scope.setTurnStartedAt ?? setTurnStartedAt)(clearOwnClock(enteredAt))
 
           return
         }

@@ -12,6 +12,7 @@
 import { computed } from 'nanostores'
 import { Component, type ReactNode } from 'react'
 
+import { discardWorkspaceDraft } from '@/app/workspaces/draft-chat'
 import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import {
   $sessionTiles,
@@ -62,6 +63,7 @@ export function openWorkspaceChatTile(
 /** Close a stored session's Workspaces tile. Only evicts the shared tile/transcript/draft once no
  *  surface (including Chats) still holds it open (M3). */
 export function closeWorkspaceChatTile(storedSessionId: string): void {
+  discardWorkspaceDraft(storedSessionId)
   closeSessionTile(storedSessionId, WORKSPACE_TILE_SURFACE)
 }
 

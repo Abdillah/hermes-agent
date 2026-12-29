@@ -114,6 +114,7 @@ import {
   sessionEventScopeFor
 } from './session-runtime-owners'
 import {
+  isWorkspaceDraftId,
   mergeSessionTile,
   ownerProfileKey,
   parseTileList,
@@ -1376,7 +1377,8 @@ function persistTiles() {
 }
 
 export function saveTiles(tiles: SessionTile[]) {
-  const stored = tiles.map(toStoredTile)
+  // Unsent Workspaces drafts are renderer-only; only a real session id persists.
+  const stored = tiles.filter(tile => !isWorkspaceDraftId(tile.storedSessionId)).map(toStoredTile)
   const sessionTiles = stored.filter(tile => tile.workspaceMode !== 'bots')
   const botTiles = stored.filter(tile => tile.workspaceMode === 'bots')
 
@@ -1397,7 +1399,7 @@ export function saveTiles(tiles: SessionTile[]) {
 }
 
 function saveTileBucket(bucket: string, tiles: SessionTile[]) {
-  const stored = tiles.map(toStoredTile)
+  const stored = tiles.filter(tile => !isWorkspaceDraftId(tile.storedSessionId)).map(toStoredTile)
 
   if (stored.length > 0) {
     tilesByProfile[bucket] = stored
@@ -2145,7 +2147,7 @@ export interface SessionTileDelegate {
   submitToSession(runtimeId: string, text: string): Promise<AcceptedSessionIdentity>
   /** THE session-state write path — routes through the wiring cache so the
    *  cache, the primary view (when active), and every tile mirror agree. */
-  updateSession(runtimeId: string, updater: StateUpdate): ClientSessionState
+  updateSession(runtimeId: string, updater: StateUpdate, storedId?: string | null): ClientSessionState
 }
 
 /** Exact identity a prompt was accepted into: live runtime id + durable stored id. */

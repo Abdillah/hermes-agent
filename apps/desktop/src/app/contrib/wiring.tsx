@@ -8,7 +8,6 @@
  * context; registered panes render `<WiredPane part="…"/>` to consume them.
  */
 
-import { randomUuid } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -47,7 +46,6 @@ import { $billingSettingsRequest } from '@/store/billing-block'
 import { $desktopBoot } from '@/store/boot'
 import { $activeConnectionId } from '@/store/connections'
 import { $cronReviewRequest, setCronFocusJobId } from '@/store/cron'
-import { requestGatewayForAgent } from '@/store/gateway'
 import { reconnectGateway } from '@/store/gateway-reconnect'
 import { $interfaceMode, $showsAdvancedChrome, shownInMode } from '@/store/interface-mode'
 import { $pinnedSessionIds, pinSession, restoreWorktree, unpinSession } from '@/store/layout'
@@ -60,10 +58,9 @@ import {
   $sessionListProfileScope,
   type AgentProfileRoute,
   ALL_PROFILES,
-  isLegacyNewChatProfile,
   normalizeProfileKey
 } from '@/store/profile'
-import { $startWorkSessionRequest, followActiveSessionCwd, resolveNewSessionCwd } from '@/store/projects'
+import { $startWorkSessionRequest, followActiveSessionCwd } from '@/store/projects'
 import { $backendRestartRequest, $routeRequest } from '@/store/recovery-requests'
 import {
   $activeSessionId,
@@ -154,12 +151,9 @@ import { usePreviewRouting } from '../session/hooks/use-preview-routing'
 import { usePromptActions } from '../session/hooks/use-prompt-actions'
 import { retryManualRouteResume, useRouteResume } from '../session/hooks/use-route-resume'
 import { useSessionActions } from '../session/hooks/use-session-actions'
-import { markSessionCreatedThisRun } from '../session/hooks/use-session-actions/created-this-run'
 import type { BranchTarget } from '../session/hooks/use-session-actions/options'
 import { transcriptRestScope } from '../session/hooks/use-session-actions/provisional-transcript'
 import { ambientResumeConnectionId } from '../session/hooks/use-session-actions/resume-owner'
-import { createGatewaySession, desktopSessionCreateParams } from '../session/hooks/use-session-actions/session-create-request'
-import { upsertOptimisticSession } from '../session/hooks/use-session-actions/utils'
 import { useSessionListActions } from '../session/hooks/use-session-list-actions'
 import { useSessionStateCache } from '../session/hooks/use-session-state-cache'
 import { useTranscriptPeerSync } from '../session/hooks/use-transcript-peer-sync'
@@ -1122,49 +1116,6 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     openWorkspaceChatTile(sessionId, 'center', 'workspace', { ownerRoute, workspaceMode: 'sessions' })
   }, [])
 
-  /** Create a real chat for a Workspaces "New chat" action without leaving `/workspaces`. The
-   *  optimistic listed row resolves immediately so Workspaces can file it + write its goal
-   *  snapshot before the first turn; `openWorkspaceChat` then attaches its runtime in the center. */
-  const createWorkspaceChat = useCallback(
-    async (agent: { connectionId: string | null; profile: string; targetProfile?: string }): Promise<SessionInfo | null> => {
-      const profile = normalizeProfileKey(agent.profile)
-      const targetProfile = agent.targetProfile ? normalizeProfileKey(agent.targetProfile) : undefined
-      const connectionId = (agent.connectionId ?? '').trim()
-      const route: AgentProfileRoute | null = connectionId
-        ? { connectionId, profile, ...(targetProfile ? { targetProfile } : {}) }
-        : null
-      const requestedProfile = targetProfile || profile
-      const cwd = resolveNewSessionCwd(requestedProfile)
-      const params = {
-        ...(await desktopSessionCreateParams(
-          cwd,
-          route,
-          requestedProfile,
-          route === null && isLegacyNewChatProfile(requestedProfile)
-        )),
-        request_id: randomUuid()
-      }
-      const created = await createGatewaySession(route, params, requestGateway)
-      const stored = created.stored_session_id
-
-      if (!stored) {
-        const close = route
-          ? requestGatewayForAgent(route.connectionId, route.profile, 'session.close', { session_id: created.session_id })
-          : requestGateway('session.close', { session_id: created.session_id })
-        await close.catch(() => undefined)
-
-        return null
-      }
-
-      markSessionCreatedThisRun(stored)
-      upsertOptimisticSession(created, stored, null, null, null, undefined, route)
-      noteUserSessionOpen()
-
-      return $sessions.get().find(row => sessionMatchesStoredId(row, stored)) ?? null
-    },
-    [requestGateway]
-  )
-
   // The controller's entire callback surface, gathered into the stable
   // `actions` bag. `nextActions` is TS-checked against WiringActions each
   // render; its fields are copied into the ref object so `actions` keeps one
@@ -1256,7 +1207,6 @@ export function ContribWiring({ children }: { children: ReactNode }) {
         .catch(() => undefined),
     followDefaultModel,
     changeSessionCwd,
-    createWorkspaceChat,
     getGateway: () => gatewayRef.current,
     openAgents,
     openCommandCenterSection,

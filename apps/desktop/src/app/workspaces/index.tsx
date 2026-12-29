@@ -61,11 +61,23 @@ import {
   sessionOwnerRouteFromRow,
   sessionPinId
 } from '@/store/session'
+import { isWorkspaceDraftId } from '@/store/session-tile-identity'
 import { usePortalShell } from '@/store/shell-variant'
 
 import type { WorkspacePickerAgent } from './add-member-dialog'
 import { WorkspacesTreeChromeContext } from './chrome'
 import { CreateWorkspaceForm } from './create-form'
+import {
+  $workspaceDrafts,
+  createWorkspaceDraft,
+  discardWorkspaceDraft,
+  findReusableWorkspaceDraft,
+  syncWorkspaceDraftWorkspace,
+  workspaceDraftById,
+  workspaceDraftMember,
+  workspaceDraftOwnerRoute,
+  workspaceDraftSessionRow
+} from './draft-chat'
 import { WorkspaceInspector } from './inspector'
 import {
   buildWorkspaceListTargets,
@@ -141,6 +153,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const { t } = useI18n()
   const portal = usePortalShell()
   const liveSessions = useStore($sessions)
+  const drafts = useStore($workspaceDrafts)
   const [fetchedSessions, setFetchedSessions] = useState<readonly SessionInfo[]>([])
   // Rows this page itself created or filed. An unsent chat is absent from the
   // sidebar's recents page (min_messages=1), so a sidebar refresh drops its
@@ -165,8 +178,20 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       }
     }
 
+    for (const draft of drafts) {
+      if (draft.status !== 'draft') {
+        continue
+      }
+
+      const row = workspaceDraftSessionRow(draft)
+      const key = sessionRowKey(row)
+      if (!merged.has(key)) {
+        merged.set(key, row)
+      }
+    }
+
     return [...merged.values()]
-  }, [fetchedSessions, knownSessions, liveSessions])
+  }, [drafts, fetchedSessions, knownSessions, liveSessions])
   const registry = useStore($connectionsRegistry)
   const { agents } = useSimplifiedAgents(sessions)
   const rooms = useGatewayGroupRooms()
@@ -301,6 +326,48 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   }, [load])
 
   const selectedEntry = resolveSelectedWorkspace(entries, persistedWorkspace)
+  const selectedEntryKey = selectedEntry?.key ?? null
+  const selectedEntryView = useMemo(() => {
+    if (!selectedEntry) {
+      return null
+    }
+
+    const serverMembers = selectedEntry.workspace.members
+    const serverMemberKeys = new Set(serverMembers.map(workspaceMemberKey))
+    const draftMembers = drafts
+      .filter(draft => draft.workspaceKey === selectedEntry.key)
+      .flatMap(draft =>
+        draft.status === 'draft' ? [workspaceDraftMember(draft)] : draft.filed ? [draft.filed.member] : []
+      )
+      .filter(member => !serverMemberKeys.has(workspaceMemberKey(member)))
+
+    return draftMembers.length
+      ? {
+          ...selectedEntry,
+          workspace: { ...selectedEntry.workspace, members: [...serverMembers, ...draftMembers] }
+        }
+      : selectedEntry
+  }, [drafts, selectedEntry])
+
+  useEffect(() => {
+    if (!selectedEntryKey) {
+      return
+    }
+
+    for (const draft of drafts) {
+      if (draft.status !== 'draft' || draft.workspaceKey !== selectedEntryKey) {
+        continue
+      }
+
+      const entry = entries.find(candidate => candidate.key === selectedEntryKey)
+      if (entry && (entry.workspace.name !== draft.workspaceName || entry.workspace.goal !== draft.workspaceGoal)) {
+        syncWorkspaceDraftWorkspace(draft.id, {
+          workspaceName: entry.workspace.name,
+          workspaceGoal: entry.workspace.goal
+        })
+      }
+    }
+  }, [drafts, entries, selectedEntryKey])
 
   const createTarget = useMemo(() => {
     const activeKey = workspaceConnectionKey(activeConnectionId)
@@ -445,7 +512,8 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
   const openChatMember = useCallback(
     (row: SessionInfo) => {
-      const ownerRoute = sessionOwnerRouteFromRow(row)
+      const draft = isWorkspaceDraftId(row.id) ? workspaceDraftById(row.id) : undefined
+      const ownerRoute = draft ? (workspaceDraftOwnerRoute(draft) ?? undefined) : sessionOwnerRouteFromRow(row)
       openWorkspaceChatTile(row.id, 'center', WORKSPACE_ANCHOR_PANE, {
         ownerRoute,
         workspaceMode: 'sessions'
@@ -503,6 +571,10 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   )
 
   const addChat = async (entry: WorkspaceEntry, row: SessionInfo) => {
+    if (isWorkspaceDraftId(row.id)) {
+      return
+    }
+
     rememberSessionRow(row)
     await setGoalForChat(entry.authority, entry.workspace, row)
     await rpcFor(entry.authority, 'workspaces.add_member', {
@@ -523,7 +595,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     async (entry: WorkspaceEntry) => {
       await Promise.allSettled(
         entry.workspace.members
-          .filter(member => member.kind === 'chat')
+          .filter(member => member.kind === 'chat' && !isWorkspaceDraftId(member.resource_id))
           .map(member => {
             const row = rowForChatMember(member)
             return row ? setGoalForChat(entry.authority, entry.workspace, row) : Promise.resolve()
@@ -555,6 +627,14 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   }
 
   const removeChat = async (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
+    if (isWorkspaceDraftId(member.resource_id)) {
+      discardWorkspaceDraft(member.resource_id)
+      closeWorkspaceChatTile(member.resource_id)
+      clearSelectionIfMember(entry, member)
+
+      return
+    }
+
     const row = rowForChatMember(member)
     const agent = agentForMember(member)
     if (row && agent) {
@@ -751,12 +831,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     dismissPanelSheet()
   }
 
-  const rememberMember = (entry: WorkspaceEntry, member: WorkspaceWireMember, roomKey?: string) => {
-    $portalWorkspaceLastMember.set({
-      ...$portalWorkspaceLastMember.get(),
-      [entry.key]: { memberKey: workspaceMemberKey(member), ...(roomKey ? { roomKey } : {}) }
-    })
-  }
+  const rememberMember = useCallback(
+    (entry: Pick<WorkspaceEntry, 'key'>, member: WorkspaceWireMember, roomKey?: string) => {
+      $portalWorkspaceLastMember.set({
+        ...$portalWorkspaceLastMember.get(),
+        [entry.key]: { memberKey: workspaceMemberKey(member), ...(roomKey ? { roomKey } : {}) }
+      })
+    },
+    []
+  )
 
   const selectChat = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
     setCreating(false)
@@ -778,35 +861,89 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     dismissPanelSheet()
   }
 
-  /** Create a chat for the chosen agent, file it into this Workspace with its goal snapshot, and
-   *  select it in the center pane. */
-  const newChat = async (entry: WorkspaceEntry, agent: SimplifiedAgent) => {
+  /** Open an unsent draft chat for the chosen agent. No backend session exists until its first
+   *  submit; that submit creates the real session and files it into this Workspace with its goal. */
+  const newChat = (entry: WorkspaceEntry, agent: SimplifiedAgent) => {
     try {
-      const row = await actions.createWorkspaceChat({
-        connectionId: agent.connectionId,
-        profile: agent.profile,
-        targetProfile: agent.targetProfile
-      })
+      const draft =
+        findReusableWorkspaceDraft(entry.key, {
+          connectionId: agent.connectionId,
+          profile: agent.profile,
+          targetProfile: agent.targetProfile
+        }) ??
+        createWorkspaceDraft({
+          workspaceKey: entry.key,
+          workspaceId: entry.workspace.id,
+          workspaceName: entry.workspace.name,
+          workspaceGoal: entry.workspace.goal,
+          authorityConnectionId: entry.authority.connectionId,
+          authorityProfile: entry.authority.profile,
+          owner: {
+            connectionId: agent.connectionId,
+            profile: agent.profile,
+            targetProfile: agent.targetProfile
+          },
+          memberConnectionId: installIdFor(agent.connectionId)
+        })
 
-      if (!row) {
-        return
-      }
-
-      const member: WorkspaceWireMember = {
-        kind: 'chat',
-        connection_id: installIdFor(row.connection_id),
-        profile: row.profile || 'default',
-        resource_id: sessionPinId(row)
-      }
-
-      await addChat(entry, row)
+      const member = workspaceDraftMember(draft)
       rememberMember(entry, member)
-      openChatMember(row)
+      openChatMember(workspaceDraftSessionRow(draft))
       dismissPanelSheet()
     } catch (error) {
       setErrors([error instanceof Error ? error.message : String(error)])
     }
   }
+
+  // A draft's first submit creates its real session, files the Workspace membership on the
+  // backend, then hands back the row. Keep the filed draft as the synthetic member until the
+  // refreshed workspace list contains the real member, then retire it.
+  const handledFiledDraftsRef = useRef<ReadonlySet<string>>(new Set())
+  // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- one-shot handler ledger, not an atom mirror
+  useEffect(() => {
+    const filed = drafts.filter(draft => draft.status === 'filed' && draft.filed)
+
+    if (filed.length === 0) {
+      return
+    }
+
+    const fresh = filed.filter(draft => !handledFiledDraftsRef.current.has(draft.id))
+    if (fresh.length > 0) {
+      handledFiledDraftsRef.current = new Set([...handledFiledDraftsRef.current, ...fresh.map(draft => draft.id)])
+
+      for (const draft of fresh) {
+        const record = draft.filed!
+
+        rememberSessionRow(record.row)
+        rememberMember({ key: draft.workspaceKey }, record.member)
+        openChatMember(record.row)
+      }
+
+      void load()
+      void refreshSessions()
+    }
+  }, [drafts, load, openChatMember, refreshSessions, rememberMember, rememberSessionRow])
+
+  useEffect(() => {
+    for (const draft of drafts) {
+      if (draft.status !== 'filed' || !draft.filed) {
+        continue
+      }
+
+      const entry = entries.find(candidate => candidate.key === draft.workspaceKey)
+      const present = entry?.workspace.members.some(
+        member =>
+          member.kind === 'chat' &&
+          member.resource_id === draft.filed!.storedSessionId &&
+          member.profile === draft.filed!.member.profile &&
+          member.connection_id === draft.filed!.member.connection_id
+      )
+
+      if (present) {
+        discardWorkspaceDraft(draft.id)
+      }
+    }
+  }, [drafts, entries])
 
   const newGroupChat = async (
     entry: WorkspaceEntry,
@@ -854,7 +991,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     $portalWorkspaceLastMember.set(next)
   }
 
-  const selectedTarget = selectedEntry ? lastMembers[selectedEntry.key] : undefined
+  const selectedTarget = selectedEntryView ? lastMembers[selectedEntryView.key] : undefined
   const activeWorkspacePaneId = useMemo(() => {
     if (!workspaceTree) {
       return null
@@ -871,11 +1008,11 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const memberByPane = useMemo(() => {
     const map = new Map<string, WorkspaceWireMember>()
 
-    if (!selectedEntry) {
+    if (!selectedEntryView) {
       return map
     }
 
-    for (const member of selectedEntry.workspace.members) {
+    for (const member of selectedEntryView.workspace.members) {
       if (member.kind === 'chat') {
         const row = rowForChatMember(member)
 
@@ -888,15 +1025,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
 
     return map
-  }, [rowForChatMember, selectedEntry])
+  }, [rowForChatMember, selectedEntryView])
 
   const activePaneMember =
     activeWorkspacePaneId && activeWorkspacePaneId !== WORKSPACES_MAIN_PANE
       ? memberByPane.get(activeWorkspacePaneId)
       : undefined
   const targetMember =
-    selectedEntry && selectedTarget
-      ? (selectedEntry.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
+    selectedEntryView && selectedTarget
+      ? (selectedEntryView.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
         null)
       : null
   const selectedMember = activePaneMember ?? (activeWorkspacePaneId === WORKSPACES_MAIN_PANE ? targetMember : null)
@@ -913,17 +1050,19 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   // Restore/open the remembered member for the selected workspace (or after a member click updates
   // the remembered target), and focus its tab in the Workspaces pane tree.
   useEffect(() => {
-    if (creating || loading || !selectedEntry) {
+    if (creating || loading || !selectedEntryView) {
       return
     }
 
-    const target = lastMembers[selectedEntry.key]
+    const target = lastMembers[selectedEntryView.key]
 
     if (!target) {
       return
     }
 
-    const member = selectedEntry.workspace.members.find(candidate => workspaceMemberKey(candidate) === target.memberKey)
+    const member = selectedEntryView.workspace.members.find(
+      candidate => workspaceMemberKey(candidate) === target.memberKey
+    )
 
     if (!member) {
       return
@@ -956,18 +1095,20 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     openWorkspacePaneIds,
     roomForMember,
     rowForChatMember,
-    selectedEntry
+    selectedEntryView
   ])
 
   // Reconcile open Workspaces panes against the selected workspace's members: switching workspaces
   // closes tabs belonging to the previous workspace, and removing a member closes its tab.
   useEffect(() => {
-    if (!selectedEntry) {
+    if (!selectedEntryView) {
       return
     }
 
     const roomMemberKeys = new Set(
-      selectedEntry.workspace.members.filter(member => member.kind === 'room').map(member => workspaceMemberKey(member))
+      selectedEntryView.workspace.members
+        .filter(member => member.kind === 'room')
+        .map(member => workspaceMemberKey(member))
     )
 
     for (const tile of $workspaceRoomTiles.get()) {
@@ -979,7 +1120,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     for (const tile of $workspaceChatTiles.get()) {
       const row = sessions.find(candidate => sessionMatchesStoredId(candidate, tile.storedSessionId))
       const member = row
-        ? selectedEntry.workspace.members.find(
+        ? selectedEntryView.workspace.members.find(
             candidate =>
               candidate.kind === 'chat' &&
               sessionMatchesStoredId(row, candidate.resource_id) &&
@@ -992,7 +1133,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         closeWorkspaceChatTile(tile.storedSessionId)
       }
     }
-  }, [installIdFor, selectedEntry, sessions])
+  }, [installIdFor, selectedEntryView, sessions])
 
   // Keep Chats' workspace-tile path in sync with the active Workspaces chat (Chats' action only
   // claims/opens the Workspaces tile; it never mutates the Chats main conversation).
@@ -1016,13 +1157,13 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   useEffect(() => {
     const open = new Set(openWorkspacePaneIds)
 
-    if (!selectedEntry) {
+    if (!selectedEntryView) {
       previousOpenPanesRef.current = open
 
       return
     }
 
-    const workspaceKey = selectedEntry.key
+    const workspaceKey = selectedEntryView.key
     const current = $portalWorkspaceLastMember.get()[workspaceKey]
 
     if (activePaneMember) {
@@ -1038,7 +1179,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         })
       }
     } else if (current) {
-      const targetMember = selectedEntry.workspace.members.find(
+      const targetMember = selectedEntryView.workspace.members.find(
         member => workspaceMemberKey(member) === current.memberKey
       )
       const targetRow = targetMember?.kind === 'chat' ? rowForChatMember(targetMember) : undefined
@@ -1057,7 +1198,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
 
     previousOpenPanesRef.current = open
-  }, [activePaneMember, openWorkspacePaneIds, rowForChatMember, selectedEntry])
+  }, [activePaneMember, openWorkspacePaneIds, rowForChatMember, selectedEntryView])
 
   // Mirror Chats' shell geometry: the left sidebar sits in the tree on wide portal windows (the page
   // sheet remains the below-wide presentation), and the inspector is a right tree pane toggled by
@@ -1091,6 +1232,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         closeWorkspaceChatTile(tile.storedSessionId)
       }
 
+      $workspaceDrafts.set([])
       clearWorkspaceRoomTiles()
     },
     []
@@ -1101,7 +1243,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     const updated = { ...entry.workspace, goal }
     await Promise.allSettled(
       updated.members
-        .filter(member => member.kind === 'chat')
+        .filter(member => member.kind === 'chat' && !isWorkspaceDraftId(member.resource_id))
         .map(member => {
           const row = rowForChatMember(member)
           return row ? setGoalForChat(entry.authority, updated, row) : Promise.resolve()
@@ -1215,7 +1357,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         resolveRoom={roomForMember}
         roomAgents={roomAgentChoices}
         rooms={rooms}
-        selectedEntry={selectedEntry}
+        selectedEntry={selectedEntryView}
         selectedMemberKey={selectedMember ? workspaceMemberKey(selectedMember) : null}
         sessions={sessions}
       />
