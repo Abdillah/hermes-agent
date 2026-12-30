@@ -42,6 +42,7 @@ from hermes_cli.gateway_connections_ssh_transport import (
     pick_local_port,
     resolve_ssh_binary,
 )
+from hermes_cli.ssh_connection_key import SshKeyEnvError, resolve_connection_key_path
 from utils.atomic_rename import publish_file_exclusive
 
 __all__ = ["SshReachError", "SshTarget", "close_all", "disconnect", "ensure_tunnel", "tunnel_status"]
@@ -153,6 +154,17 @@ def _probe_reuse_proof(base_url: str, token: str, spawn_nonce: str) -> str:
     return classify_ssh_reuse_proof(response.json(), spawn_nonce)
 
 
+def _resolved_connection(connection: dict, root: Path) -> dict:
+    """Expand ``keyPath`` (``${VAR}`` from .env, ``~``, or key text) before dial/fingerprint."""
+    try:
+        key_path = resolve_connection_key_path(connection, root)
+    except SshKeyEnvError as exc:
+        raise SshReachError("unknown", str(exc)) from exc
+    if key_path == str(connection.get("keyPath") or ""):
+        return connection
+    return {**connection, "keyPath": key_path}
+
+
 def _endpoint(connection: dict, root: Path, oid: str) -> SshEndpoint:
     host, user = str(connection.get("host") or ""), str(connection.get("user") or "")
     port = int(connection.get("port") or 22)
@@ -197,20 +209,22 @@ def ensure_tunnel(connection: dict, *, root: Path | None = None) -> SshTarget:
     connection_id = str(connection.get("id") or "")
     if not connection_id:
         raise SshReachError("unknown", "SSH connection entry has no id.")
+    root_dir = store_root(root)
+    resolved = _resolved_connection(connection, root_dir)
     with _connection_lock(connection_id):
         existing = _tunnels.get(connection_id)
-        if existing and existing.fingerprint == _fingerprint(connection) and _live_reuse(existing):
+        if existing and existing.fingerprint == _fingerprint(resolved) and _live_reuse(existing):
             return _target(existing)
         if existing:
             _tunnels.pop(connection_id, None)
-            if existing.fingerprint != _fingerprint(connection):
+            if existing.fingerprint != _fingerprint(resolved):
                 _teardown(existing)
                 existing = None
             else:
                 # Same target, failed liveness: drop only this forward; the redial below
                 # exec-verifies (or evicts) the shared master and re-proves the serve with its token.
                 existing.ssh.cancel_forward(existing.connected.local_port, existing.connected.remote_port)
-        return _bootstrap(connection, store_root(root), existing)
+        return _bootstrap(resolved, root_dir, existing)
 
 
 def _bootstrap(connection: dict, root: Path, previous: _Tunnel | None) -> SshTarget:
@@ -251,10 +265,12 @@ def interactive_shell_argv(connection: dict, cwd: str, *, root: Path) -> list[st
     Like native Desktop's terminal, the remote shell uses the SSH login environment. The
     browser's profile is an attachment scope, not a profile directory on the serving machine.
     """
-    ensure_tunnel(connection, root=root)
+    root_dir = store_root(root)
+    resolved = _resolved_connection(connection, root_dir)
+    ensure_tunnel(resolved, root=root_dir)
     with _connection_lock(connection["id"]):
         tunnel = _tunnels.get(connection["id"])
-        if tunnel is None or tunnel.fingerprint != _fingerprint(connection):
+        if tunnel is None or tunnel.fingerprint != _fingerprint(resolved):
             raise SshReachError("unknown", "The SSH connection changed while starting the terminal; retry.")
         command = 'exec "$SHELL" -l'
         if cwd:

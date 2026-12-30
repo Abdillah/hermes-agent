@@ -643,6 +643,7 @@ import { collectSshConfigHosts, parseSshGOutput } from './ssh-config'
 import { assertBootstrapNotSuperseded, createSshProbeConnection, pickLocalPort, redactSecrets, SshConnection } from './ssh-connection'
 import { connectPosixSshGateway, discardDeadSshState, releaseSshGatewayState, sshGatewayAttachErrorKind, sshGatewayBootstrapResult, sshGatewayConnectionDescriptor, withSshGatewayAttachKind } from './ssh-gateway-attach'
 import { createSshIsolatedKeepaliveRegistry } from './ssh-isolated-keepalive'
+import { resolveSshKeyPath } from './ssh-key-path'
 import { managedSshConfig, resolveSharedSshProfileBackend, sharedSshProfiles } from './ssh-shared-profile-backend'
 import { createSshTeardownTracker } from './ssh-teardown'
 import { createStreamThrottle } from './stream-throttle'
@@ -8553,8 +8554,10 @@ async function effectiveSshConfigFingerprint(sshConfig) {
     args.push('-p', String(sshConfig.port))
   }
 
-  if (sshConfig.keyPath) {
-    args.push('-i', sshConfig.keyPath)
+  const keyPath = sshConfig.keyPath ? resolveSshKeyPath(sshConfig.keyPath) : ''
+
+  if (keyPath) {
+    args.push('-i', keyPath)
   }
 
   args.push('--', sshConfig.user ? `${sshConfig.user}@${sshConfig.host}` : sshConfig.host)
@@ -8584,8 +8587,10 @@ async function bootstrapSshConnection(
   const scope = sshScopeKey(profile)
   const reuseToken = decryptDesktopSecret(sshReuseTokenEnvelope(reuseSource, sshOwnershipKey(profile)))
   const effectiveConfigFingerprint = resolvedEffectiveFingerprint || (await effectiveSshConfigFingerprint(sshConfig))
+  const dialKeyPath = sshConfig.keyPath ? resolveSshKeyPath(sshConfig.keyPath) : ''
+  const fingerprintConfig = dialKeyPath === (sshConfig.keyPath || '') ? sshConfig : { ...sshConfig, keyPath: dialKeyPath }
   const resolvedConfig = { ...sshConfig, effectiveConfigFingerprint }
-  const fingerprint = sshConfigFingerprint(scope, resolvedConfig)
+  const fingerprint = sshConfigFingerprint(scope, { ...fingerprintConfig, effectiveConfigFingerprint })
 
   return sshBootstrapCoordinator.start(
     scope,

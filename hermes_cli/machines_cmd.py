@@ -30,6 +30,7 @@ from hermes_cli.gateway_connections_ssh_transport import (
     validate_key_path,
     validate_ssh_target,
 )
+from hermes_cli.ssh_connection_key import SshKeyEnvError, resolve_connection_key_path
 from tools.user_device.machines import machine_target
 
 _PROBE_SCRIPT = (
@@ -122,19 +123,20 @@ def _probe_summary(res: dict[str, Any]) -> str:
 
 def probe_ssh_machine(entry: dict[str, Any], *, timeout_s: float = 15.0) -> dict[str, Any]:
     """Non-interactive SSH reachability probe returning OS, arch, hostname, and remote Hermes path."""
-    endpoint = SshEndpoint(
-        host=str(entry.get("host") or ""),
-        user=str(entry.get("user") or ""),
-        port=int(entry.get("port") or 22),
-        key_path=str(entry.get("keyPath") or ""),
-    )
     base = {"id": entry["id"], "label": entry["label"], "target": _format_target(entry)}
     try:
+        key_path = resolve_connection_key_path(entry, store.store_path().parent)
+        endpoint = SshEndpoint(
+            host=str(entry.get("host") or ""),
+            user=str(entry.get("user") or ""),
+            port=int(entry.get("port") or 22),
+            key_path=key_path,
+        )
         validate_ssh_target(endpoint.host, endpoint.user, endpoint.port)
         validate_key_path(endpoint.key_path)
         ssh_binary = resolve_ssh_binary(require_mux=False)
-    except SshReachError as exc:
-        return {**base, "ok": False, "error_kind": exc.kind, "error": str(exc)}
+    except (SshReachError, SshKeyEnvError) as exc:
+        return {**base, "ok": False, "error_kind": getattr(exc, "kind", "unknown"), "error": str(exc)}
     args = build_exec_args(endpoint, _PROBE_SCRIPT, connect_timeout_s=timeout_s)
     try:
         result = run_ssh(ssh_binary, args, timeout_s=timeout_s + 5.0)
@@ -286,7 +288,7 @@ def register_cli(parser) -> None:
     p_add = subs.add_parser("add", help="Add an SSH machine to the shared registry")
     p_add.add_argument("label", help="Unique machine name (e.g. devbox, homelab)")
     p_add.add_argument("target", help="SSH destination (ssh://[user@]host[:port] or [user@]host[:port])")
-    p_add.add_argument("--key", default="", help="Path to an SSH private key")
+    p_add.add_argument("--key", default="", help="Path to an SSH private key, or ${ENV_VAR} from .env")
     p_add.add_argument("--port", type=int, default=None, help="SSH port (overrides port in target)")
     p_add.add_argument("--hermes-path", default="", help="Path to hermes on the remote machine")
     p_add.add_argument("--remote-profile", dest="remote_profile", default="", help="Remote Hermes profile name")

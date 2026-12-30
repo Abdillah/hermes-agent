@@ -196,6 +196,18 @@ function ConnectionEditorForm({
           <ListRow
             action={
               <Input
+                className="font-mono"
+                onChange={e => onEditorChange({ ...editor, keyPath: e.target.value })}
+                placeholder="~/.ssh/id_ed25519 or ${ENV_VAR}"
+                value={editor.keyPath}
+              />
+            }
+            description={s.sshKeyDesc}
+            title={s.sshKeyTitle}
+          />
+          <ListRow
+            action={
+              <Input
                 onChange={e => onEditorChange({ ...editor, remoteHermesPath: e.target.value })}
                 placeholder={t.settings.gateway.sshHermesPathPlaceholder}
                 value={editor.remoteHermesPath}

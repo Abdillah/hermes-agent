@@ -1463,6 +1463,9 @@ export const en: Translations = {
       labelPlaceholder: 'Homelab',
       urlTitle: 'Gateway URL',
       sshHostTitle: 'SSH host',
+      sshKeyTitle: 'Identity file',
+      sshKeyDesc:
+        'Private key path, or ${ENV_VAR} from .env (a path or key text). Blank = ssh-agent or ~/.ssh/config.',
       headersTitle: 'Extra gateway headers',
       headersDesc:
         'Sent with every HTTP and WebSocket request to this gateway — for access proxies such as Cloudflare Access (CF-Access-Client-Id / CF-Access-Client-Secret). Values are stored encrypted. Headers Hermes manages (Authorization, Cookie, Host…) are ignored.',
@@ -1595,7 +1598,8 @@ export const en: Translations = {
       sshPortTitle: 'Port',
       sshPortDesc: 'Blank = 22 or the ~/.ssh/config port.',
       sshKeyTitle: 'Identity file',
-      sshKeyDesc: 'Private key path. Blank = ssh-agent or ~/.ssh/config.',
+      sshKeyDesc:
+        'Private key path, or ${ENV_VAR} from .env (a path or key text). Blank = ssh-agent or ~/.ssh/config.',
       sshHermesPathTitle: 'Hermes path (optional)',
       sshHermesPathDesc: 'Full path to the remote hermes binary. Blank = auto-detect.',
       sshHermesPathPlaceholder: 'auto-detect',

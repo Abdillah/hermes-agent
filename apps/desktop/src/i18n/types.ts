@@ -1254,6 +1254,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       labelPlaceholder: string
       urlTitle: string
       sshHostTitle: string
+      sshKeyTitle: string
+      sshKeyDesc: string
       headersTitle: string
       headersDesc: string
       headerValuePlaceholder: string

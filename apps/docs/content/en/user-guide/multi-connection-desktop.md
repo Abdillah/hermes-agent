@@ -151,6 +151,12 @@ authentication; manage sign-in from the registered connection controls.
        shell; on a `zsh` login shell the probe watchdog cannot kill the whole
        process group, so a hung probe's grandchildren may linger on the remote
        (bash/sh remotes reap them).
+     - **Identity file (optional)** — private key path, or an environment
+       reference such as `${MY_SSH_KEY}` (also `${env:MY_SSH_KEY}` / `$MY_SSH_KEY`)
+       resolved from `~/.hermes/.env` or the process environment at connect time.
+       The variable may hold either a key path (`MY_SSH_KEY=~/.ssh/hermes_ed25519`)
+       or the private key text itself. Leave blank to use ssh-agent or
+       `~/.ssh/config`. For the CLI: `hermes machines add box user@host --key '${MY_SSH_KEY}'`.
      - **Hermes path (optional)** — full path to the `hermes` executable on
        the remote (for example `/opt/hermes/bin/hermes`). Leave blank to
        auto-detect. Set it when the remote's non-interactive shell does not

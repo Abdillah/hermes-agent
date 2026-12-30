@@ -38,6 +38,7 @@ import path from 'node:path'
 
 import { platformDefaultHermesHome } from './data-paths'
 import { type ControlMasterHolders, sharedControlMasterHolders } from './ssh-control-master-holders'
+import { resolveSshKeyPath } from './ssh-key-path'
 import { createChildLineStream, type RemoteLineStream } from './ssh-line-channel'
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 15_000
@@ -789,14 +790,16 @@ class SshConnection {
     const port = cfg.port ? Number(cfg.port) : 22
     validateSshTarget(cfg.host, cfg.user || '', port)
 
-    if (cfg.keyPath) {
-      validateKeyPath(cfg.keyPath)
+    const keyPath = cfg.keyPath ? resolveSshKeyPath(cfg.keyPath) : ''
+
+    if (keyPath) {
+      validateKeyPath(keyPath)
     }
 
     this.host = cfg.host
     this.user = cfg.user || ''
     this.port = port
-    this.keyPath = cfg.keyPath || ''
+    this.keyPath = keyPath
     // Windows OpenSSH has no ControlMaster (mux sockets were never implemented
     // on Win32) — fall back to one ssh invocation per operation and a
     // persistent `ssh -N -L` child per tunnel. Empty controlPath routes the

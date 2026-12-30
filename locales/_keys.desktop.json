@@ -5251,6 +5251,8 @@
     "settings.connections.saving",
     "settings.connections.searchPlaceholder",
     "settings.connections.sshHostTitle",
+    "settings.connections.sshKeyDesc",
+    "settings.connections.sshKeyTitle",
     "settings.connections.stagedNote",
     "settings.connections.testConnection",
     "settings.connections.testFailed",
