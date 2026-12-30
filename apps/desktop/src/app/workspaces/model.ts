@@ -10,6 +10,8 @@ import type { DesktopConnectionsRegistry } from '@/global'
  * that answered so mutations route back to the workspace's source device.
  */
 
+export const DEFAULT_WORKSPACE_ICON = 'folder-library'
+
 export interface WorkspaceWireMember {
   kind: 'chat' | 'room'
   connection_id: string
@@ -46,6 +48,11 @@ export interface WorkspaceEntry {
   key: string
   workspace: WorkspaceWire
   authority: WorkspaceListTarget
+}
+
+export interface WorkspaceAppearancePatch {
+  color?: null | string
+  icon?: null | string
 }
 
 export interface WorkspaceAgentLike {

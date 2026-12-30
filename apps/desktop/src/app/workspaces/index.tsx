@@ -82,6 +82,7 @@ import { WorkspaceInspector } from './inspector'
 import {
   buildWorkspaceListTargets,
   resolveSelectedWorkspace,
+  type WorkspaceAppearancePatch,
   workspaceConnectionKey,
   type WorkspaceEntry,
   workspaceEntryKey,
@@ -1188,6 +1189,33 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     []
   )
 
+  const saveAppearance = async (entry: WorkspaceEntry, patch: WorkspaceAppearancePatch) => {
+    const optimistic: WorkspaceWire = {
+      ...entry.workspace,
+      ...(patch.color !== undefined ? { color: patch.color } : {}),
+      ...(patch.icon !== undefined ? { icon: patch.icon } : {})
+    }
+    $workspaceEntries.set(
+      $workspaceEntries
+        .get()
+        .map(candidate => (candidate.key === entry.key ? { ...candidate, workspace: optimistic } : candidate))
+    )
+    const params: Record<string, unknown> = { id: entry.workspace.id }
+    if (patch.color !== undefined) {
+      params.color = patch.color ?? ''
+    }
+    if (patch.icon !== undefined) {
+      params.icon = patch.icon ?? ''
+    }
+    try {
+      await rpcFor(entry.authority, 'workspaces.update', params)
+      await load()
+    } catch (error) {
+      setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
+      await load()
+    }
+  }
+
   const saveGoal = async (entry: WorkspaceEntry, goal: string) => {
     await rpcFor(entry.authority, 'workspaces.update', { id: entry.workspace.id, goal })
     const updated = { ...entry.workspace, goal }
@@ -1221,12 +1249,21 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
   }
 
-  const createWorkspace = async (name: string, goal: string) => {
+  const createWorkspace = async (
+    name: string,
+    goal: string,
+    appearance: { color: null | string; icon: null | string }
+  ) => {
     if (!createTarget) {
       return
     }
     try {
-      const response = (await rpcFor(createTarget, 'workspaces.create', { name, goal })) as {
+      const response = (await rpcFor(createTarget, 'workspaces.create', {
+        name,
+        goal,
+        ...(appearance.color ? { color: appearance.color } : {}),
+        ...(appearance.icon ? { icon: appearance.icon } : {})
+      })) as {
         workspace?: WorkspaceWire
       }
       setCreating(false)
@@ -1303,6 +1340,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         onSelectChat={(entry, member) => selectChat(entry, member)}
         onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
         onSelectWorkspace={selectWorkspace}
+        onWorkspaceAppearance={(entry, patch) => void saveAppearance(entry, patch)}
         resolveChat={rowForChatMember}
         resolveRoom={roomForMember}
         roomAgents={roomAgentChoices}

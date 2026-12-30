@@ -35,6 +35,10 @@ export interface WorkspacesCopy {
   selectItem: string
   searchPlaceholder: string
   unavailableItem: string
+  appearance: string
+  noColor: string
+  defaultIcon: string
+  actions: string
 }
 
 const COPY: Record<BundledLocale, WorkspacesCopy> = {
@@ -71,7 +75,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'Created',
     selectItem: 'Pick a chat or room on the left to open it here.',
     searchPlaceholder: 'Search workspaces',
-    unavailableItem: 'This item is no longer available.'
+    unavailableItem: 'This item is no longer available.',
+    appearance: 'Appearance',
+    noColor: 'No color',
+    defaultIcon: 'Default icon',
+    actions: 'Actions'
   },
   fr: {
     title: 'Espaces de travail',
@@ -107,7 +115,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'Créé le',
     selectItem: 'Choisissez une discussion ou un salon à gauche pour l’ouvrir ici.',
     searchPlaceholder: 'Rechercher des espaces de travail',
-    unavailableItem: 'Cet élément n’est plus disponible.'
+    unavailableItem: 'Cet élément n’est plus disponible.',
+    appearance: 'Apparence',
+    noColor: 'Aucune couleur',
+    defaultIcon: 'Icône par défaut',
+    actions: 'Actions'
   },
   de: {
     title: 'Arbeitsbereiche',
@@ -142,7 +154,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'Erstellt',
     selectItem: 'Wählen Sie links einen Chat oder Raum aus, um ihn hier zu öffnen.',
     searchPlaceholder: 'Arbeitsbereiche durchsuchen',
-    unavailableItem: 'Dieses Element ist nicht mehr verfügbar.'
+    unavailableItem: 'Dieses Element ist nicht mehr verfügbar.',
+    appearance: 'Aussehen',
+    noColor: 'Keine Farbe',
+    defaultIcon: 'Standardsymbol',
+    actions: 'Aktionen'
   },
   es: {
     title: 'Espacios de trabajo',
@@ -177,7 +193,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'Creado',
     selectItem: 'Elige un chat o una sala a la izquierda para abrirlo aquí.',
     searchPlaceholder: 'Buscar espacios de trabajo',
-    unavailableItem: 'Este elemento ya no está disponible.'
+    unavailableItem: 'Este elemento ya no está disponible.',
+    appearance: 'Apariencia',
+    noColor: 'Sin color',
+    defaultIcon: 'Icono predeterminado',
+    actions: 'Acciones'
   },
   ja: {
     title: 'ワークスペース',
@@ -212,7 +232,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: '作成日',
     selectItem: '左側のチャットまたはルームを選ぶと、ここで開きます。',
     searchPlaceholder: 'ワークスペースを検索',
-    unavailableItem: 'この項目は利用できなくなりました。'
+    unavailableItem: 'この項目は利用できなくなりました。',
+    appearance: '外観',
+    noColor: '色なし',
+    defaultIcon: 'デフォルトのアイコン',
+    actions: 'アクション'
   },
   zh: {
     title: '工作区',
@@ -246,7 +270,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: '创建于',
     selectItem: '从左侧选择一个对话或群聊，在此打开。',
     searchPlaceholder: '搜索工作区',
-    unavailableItem: '此项目已不可用。'
+    unavailableItem: '此项目已不可用。',
+    appearance: '外观',
+    noColor: '无颜色',
+    defaultIcon: '默认图标',
+    actions: '操作'
   },
   'zh-hant': {
     title: '工作區',
@@ -280,7 +308,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: '建立於',
     selectItem: '從左側選擇一個對話或群聊，在此開啟。',
     searchPlaceholder: '搜尋工作區',
-    unavailableItem: '此項目已無法使用。'
+    unavailableItem: '此項目已無法使用。',
+    appearance: '外觀',
+    noColor: '無顏色',
+    defaultIcon: '預設圖示',
+    actions: '動作'
   },
   ru: {
     title: 'Рабочие пространства',
@@ -315,7 +347,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'Создано',
     selectItem: 'Выберите чат или комнату слева, чтобы открыть их здесь.',
     searchPlaceholder: 'Поиск рабочих пространств',
-    unavailableItem: 'Этот элемент больше недоступен.'
+    unavailableItem: 'Этот элемент больше недоступен.',
+    appearance: 'Внешний вид',
+    noColor: 'Без цвета',
+    defaultIcon: 'Значок по умолчанию',
+    actions: 'Действия'
   },
   ar: {
     title: 'مساحات العمل',
@@ -349,7 +385,11 @@ const COPY: Record<BundledLocale, WorkspacesCopy> = {
     createdLabel: 'أُنشئ',
     selectItem: 'اختر محادثة أو غرفة من اليسار لفتحها هنا.',
     searchPlaceholder: 'البحث في مساحات العمل',
-    unavailableItem: 'هذا العنصر لم يعد متاحًا.'
+    unavailableItem: 'هذا العنصر لم يعد متاحًا.',
+    appearance: 'المظهر',
+    noColor: 'بلا لون',
+    defaultIcon: 'الأيقونة الافتراضية',
+    actions: 'إجراءات'
   }
 }
 

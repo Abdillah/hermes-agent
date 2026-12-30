@@ -1,20 +1,24 @@
 import { useState } from 'react'
 
+import { ProjectAppearancePicker } from '@/app/chat/sidebar/projects/project-appearance'
 import { PageCard } from '@/app/redesign/page-section'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
+import { DEFAULT_WORKSPACE_ICON } from './model'
 import type { WorkspacesCopy } from './workspaces-copy'
 
 export function CreateWorkspaceForm(props: {
   copy: WorkspacesCopy
   onCancel: () => void
-  onCreate: (name: string, goal: string) => Promise<void>
+  onCreate: (name: string, goal: string, appearance: { color: null | string; icon: null | string }) => Promise<void>
 }) {
   const { copy } = props
   const [name, setName] = useState('')
   const [goal, setGoal] = useState('')
+  const [color, setColor] = useState<null | string>(null)
+  const [icon, setIcon] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
 
   return (
@@ -29,7 +33,7 @@ export function CreateWorkspaceForm(props: {
               return
             }
             setBusy(true)
-            void props.onCreate(name.trim(), goal).finally(() => setBusy(false))
+            void props.onCreate(name.trim(), goal, { color, icon }).finally(() => setBusy(false))
           }}
         >
           <label className="workspaces-field">
@@ -51,6 +55,17 @@ export function CreateWorkspaceForm(props: {
               value={goal}
             />
           </label>
+          <div className="workspaces-field">
+            <span className="workspaces-field-label">{copy.appearance}</span>
+            <ProjectAppearancePicker
+              color={color}
+              defaultIcon={{ label: copy.defaultIcon, name: DEFAULT_WORKSPACE_ICON }}
+              icon={icon}
+              noColorLabel={copy.noColor}
+              onColor={setColor}
+              onIcon={setIcon}
+            />
+          </div>
           <div className="workspaces-form-actions">
             <Button disabled={!name.trim() || busy} type="submit">
               {copy.create}

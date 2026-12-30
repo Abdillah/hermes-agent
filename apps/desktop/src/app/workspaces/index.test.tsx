@@ -48,6 +48,8 @@ interface FakeWorkspace {
   slug: string
   name: string
   goal: string
+  icon?: string | null
+  color?: string | null
   archived: boolean
   created_at: number
   members: FakeMember[]
@@ -118,6 +120,8 @@ const fake = vi.hoisted(() => {
             slug: 'x',
             name: String(params.name ?? ''),
             goal: String(params.goal ?? ''),
+            icon: typeof params.icon === 'string' ? params.icon : null,
+            color: typeof params.color === 'string' ? params.color : null,
             archived: false,
             created_at: 99,
             members: []
@@ -131,7 +135,13 @@ const fake = vi.hoisted(() => {
             if (w.id !== params.id) {
               return w
             }
-            updated = { ...w, goal: String(params.goal ?? w.goal) }
+            updated = {
+              ...w,
+              ...(params.name !== undefined ? { name: String(params.name) } : {}),
+              ...(params.goal !== undefined ? { goal: String(params.goal) } : {}),
+              ...(params.icon !== undefined ? { icon: String(params.icon) || null } : {}),
+              ...(params.color !== undefined ? { color: String(params.color) || null } : {})
+            }
             return updated
           })
           setListFor(connection, next)
@@ -595,9 +605,7 @@ describe('WorkspacesView', () => {
     ])
     act(() => $projectsChangeTick.set($projectsChangeTick.get() + 1))
 
-    expect(
-      await screen.findByRole('button', { name: /^Workspaces: Launch Updated/ }, { timeout: 2500 })
-    ).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /^Workspaces: Launch Updated/ }, { timeout: 2500 })).toBeTruthy()
     expect(fake.calls.filter(call => call.method === 'workspaces.list').length).toBeGreaterThan(listsBefore)
     expect(screen.queryByText(/Ship Friday/)).toBeNull()
   })
@@ -635,9 +643,7 @@ describe('WorkspacesView', () => {
     fake.calls.length = 0
     act(() => $projectsChangeTick.set($projectsChangeTick.get() + 1))
     renderPage()
-    await waitFor(() =>
-      expect(fake.calls.filter(call => call.method === 'workspaces.list')).toHaveLength(2)
-    )
+    await waitFor(() => expect(fake.calls.filter(call => call.method === 'workspaces.list')).toHaveLength(2))
     expect(await screen.findByRole('button', { name: /^Workspaces: Launch/ })).toBeTruthy()
   })
 
@@ -1032,13 +1038,31 @@ describe('WorkspacesView', () => {
     fireEvent.change(screen.getByPlaceholderText(/working toward|pour|Ziel|objetivo|目指|努力|努力|целью|الهدف/), {
       target: { value: 'Book flights' }
     })
+    fireEvent.click(screen.getAllByRole('button', { name: /^hsl\(/ })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'rocket' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.create')).toBe(true))
     const create = fake.calls.find(call => call.method === 'workspaces.create')!
     expect(create.connection).toBe('local')
     expect(create.profile).toBe('default')
+    expect(create.params).toMatchObject({ icon: 'rocket' })
+    expect(create.params.color).toMatch(/^hsl\(/)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Workspaces: Trip' })).toBeTruthy()
+    })
+  })
+
+  it('changes the selected workspace appearance from the switcher kebab menu', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: 'Workspaces: Launch' })
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions' }), { button: 0, pointerType: 'mouse' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Appearance' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'rocket' }))
+
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.update')).toBe(true))
+    expect(fake.calls.find(call => call.method === 'workspaces.update')?.params).toMatchObject({
+      id: 'w_launch',
+      icon: 'rocket'
     })
   })
 
