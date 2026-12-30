@@ -231,8 +231,8 @@ importers:
         specifier: 3.14.14
         version: 3.14.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@vscode/codicons':
-        specifier: 0.0.45
-        version: 0.0.45
+        specifier: 0.0.46-61
+        version: 0.0.46-61
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -3595,6 +3595,9 @@ packages:
 
   '@vscode/codicons@0.0.45':
     resolution: {integrity: sha512-1KAZ7XCMagp5Gdrlr4bbbcAqgcIL623iO1wW6rfcSVGAVUQvR0WP7bQx1SbJ11gmV3fdQTSEFIJQ/5C+HuVasw==}
+
+  '@vscode/codicons@0.0.46-61':
+    resolution: {integrity: sha512-1EFrPdNFtxitNe/NYV+uEZjCrJvMd7g7cQGUkp6pDJYZoTH0VjV25n1sAKlOKgP/kwBgRUfMten9SiAw9Xwo5A==}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -9755,6 +9758,8 @@ snapshots:
       tinyrainbow: 3.2.0
 
   '@vscode/codicons@0.0.45': {}
+
+  '@vscode/codicons@0.0.46-61': {}
 
   '@xmldom/xmldom@0.8.15': {}
 
