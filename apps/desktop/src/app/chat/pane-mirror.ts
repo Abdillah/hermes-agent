@@ -55,6 +55,8 @@ export interface PaneMirror<T> {
   /** The SPOKEN twin of `tabLead` (see PaneChrome.tabDescription): the strip
    *  points the tab's `aria-describedby` at it, so it self-subscribes too. */
   tabDescription?: (key: string) => ReactNode
+  /** Quiet metadata after the tab label (see PaneChrome.tabMeta). */
+  tabMeta?: (key: string) => ReactNode
   /** Custom label NODE for the tile's tab, self-subscribing for the same reason
    *  as `tabLead` — a name that moves faster than re-registration (see
    *  PaneChrome.tabTitle). Falls back to `title`. */
@@ -149,6 +151,7 @@ export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
       : undefined,
     tabDescription: cfg.tabDescription ? () => cfg.tabDescription!(key) : undefined,
     tabLead: cfg.tabLead ? () => cfg.tabLead!(key) : undefined,
+    tabMeta: cfg.tabMeta ? () => cfg.tabMeta!(key) : undefined,
     tabTitle: cfg.tabTitle ? () => cfg.tabTitle!(key) : undefined,
     tabTitleText: cfg.tabTitleText ? () => cfg.tabTitleText!(key) : undefined,
     tabWrap: cfg.tabWrap ? (tab: ReactElement) => cfg.tabWrap!(key, tab) : undefined

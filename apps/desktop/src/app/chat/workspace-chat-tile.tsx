@@ -14,6 +14,7 @@ import { Component, type ReactNode } from 'react'
 
 import { discardWorkspaceDraft } from '@/app/workspaces/draft-chat'
 import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
+import { SessionTabAgentName } from '@/components/session-tab-agent'
 import {
   $sessionTiles,
   closeSessionTile,
@@ -114,6 +115,7 @@ export const watchWorkspaceChatTiles = paneMirror<{ storedSessionId: string }>({
   anchor: () => WORKSPACE_ANCHOR_PANE,
   minWidth: '20rem',
   title: tileTitle,
+  tabMeta: storedSessionId => <SessionTabAgentName sessionId={storedSessionId} title={tileTitle(storedSessionId)} />,
   render: storedSessionId => <WorkspaceChatPane storedSessionId={storedSessionId} />,
   close: closeWorkspaceChatTile,
   store: workspacesTreeStore

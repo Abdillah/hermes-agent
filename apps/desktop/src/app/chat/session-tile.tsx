@@ -37,6 +37,7 @@ import {
   workspaceOwnerTitle,
   workspaceSessionRenameable
 } from '@/components/pane-shell/workspace-scope'
+import { SessionTabAgentName } from '@/components/session-tab-agent'
 import { type MenuKit } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -1480,6 +1481,7 @@ export const watchSessionTiles = paneMirror<SessionTile>({
   // status dot.
   tabLead: storedSessionId => <SessionTileTabLead storedSessionId={storedSessionId} />,
   tabDescription: storedSessionId => <SessionTileTabDescription storedSessionId={storedSessionId} />,
+  tabMeta: storedSessionId => <SessionTabAgentName sessionId={storedSessionId} title={tileCaption(storedSessionId)} />,
   // takes its name from the composer instead — live, without re-registering. An
   // unsent draft's stub is not a real row: Portal names it locally until the first
   // send lists the chat; classic keeps the registered placeholder exactly as before.

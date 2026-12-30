@@ -1285,6 +1285,7 @@ export function TreeGroup({
                           </TabKeyHint>
                         ) : null}
                         <PaneTabLabel>{tabLabel(paneId)}</PaneTabLabel>
+                        {chrome.tabMeta && <span data-slot="pane-tab-meta">{chrome.tabMeta()}</span>}
                         {chrome.tabDescription && (
                           <span className="sr-only" id={`${paneId}-tab-description`}>
                             {chrome.tabDescription()}

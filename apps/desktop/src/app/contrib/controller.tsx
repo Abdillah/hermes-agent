@@ -43,6 +43,7 @@ import {
 } from '@/components/pane-shell/tree/store'
 import { $workspaceOwnerLabels, workspaceOwnerTitle } from '@/components/pane-shell/workspace-scope'
 import { AppPromptOverlays } from '@/components/prompt-overlays'
+import { SessionTabAgentName } from '@/components/session-tab-agent'
 import { Codicon } from '@/components/ui/codicon'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { discoverBundledPlugins } from '@/contrib/plugins'
@@ -51,16 +52,7 @@ import { registry } from '@/contrib/registry'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
 import { LocalizedTabTitle, translateNow } from '@/i18n'
 import { NEW_SESSION_TITLE, sessionTitle as storedSessionTitle } from '@/lib/chat-runtime'
-import {
-  Download,
-  FileText,
-  LayoutDashboard,
-  PanelBottom,
-  PanelTop,
-  Upload,
-  Users,
-  Zap
-} from '@/lib/icons'
+import { Download, FileText, LayoutDashboard, PanelBottom, PanelTop, Upload, Users, Zap } from '@/lib/icons'
 import { type KeybindContribution, KEYBINDS_AREA } from '@/lib/keybinds/actions'
 import { TRANSCRIPT_DIRECTIVE_AREA, type TranscriptDirectiveContribution } from '@/lib/transcript-directives'
 import { setYoloEnabled } from '@/lib/yolo-session'
@@ -566,18 +558,19 @@ const syncWorkspaceTitle = () => {
   // A canonical bot chat's face lives in its tab, so only that main tab gets a
   // lead; every other Portal main tab keeps today's icon-less width.
   const botChatTab = Boolean(selected && isCanonicalBotChatSession(selected))
+  // The placeholder, not the draft's live name — `tabTitle` below renders
+  // that. Keeping it here would re-register the pane on every keystroke.
+  // A bot chat reads as its BOT: every canonical Bot Chat is stored under
+  // the same name, which told two open bots apart by nothing (#99152).
+  const title = workspaceOwnerTitle(
+    stored ? storedSessionTitle(stored) : NEW_SESSION_TITLE,
+    selected ? $botChatScopes.get()[selected] : undefined
+  )
 
   registry.register({
     id: 'workspace',
     area: 'panes',
-    // The placeholder, not the draft's live name — `tabTitle` below renders
-    // that. Keeping it here would re-register the pane on every keystroke.
-    // A bot chat reads as its BOT: every canonical Bot Chat is stored under
-    // the same name, which told two open bots apart by nothing (#99152).
-    title: workspaceOwnerTitle(
-      stored ? storedSessionTitle(stored) : NEW_SESSION_TITLE,
-      selected ? $botChatScopes.get()[selected] : undefined
-    ),
+    title,
     data: {
       // Per Figma 00 · Global: Portal chat tabs stay quiet unless the chat has
       // something to say — the sidebar row's working/needs-input/unread mark
@@ -608,6 +601,7 @@ const syncWorkspaceTitle = () => {
           : undefined,
       // A draft's name lives in its composer, not in any session row, so the
       tabTitle: stored ? undefined : () => <SessionDraftTitle scope={selected} />,
+      tabMeta: selected ? () => <SessionTabAgentName sessionId={selected} title={title} /> : undefined,
       // Pages aren't tab-able: the main zone's bar stands down while one shows.
       headerVeto: $workspaceIsPage.get(),
       // Page-owned controls take the vetoed tab row. Deliberately NOT the

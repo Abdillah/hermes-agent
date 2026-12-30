@@ -155,7 +155,11 @@
 :root[data-shell='portal']
   [data-zone-tabstrip]
   [role='tab']:has(.chat-agent-tab-avatar[data-compact])
-  [data-slot='pane-tab-label'] {
+  [data-slot='pane-tab-label'],
+:root[data-shell='portal']
+  [data-zone-tabstrip]
+  [role='tab']:has(.chat-agent-tab-avatar[data-compact])
+  [data-slot='pane-tab-meta'] {
   display: none;
 }
 

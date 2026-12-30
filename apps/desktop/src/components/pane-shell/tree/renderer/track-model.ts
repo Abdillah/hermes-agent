@@ -131,6 +131,10 @@ interface PaneChrome extends PaneSizing {
    *  exposes as the tab's `aria-describedby`. Empty while the tab has nothing
    *  to announce (an idle chat), which leaves it with the title alone. */
   tabDescription?: () => React.ReactNode
+  /** A quiet metadata suffix after the tab label (e.g. the owning agent name
+   *  on a chat tab). Self-subscribing, like `tabLead`, so late roster or
+   *  session-row data never re-registers the pane. */
+  tabMeta?: () => React.ReactNode
   /** Mint another tab of THIS pane's kind — the strip's "+" while this pane is
    *  active. A Browser tab makes another Browser tab; a pane that is one of a
    *  kind (a file peek) leaves it absent and the strip falls back to the chat
