@@ -540,6 +540,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     void reconcileWorkspace(selectedEntry)
   }, [creating, reconcileWorkspace, reconciledWorkspace, selectedEntry])
 
+  // The create form lives in the primary `workspace` pane. A member chat/room tab may be the active
+  // tab (restored on entry or opened by the user), so bring the primary pane forward or the form
+  // stays unmounted behind an open chat.
+  useEffect(() => {
+    if (creating) {
+      focusWorkspacePane(WORKSPACES_MAIN_PANE)
+    }
+  }, [creating, focusWorkspacePane])
+
   const clearSelectionIfMember = (entry: WorkspaceEntry, member: WorkspaceWireMember) => {
     const memberKey = workspaceMemberKey(member)
     const current = $portalWorkspaceLastMember.get()

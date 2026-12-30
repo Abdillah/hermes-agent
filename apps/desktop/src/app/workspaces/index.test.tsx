@@ -1040,6 +1040,17 @@ describe('WorkspacesView', () => {
     expect(add.connection).toBe('local')
   })
 
+  it('opens the New workspace form from the switcher even while a chat tab is active', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New workspace' }))
+
+    expect(await screen.findByPlaceholderText('Launch prep')).toBeTruthy()
+  })
+
   it('creates a workspace on the active/current device from the switcher menu', async () => {
     const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
