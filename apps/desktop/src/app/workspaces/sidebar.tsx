@@ -27,7 +27,12 @@ import { sessionPinId } from '@/store/session'
 import { $sessionDotStateById } from '@/store/session-dot-state'
 
 import { AddMemberDialog, type WorkspacePickerAgent, type WorkspacePickerItem } from './add-member-dialog'
-import { type WorkspaceEntry, workspaceMemberKey, type WorkspaceWireMember } from './model'
+import {
+  type WorkspaceAppearancePatch,
+  type WorkspaceEntry,
+  workspaceMemberKey,
+  type WorkspaceWireMember
+} from './model'
 import { WorkspaceSwitcher } from './switcher'
 import { type WorkspacesCopy } from './workspaces-copy'
 
@@ -73,6 +78,7 @@ interface WorkspacesSidebarProps {
   onNewChat: (entry: WorkspaceEntry, agent: SimplifiedAgent) => void
   onNewGroupChat: (entry: WorkspaceEntry) => void
   onRemoveChat: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
+  onWorkspaceAppearance: (entry: WorkspaceEntry, patch: WorkspaceAppearancePatch) => void | Promise<void>
   onRemoveRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
   onSelectChat: (entry: WorkspaceEntry, member: WorkspaceWireMember, row: SessionInfo) => void
   onSelectRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember, room: GatewayGroupRoom) => void
@@ -120,6 +126,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
             copy={copy}
             entries={props.entries}
             loading={props.loading}
+            onAppearance={props.onWorkspaceAppearance}
             onNew={props.onNew}
             onSelect={props.onSelectWorkspace}
             selected={props.selectedEntry}
@@ -200,6 +207,14 @@ function WorkspaceSectionHeader(props: {
         <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap [font-family:var(--portal-sidebar-label-font)] text-[length:var(--portal-sidebar-label-size)] font-normal leading-[var(--portal-sidebar-label-line)]">
           {props.label}
         </span>
+        {props.count > 0 && (
+          <span
+            aria-hidden
+            className="min-w-[1.4375rem] rounded-[var(--portal-sidebar-count-radius)] bg-(--portal-sidebar-count-fill) px-2 py-[0.1875rem] text-center text-[length:var(--portal-sidebar-caption)] leading-[1.2] font-semibold tabular-nums text-(--portal-text-brand)"
+          >
+            {props.count}
+          </span>
+        )}
         <ChevronDown
           aria-hidden
           className={cn(
@@ -207,26 +222,13 @@ function WorkspaceSectionHeader(props: {
             !props.open && '-rotate-90 rtl:rotate-90'
           )}
         />
-        {props.count > 0 && (
-          <span
-            aria-hidden
-            className="ms-auto min-w-[1.4375rem] rounded-[var(--portal-sidebar-count-radius)] bg-(--portal-sidebar-count-fill) px-2 py-[0.1875rem] text-center text-[length:var(--portal-sidebar-caption)] leading-[1.2] font-semibold tabular-nums text-(--portal-text-brand)"
-          >
-            {props.count}
-          </span>
-        )}
       </button>
       {props.action}
     </div>
   )
 }
 
-function SectionActionButton(props: {
-  children: ReactNode
-  disabled?: boolean
-  label: string
-  onClick?: () => void
-}) {
+function SectionActionButton(props: { children: ReactNode; disabled?: boolean; label: string; onClick?: () => void }) {
   return (
     <Tip label={props.label}>
       <Button
@@ -271,7 +273,13 @@ function NewChatAction(props: {
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <Tip className={open ? 'hidden' : undefined} label={props.label}>
         <DropdownMenuTrigger asChild>
-          <Button aria-label={props.label} className={SECTION_ACTION_CLASS} size="icon-xs" type="button" variant="ghost">
+          <Button
+            aria-label={props.label}
+            className={SECTION_ACTION_CLASS}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
             <Message aria-hidden />
           </Button>
         </DropdownMenuTrigger>
@@ -282,12 +290,7 @@ function NewChatAction(props: {
           const name = qualifiedAgentLabel(agent.label, agent.gateway)
 
           return (
-            <DropdownMenuItem
-              aria-label={name}
-              key={agent.id}
-              onSelect={() => props.onNewChat(agent)}
-              textValue={name}
-            >
+            <DropdownMenuItem aria-label={name} key={agent.id} onSelect={() => props.onNewChat(agent)} textValue={name}>
               <span className="flex min-w-0 items-center gap-2">
                 <Message aria-hidden className="size-3.5 shrink-0 text-(--ui-text-tertiary)" />
                 <span className="min-w-0 truncate">{agent.label}</span>
@@ -331,11 +334,7 @@ function chatPickerId(row: SessionInfo): string {
 
 /** Chats' quiet second line: first message when it says more than the title, else branch · model ·
  *  message/tool counts (sessionRowSubtitle in simplified-session-list). */
-function chatRowSubtitle(
-  row: SessionInfo,
-  title: string,
-  t: ReturnType<typeof useI18n>['t']
-): string | null {
+function chatRowSubtitle(row: SessionInfo, title: string, t: ReturnType<typeof useI18n>['t']): string | null {
   const preview = row.preview?.replace(/\s+/g, ' ').trim()
   const displayTitle = title.replace(/\s+/g, ' ').trim()
 
