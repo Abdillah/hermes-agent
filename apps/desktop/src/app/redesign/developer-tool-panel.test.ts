@@ -49,6 +49,7 @@ import {
   hideDeveloperToolPanel,
   installDeveloperToolPanelWidth,
   prepareDeveloperToolPanel,
+  registerDeveloperToolPanelWidthPane,
   toggleDeveloperToolPanel
 } from './developer-tool-panel'
 
@@ -158,6 +159,40 @@ it('folds a resize of whichever tool shows into the one width every tool panel s
   stop()
   setPaneWidthOverride('files', undefined)
   $developerToolPanelWidth.set(null)
+})
+
+it('shares the right-panel width with a registered secondary-tree pane', () => {
+  $shellChoice.set(true)
+  const root = document.createElement('div')
+  const stopInstall = installDeveloperToolPanelWidth(root)
+  let stopRegister = registerDeveloperToolPanelWidthPane('workspace-inspector')
+
+  try {
+    setPaneWidthOverride('workspace-inspector', 460)
+    expect($developerToolPanelWidth.get()).toBe(460)
+    expect($paneStates.get()['workspace-inspector']?.widthOverride).toBeUndefined()
+    expect(root.style.getPropertyValue('--developer-tool-panel-width')).toBe('460px')
+
+    clearPaneWidthOverride('workspace-inspector')
+    expect($developerToolPanelWidth.get()).toBeNull()
+    expect(root.style.getPropertyValue('--developer-tool-panel-width')).toBe('')
+
+    // Unregistering stops sharing; a later registration adopts a saved pane override.
+    stopRegister()
+    stopRegister = () => {}
+    setPaneWidthOverride('workspace-inspector', 390)
+    expect($paneStates.get()['workspace-inspector']?.widthOverride).toBe(390)
+    expect($developerToolPanelWidth.get()).toBeNull()
+
+    stopRegister = registerDeveloperToolPanelWidthPane('workspace-inspector')
+    expect($developerToolPanelWidth.get()).toBe(390)
+    expect($paneStates.get()['workspace-inspector']?.widthOverride).toBeUndefined()
+  } finally {
+    stopRegister()
+    stopInstall()
+    $paneStates.set({})
+    $developerToolPanelWidth.set(null)
+  }
 })
 
 it('resets the shared tool-panel width when a tool pane or all panes clear width overrides in Portal', () => {

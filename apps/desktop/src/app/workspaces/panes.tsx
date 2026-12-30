@@ -7,6 +7,7 @@
 import { createContext, type ReactNode, useContext } from 'react'
 
 import { WORKSPACE_ANCHOR_PANE } from '@/app/chat/workspace-chat-tile'
+import { developerToolSizing, registerDeveloperToolPanelWidthPane } from '@/app/redesign/developer-tool-panel'
 import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
 import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
 import { registry } from '@/contrib/registry'
@@ -102,6 +103,10 @@ export function registerWorkspacesPanes(): void {
 
   registered = true
 
+  // The Details inspector is the Workspaces surface's right sidebar: it shares Chats' right-panel
+  // width (default, resize, double-click reset) instead of carrying an isolated fixed width.
+  registerDeveloperToolPanelWidthPane(WORKSPACES_INSPECTOR_PANE)
+
   registry.registerMany([
     {
       area: workspacesTreeStore.paneArea,
@@ -139,11 +144,10 @@ export function registerWorkspacesPanes(): void {
         placement: 'right',
         collapsible: false,
         dock: { pane: WORKSPACES_MAIN_PANE, pos: 'right' },
-        minWidth: '16rem',
+        ...developerToolSizing('17.5rem'),
         tabTitle: () => <WorkspacesInspectorTabTitle />,
         tabTitleText: () => 'Details',
-        uncloseable: true,
-        width: 'var(--workspaces-inspector-width, 20rem)'
+        uncloseable: true
       },
       id: WORKSPACES_INSPECTOR_PANE,
       render: () => <WorkspacesInspectorPane />,

@@ -21,7 +21,6 @@ import {
   workspaceRoomPaneId
 } from '@/app/chat/workspace-room-tile'
 import type { WiringActions } from '@/app/contrib/types'
-import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
 import { CompactNavButton } from '@/app/shell/compact-nav'
 import { $shellSheet } from '@/app/shell/shell-sheet'
@@ -117,29 +116,6 @@ initWorkspacesPaneTree()
 
 interface WorkspacesViewProps {
   actions: WiringActions
-}
-
-function WorkspacesPanelToggle({ open }: { open: boolean }) {
-  const { t } = useI18n()
-  const label = open ? t.simplifiedAgents.hidePanel : t.simplifiedAgents.showPanel
-
-  return (
-    <Tip label={label} placement="toolbar">
-      <Button
-        aria-expanded={open}
-        aria-label={label}
-        className="portal-chrome-button"
-        data-slot="workspaces-panel-toggle"
-        onClick={togglePageSidebar}
-        onPointerDown={event => event.stopPropagation()}
-        size="icon-titlebar"
-        type="button"
-        variant="ghost"
-      >
-        <TitlebarIcon name={open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
-      </Button>
-    </Tip>
-  )
 }
 
 function WorkspacesInspectorToggle({ open, onToggle, label }: { open: boolean; onToggle: () => void; label: string }) {
@@ -1423,7 +1399,6 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
               ),
               tools: (
                 <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
-                  <WorkspacesPanelToggle open={panelOpen} />
                   <WorkspacesInspectorToggle
                     label={copy.details}
                     onToggle={() => setInspectorOpen(value => !value)}

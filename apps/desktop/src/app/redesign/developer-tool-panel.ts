@@ -70,7 +70,7 @@ export const $developerToolPanelWidth = persistentAtom<null | number>(
 )
 
 /** The width every tool pane declares in the redesign. */
-export const DEVELOPER_TOOL_PANEL_WIDTH = `var(${WIDTH_PROPERTY}, var(--portal-tool-panel-width))`
+export const DEVELOPER_TOOL_PANEL_WIDTH = `var(${WIDTH_PROPERTY}, var(--portal-tool-panel-width, 23.75rem))`
 
 // The tools the app ships, each with an app store owning its visibility (bindPaneVisibility /
 // bindToolPaneCollapse). Overview is always pinned first in Portal's consolidated side panel;
@@ -89,14 +89,45 @@ export const isSidePanelZone = (panes: readonly string[]) =>
   !panes.includes('sessions') &&
   panes.some(id => BUILT_IN_TOOLS.includes(id) || isRegisteredToolPanelPane(id))
 
+/** Panes in another tree instance (Workspaces' Details inspector) that share the right panel's
+ *  width. They only join the width bookkeeping — never Chats' tool gathering or hiding. */
+const sharedWidthPanes = new Set<string>()
+
+const sharesDeveloperToolPanelWidth = (paneId: string): boolean => isTool(paneId) || sharedWidthPanes.has(paneId)
+
+/** A pane outside Chats' tool panel that shares its right-panel width. Calling it adopts any
+ *  width already stored on the pane, so the first drag after an upgrade doesn't get stranded. */
+export function registerDeveloperToolPanelWidthPane(paneId: string): () => void {
+  sharedWidthPanes.add(paneId)
+  absorbDeveloperToolPanelWidth()
+
+  return () => {
+    sharedWidthPanes.delete(paneId)
+  }
+}
+
 /** A tool pane's sizing in the redesign: the shared width, never under the tool's own minimum (the
  *  terminal and the browser need more room than the file tree). Classic keeps each pane's own. */
 export function developerToolSizing(minWidth: string): PaneSizing {
   return { width: DEVELOPER_TOOL_PANEL_WIDTH, minWidth }
 }
 
-/** Mirror the shared width onto the document, and fold a sash resize of whichever tool is showing
- *  (the pane shell writes it to that pane alone) into the one width every tool reads. */
+/** Fold a sash resize of whichever shared-width pane is showing (the pane shell writes it to that
+ *  pane alone) into the one width every tool and registered right panel reads. */
+function absorbDeveloperToolPanelWidth(): void {
+  if (!$portalShell.get()) {
+    return
+  }
+
+  for (const [paneId, state] of Object.entries($paneStates.get())) {
+    if (sharesDeveloperToolPanelWidth(paneId) && state.widthOverride !== undefined) {
+      $developerToolPanelWidth.set(Math.round(state.widthOverride))
+      setPaneWidthOverride(paneId, undefined)
+    }
+  }
+}
+
+/** Mirror the shared width onto the document. */
 export function installDeveloperToolPanelWidth(root: HTMLElement = document.documentElement): () => void {
   const stopWidth = $developerToolPanelWidth.subscribe(width => {
     if (width === null) {
@@ -106,23 +137,11 @@ export function installDeveloperToolPanelWidth(root: HTMLElement = document.docu
     }
   })
 
-  const absorb = () => {
-    if (!$portalShell.get()) {
-      return
-    }
-
-    for (const [paneId, state] of Object.entries($paneStates.get())) {
-      if (isTool(paneId) && state.widthOverride !== undefined) {
-        $developerToolPanelWidth.set(Math.round(state.widthOverride))
-        setPaneWidthOverride(paneId, undefined)
-      }
-    }
-  }
-
+  const absorb = absorbDeveloperToolPanelWidth
   const stopStates = $paneStates.subscribe(absorb)
   const stopShell = $portalShell.listen(absorb)
   const stopReset = onPaneWidthReset(paneId => {
-    if ($portalShell.get() && (paneId === null || isTool(paneId))) {
+    if ($portalShell.get() && (paneId === null || sharesDeveloperToolPanelWidth(paneId))) {
       $developerToolPanelWidth.set(null)
     }
   })

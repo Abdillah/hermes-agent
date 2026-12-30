@@ -6,13 +6,16 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WiringActions } from '@/app/contrib/types'
+import { togglePageSidebar } from '@/app/overlays/page-sidebar'
 import { $widthClass } from '@/app/redesign/breakpoints'
+import { DEVELOPER_TOOL_PANEL_WIDTH } from '@/app/redesign/developer-tool-panel'
 import { usePortalZoneHeader } from '@/app/redesign/portal-conversation-header'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { allPaneIds } from '@/components/pane-shell/tree/model'
 import { provideZoneHeader } from '@/components/pane-shell/tree/renderer/zone-header-provider'
 import { defaultTreeStore } from '@/components/pane-shell/tree/store'
 import { workspacesTreeStore } from '@/components/pane-shell/tree/workspaces-tree-store'
+import { registry } from '@/contrib/registry'
 import type { SessionInfo } from '@/hermes'
 import { en } from '@/i18n/en'
 import type * as ConnectionRegistryStore from '@/store/connection-registry-state'
@@ -471,6 +474,14 @@ function chooseOption(select: HTMLElement, name: string) {
   fireEvent.change(select, { target: { value: option.value } })
 }
 
+function compactNavButton(container: HTMLElement): HTMLElement {
+  const button = container.querySelector<HTMLElement>('[data-slot="compact-nav-toggle"]')
+
+  expect(button).not.toBeNull()
+
+  return button!
+}
+
 describe('WorkspacesView', () => {
   it('renders as a first-class page without overlay chrome or a dismissive close button', async () => {
     const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
@@ -484,9 +495,10 @@ describe('WorkspacesView', () => {
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.querySelector('[data-overlay-surface]')).toBeNull()
     expect(screen.queryByRole('button', { name: /close/i })).toBeNull()
-    // The Details toggle and panel toggle live in the Workspaces main chat bar, beside the tabs.
+    // The Details toggle lives in the Workspaces main chat bar, beside the tabs; the left sidebar
+    // folds through its rail destination, never a second button beside it.
     const mainHeader = container.querySelector('[data-tree-group="grp-workspaces-main"] > [data-panel-header]')
-    expect(mainHeader?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
+    expect(mainHeader?.querySelector('[data-slot="workspaces-panel-toggle"]')).toBeNull()
     expect(mainHeader?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
   })
 
@@ -1081,16 +1093,19 @@ describe('WorkspacesView', () => {
     expect(await screen.findByText('Ship Thursday')).toBeTruthy()
   })
 
-  it('toggles the sidebar panel from the page chrome at wide widths', async () => {
+  it('folds the sidebar through the global panel toggle without a chat-bar button', async () => {
     const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
+    expect(container.querySelector('[data-slot="workspaces-panel-toggle"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.simplifiedAgents.showPanel })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.simplifiedAgents.hidePanel })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
+    act(() => togglePageSidebar())
+    await waitFor(() => expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull())
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
-    expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull()
+    act(() => togglePageSidebar())
+    await waitFor(() => expect(container.ownerDocument.querySelector('.page-sidebar-panel')).not.toBeNull())
   })
 
   it('opens the page sidebar sheet from the compact navigation menu button', async () => {
@@ -1099,27 +1114,25 @@ describe('WorkspacesView', () => {
     await screen.findByText('Pick a chat or room on the left to open it here.')
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
 
-    const menu = screen.getByRole('button', { name: en.simplifiedAgents.showPanel })
+    const menu = compactNavButton(container)
     expect(menu.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(menu)
     expect($shellSheet.get()).toBe('page')
     expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }).getAttribute('aria-expanded')).toBe(
-      'true'
-    )
+    expect(compactNavButton(container).getAttribute('aria-expanded')).toBe('true')
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    fireEvent.click(compactNavButton(container))
     expect($shellSheet.get()).toBeNull()
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
 
-  it('toggles the sidebar sheet from the chrome toggle at medium widths', async () => {
+  it('toggles the sidebar sheet from the global panel toggle at medium widths', async () => {
     $widthClass.set('medium')
     const { container } = renderPage()
     await screen.findByText('Pick a chat or room on the left to open it here.')
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    act(() => togglePageSidebar())
     expect($shellSheet.get()).toBe('page')
     expect(await screen.findByRole('button', { name: 'Launch research' })).toBeTruthy()
     const panel = container.ownerDocument.querySelector('.page-sidebar-panel')
@@ -1127,7 +1140,7 @@ describe('WorkspacesView', () => {
     expect(panel?.closest('[data-page-surface]')).not.toBeNull()
     expect(panel?.parentElement?.parentElement).toBe(container.ownerDocument.body)
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.hidePanel }))
+    act(() => togglePageSidebar())
     expect($shellSheet.get()).toBeNull()
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
   })
@@ -1136,7 +1149,7 @@ describe('WorkspacesView', () => {
     $widthClass.set('compact')
     const { container } = renderPage()
     await screen.findByText('Pick a chat or room on the left to open it here.')
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    fireEvent.click(compactNavButton(container))
     expect($shellSheet.get()).toBe('page')
 
     await openSwitcher()
@@ -1150,7 +1163,7 @@ describe('WorkspacesView', () => {
     $widthClass.set('compact')
     const { container } = renderPage()
     await screen.findByText('Pick a chat or room on the left to open it here.')
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    fireEvent.click(compactNavButton(container))
     expect($shellSheet.get()).toBe('page')
 
     await openSwitcher()
@@ -1159,13 +1172,13 @@ describe('WorkspacesView', () => {
     expect(container.ownerDocument.querySelector('.page-sidebar-panel')).toBeNull()
     expect(screen.getAllByText('Remote Lab').length).toBeGreaterThan(0)
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    fireEvent.click(compactNavButton(container))
     expect($shellSheet.get()).toBe('page')
     await openSwitcher()
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Launch' }))
     await waitFor(() => expect($shellSheet.get()).toBeNull())
 
-    fireEvent.click(screen.getByRole('button', { name: en.simplifiedAgents.showPanel }))
+    fireEvent.click(compactNavButton(container))
     expect($shellSheet.get()).toBe('page')
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
     expect($shellSheet.get()).toBeNull()
@@ -1239,7 +1252,7 @@ describe('WorkspacesView', () => {
 
     try {
       const { container } = renderPage()
-      fireEvent.click(await screen.findByRole('button', { name: en.simplifiedAgents.showPanel }))
+      fireEvent.click(compactNavButton(container))
       await screen.findByRole('button', { name: /^Workspaces: Launch/ })
       fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
       await screen.findByTestId('workspace-chat')
@@ -1253,7 +1266,7 @@ describe('WorkspacesView', () => {
       const tools = mainHeader!.querySelector('[data-slot="portal-chat-bar-tools"]')
       expect(leading?.querySelector('[data-slot="compact-nav-toggle"]')).not.toBeNull()
       expect(picker).not.toBeNull()
-      expect(tools?.querySelector('[data-slot="workspaces-panel-toggle"]')).not.toBeNull()
+      expect(tools?.querySelector('[data-slot="workspaces-panel-toggle"]')).toBeNull()
       expect(tools?.querySelector('[data-slot="workspaces-inspector-toggle"]')).not.toBeNull()
       // One top bar: menu leading, tab dropdown filling the middle, Workspaces switches trailing.
       expect(leading!.compareDocumentPosition(picker!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1290,6 +1303,24 @@ describe('WorkspacesView', () => {
       expect.arrayContaining(['workspace-chat:ses-1', expect.stringMatching(/^workspace-room:/)])
     )
     expect(defaultTreeStore.$layoutTree.get()).toBe(activeBefore)
+  })
+
+  it('sizes the Details inspector like the Chats right sidebar', async () => {
+    const { container } = renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+
+    const inspectorPane = registry
+      .getArea(workspacesTreeStore.paneArea)
+      .find(entry => entry.id === 'workspace-inspector')
+    expect(inspectorPane?.data).toMatchObject({
+      minWidth: '17.5rem',
+      placement: 'right',
+      width: DEVELOPER_TOOL_PANEL_WIDTH
+    })
+    expect((inspectorPane?.data as { maxWidth?: string } | undefined)?.maxWidth).toBeUndefined()
+    const wrapper = container.querySelector('[data-tree-group="grp-workspaces-inspector"]')?.parentElement
+    expect(wrapper?.getAttribute('style')).toContain(`flex: 0 1 ${DEVELOPER_TOOL_PANEL_WIDTH}`)
+    expect(wrapper?.getAttribute('style')).toContain('min-width: 17.5rem')
   })
 
   it('releases Workspaces-owned pane/session claims on unmount', async () => {
