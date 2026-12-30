@@ -206,6 +206,42 @@ def build_exec_args(endpoint: SshEndpoint, remote_command: str,
             "--", endpoint.target, remote_command]
 
 
+def login_env_snapshot_path(endpoint: SshEndpoint) -> str:
+    """Remote login-shell environment snapshot, shared by every exec on this connection identity."""
+    key = hashlib.sha256(f"{endpoint.target}:{endpoint.port}".encode()).hexdigest()[:16]
+    return f".hermes/desktop-ssh/login-env-{key}.sh"
+
+
+def _login_env_capture_script(snapshot_rel: str) -> str:
+    return (
+        "umask 077\n"
+        'd="$HOME/.hermes/desktop-ssh"\n'
+        'mkdir -p "$d" || exit 1\n'
+        'tmp=$(mktemp "$d/.login-env.XXXXXX") || exit 1\n'
+        '{ ( export -n SHELLOPTS BASHOPTS 2>/dev/null; export -p ); } >| "$tmp" || '
+        '{ rm -f "$tmp"; exit 1; }\n'
+        f'mv -f "$tmp" "$HOME/{snapshot_rel}"\n'
+    )
+
+
+def wrap_posix_command(endpoint: SshEndpoint, remote_command: str, *, capture_login_env: bool = False) -> str:
+    """Run a Linux/macOS payload under ``bash -c`` with the remote login shell's environment.
+
+    sshd hands a command to the user's login shell; enclosing the payload in bash keeps POSIX/bash
+    syntax independent of fish/zsh/csh, and sourcing a snapshot of ``bash -l`` gives it the same
+    environment as an interactive login shell without profile output polluting every command.
+    """
+    snapshot = login_env_snapshot_path(endpoint)
+    capture = f"bash -lc {login_shell_quote(_login_env_capture_script(snapshot))} >/dev/null 2>&1 || true\n" \
+        if capture_login_env else ""
+    script = (
+        f"{capture}"
+        f'source "$HOME/{snapshot}" >/dev/null 2>&1 || true\n'
+        f"{remote_command}"
+    )
+    return f"bash -c {login_shell_quote(script)}"
+
+
 def build_control_args(endpoint: SshEndpoint, op: str, extra: tuple[str, ...] = (),
                        connect_timeout_s: float = DEFAULT_CONNECT_TIMEOUT_S) -> list[str]:
     return ["-O", op, *extra, *base_ssh_options(endpoint.control_path, connect_timeout_s),
@@ -347,6 +383,7 @@ class SshConnection:
         self._exec_timeout_s = exec_timeout_s
         self._forward_timeout_s = forward_timeout_s
         self._posix_remote: bool | None = None
+        self._login_env_captured = False
         self._forwarded: set[str] = set()
         self._opened = False
         self._keepalive_stop: threading.Event | None = None
@@ -414,8 +451,11 @@ class SshConnection:
         Path(self.endpoint.control_path).unlink(missing_ok=True)
 
     def _probe_posix(self, timeout_s: float) -> None:
+        # Probe through bash -c like every payload below: a remote login shell may be fish/nushell/
+        # csh, where raw "uname -s" parses as a shell flag error even though the host is POSIX.
+        probe_command = f"bash -c {login_shell_quote('uname -s')}"
         try:
-            probe = self._run(build_exec_args(self.endpoint, "uname -s", self._connect_timeout_s), timeout_s)
+            probe = self._run(build_exec_args(self.endpoint, probe_command, self._connect_timeout_s), timeout_s)
         except _SshTimeout:
             return  # transport failure: leave uncached, send this payload raw
         if probe.code != 255:
@@ -425,11 +465,16 @@ class SshConnection:
         """Run one remote command over the master; stdout, or a classified SshReachError.
 
         sshd hands the command to the user's LOGIN shell; payloads are POSIX sh (fish rejects
-        ``help="$(…)"``), so Linux/Darwin remotes get them wrapped in ``sh -c``."""
+        ``help="$(…)"``), so Linux/Darwin remotes run under ``bash -c`` with the login shell's
+        environment snapshot sourced first."""
         budget = timeout_s if timeout_s is not None else self._exec_timeout_s
         if self._posix_remote is None:
             self._probe_posix(budget)
-        command = f"sh -c {login_shell_quote(remote_command)}" if self._posix_remote else remote_command
+        if self._posix_remote:
+            command = wrap_posix_command(self.endpoint, remote_command, capture_login_env=not self._login_env_captured)
+            self._login_env_captured = True
+        else:
+            command = remote_command
         try:
             result = self._run(build_exec_args(self.endpoint, command, self._connect_timeout_s), budget, stdin_data)
         except _SshTimeout as exc:

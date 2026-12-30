@@ -293,7 +293,10 @@ describe('SshConnection.openLines', () => {
     expect(calls[0].command).toBe('/usr/bin/ssh')
     expect(calls[0].options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
     expect(calls[0].args).toContain(`ControlPath=${conn.controlPath}`)
-    expect(calls[0].args.at(-1)).toMatch(/^sh -c '.*hermes gateway tickets --serve --json.*'$/)
+    const command = calls[0].args.at(-1)
+    expect(command).toMatch(/^bash -c 'bash -lc /)
+    expect(command).toContain('source "$HOME/.hermes/desktop-ssh/login-env-')
+    expect(command).toContain('hermes gateway tickets --serve --json')
     expect(conn._lineStreams.size).toBe(1)
 
     const closes: any[] = []

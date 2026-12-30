@@ -326,6 +326,40 @@ function loginShellQuote(value: string) {
   return `'${String(value).replace(/['\\]/g, ch => (ch === `'` ? `'\\''` : `'\\\\'`))}'`
 }
 
+function loginEnvSnapshotPath(conn) {
+  const key = crypto
+    .createHash('sha256')
+    .update(`${target(conn.user, conn.host)}:${conn.port}`)
+    .digest('hex')
+    .slice(0, 16)
+
+  return `.hermes/desktop-ssh/login-env-${key}.sh`
+}
+
+function loginEnvCaptureScript(snapshotRel) {
+  return [
+    'umask 077',
+    'd="$HOME/.hermes/desktop-ssh"',
+    'mkdir -p "$d" || exit 1',
+    'tmp=$(mktemp "$d/.login-env.XXXXXX") || exit 1',
+    '{ ( export -n SHELLOPTS BASHOPTS 2>/dev/null; export -p ); } >| "$tmp" || { rm -f "$tmp"; exit 1; }',
+    `mv -f "$tmp" "$HOME/${snapshotRel}"`
+  ].join('\n')
+}
+
+// sshd hands a command to the user's LOGIN shell; enclosing the payload in bash keeps POSIX/bash
+// syntax independent of fish/zsh/csh, and sourcing a snapshot of `bash -l` gives it the login
+// shell's environment without profile output polluting every command.
+function wrapPosixCommand(conn, remoteCommand, captureLoginEnv = false) {
+  const snapshot = loginEnvSnapshotPath(conn)
+  const capture = captureLoginEnv
+    ? `bash -lc ${loginShellQuote(loginEnvCaptureScript(snapshot))} >/dev/null 2>&1 || true\n`
+    : ''
+  const script = `${capture}source "$HOME/${snapshot}" >/dev/null 2>&1 || true\n${remoteCommand}`
+
+  return `bash -c ${loginShellQuote(script)}`
+}
+
 function buildExecArgs(conn, remoteCommand, connectTimeoutMs?) {
   return [
     ...baseSshOptions(conn.controlPath, connectTimeoutMs),
@@ -739,6 +773,7 @@ class SshConnection {
   _opened: boolean
   _mux: boolean
   _posixRemote: boolean | null = null
+  _loginEnvCaptured = false
   _tunnels: Map<string, any>
   _controlMasters: ControlMasterHolders
   _forwardedSpecs: Set<string>
@@ -1071,11 +1106,15 @@ class SshConnection {
   // rejects with a classified error on non-zero exit or timeout.
   //
   // sshd hands the command to the user's LOGIN shell. Payloads are POSIX sh, so
-  // fish rejects `help="$(…)"`. On Linux/Darwin wrap in `sh -c`; Windows stays raw.
+  // fish rejects `help="$(…)"`. On Linux/Darwin run under `bash -c` with the
+  // login shell environment snapshot sourced; Windows stays raw.
   async exec(remoteCommand, { timeoutMs, stdinData }: any = {}) {
     if (this._posixRemote === null) {
       try {
-        const probe: any = await runSsh(buildExecArgs(this, 'uname -s', this._connectTimeoutMs), {
+        // Probe through bash -c like every payload below: a remote login shell may be fish/nushell/
+        // csh, where raw "uname -s" parses as a shell flag error even though the host is POSIX.
+        const probeCommand = `bash -c ${loginShellQuote('uname -s')}`
+        const probe: any = await runSsh(buildExecArgs(this, probeCommand, this._connectTimeoutMs), {
           timeoutMs: timeoutMs ?? this._execTimeoutMs,
           spawnFn: this._spawnFn,
           command: this.sshBinary
@@ -1089,7 +1128,14 @@ class SshConnection {
       }
     }
 
-    const command = this._posixRemote ? `sh -c ${loginShellQuote(remoteCommand)}` : remoteCommand
+    const command = this._posixRemote
+      ? wrapPosixCommand(this, remoteCommand, !this._loginEnvCaptured)
+      : remoteCommand
+
+    if (this._posixRemote) {
+      this._loginEnvCaptured = true
+    }
+
     const args = buildExecArgs(this, command, this._connectTimeoutMs)
     let result
 
@@ -1120,7 +1166,13 @@ class SshConnection {
       throw Object.assign(new Error('SSH connection is closed'), { kind: 'closed' })
     }
 
-    const command = this._posixRemote ? `sh -c ${loginShellQuote(remoteCommand)}` : remoteCommand
+    const command = this._posixRemote
+      ? wrapPosixCommand(this, remoteCommand, !this._loginEnvCaptured)
+      : remoteCommand
+
+    if (this._posixRemote) {
+      this._loginEnvCaptured = true
+    }
 
     const child = this._spawnFn(this.sshBinary, buildExecArgs(this, command, this._connectTimeoutMs), {
       stdio: ['pipe', 'pipe', 'pipe']

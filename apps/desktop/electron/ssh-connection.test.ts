@@ -1494,21 +1494,50 @@ test('withRemoteTimeout kills a hung probe remotely instead of orphaning it (#11
   }
 })
 
-test('exec wraps POSIX payloads in sh -c so a fish login shell never parses them', async () => {
+test('exec probes POSIX through bash so a nushell/fish login shell never parses uname flags itself', async () => {
+  const spawnFn = scriptedSpawn((args: any) => {
+    const command = args.at(-1)
+
+    if (command === 'uname -s') {
+      return { code: 1, stderr: "nu::parser::unknown_flag: The `uname` command doesn't have flag `-s`" }
+    }
+
+    if (command === "bash -c 'uname -s'") {
+      return { code: 0, stdout: 'Linux\n' }
+    }
+
+    return { code: 0, stdout: 'OK\n' }
+  })
+
+  const conn = new SshConnection({ host: 'box', user: 'me' }, { spawnFn, controlDir: '/tmp/d' })
+  await conn.exec('help="$(true)"; echo "${X:-y}"')
+  assert.equal(spawnFn.calls[0].at(-1), "bash -c 'uname -s'")
+  assert.match(spawnFn.calls[1].at(-1), /^bash -c '/)
+})
+
+test('exec wraps POSIX payloads in bash -c with the login-shell environment so a fish login shell never parses them', async () => {
   const spawnFn = scriptedSpawn((args: any) =>
-    args.at(-1) === 'uname -s' ? { code: 0, stdout: 'Linux\n' } : { code: 0, stdout: 'OK\n' }
+    args.at(-1) === "bash -c 'uname -s'" ? { code: 0, stdout: 'Linux\n' } : { code: 0, stdout: 'OK\n' }
   )
 
   const conn = new SshConnection({ host: 'box', user: 'me' }, { spawnFn, controlDir: '/tmp/d' })
   await conn.exec('help="$(true)"; echo "${X:-y}"')
   const cmd = spawnFn.calls[1].at(-1)
-  assert.match(cmd, /^sh -c '/)
+  assert.match(cmd, /^bash -c '/)
+  assert.match(cmd, /bash -lc /)
+  assert.match(cmd, /login-env-[0-9a-f]{16}\.sh/)
   assert.match(cmd, /help="\$\(true\)"/)
+
+  await conn.exec('echo second')
+  const second = spawnFn.calls[2].at(-1)
+  assert.match(second, /^bash -c '/)
+  assert.doesNotMatch(second, /bash -lc /)
+  assert.match(second, /source "\$HOME\/\.hermes\/desktop-ssh\/login-env-[0-9a-f]{16}\.sh"/)
 })
 
 test('exec leaves Windows PowerShell payloads unwrapped', async () => {
   const spawnFn = scriptedSpawn((args: any) =>
-    args.at(-1) === 'uname -s' ? { code: 1, stderr: 'uname: command not found' } : { code: 0 }
+    args.at(-1) === "bash -c 'uname -s'" ? { code: 1, stderr: 'uname: command not found' } : { code: 0 }
   )
 
   const conn = new SshConnection({ host: 'box', user: 'me' }, { spawnFn, controlDir: '/tmp/d' })

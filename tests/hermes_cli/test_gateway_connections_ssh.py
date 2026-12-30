@@ -37,6 +37,7 @@ from hermes_cli.gateway_connections_ssh_transport import (
     SshConnection,
     SshEndpoint,
     SshReachError,
+    SshResult,
     build_control_args,
     build_exec_args,
     build_master_args,
@@ -44,12 +45,14 @@ from hermes_cli.gateway_connections_ssh_transport import (
     control_socket_path,
     default_control_dir,
     forward_spec,
+    login_env_snapshot_path,
     login_shell_quote,
     redact_secrets,
     short_control_dir,
     validate_key_path,
     validate_ssh_target,
     with_remote_timeout,
+    wrap_posix_command,
 )
 from tests.waiting import wait_until
 
@@ -89,6 +92,38 @@ def test_default_port_and_no_key_add_no_host_flags():
     args = build_exec_args(_endpoint(user=""), "true")
     assert "-p" not in args and "-i" not in args
     assert args[-2:] == ["box.example", "true"]
+
+
+def test_posix_probe_uses_bash_so_nushell_login_shells_detect_as_posix():
+    conn = SshConnection(_endpoint(), ssh_binary="/usr/bin/ssh")
+    commands: list[str] = []
+
+    def fake_run(args, timeout_s, stdin_data=None):
+        command = args[-1]
+        commands.append(command)
+        if command == "bash -c 'uname -s'":
+            return SshResult(0, "Linux\n", "")
+        return SshResult(0, "OK\n", "")
+
+    conn._run = fake_run  # type: ignore[method-assign]
+    conn._probe_posix(5)
+    assert conn._posix_remote is True
+    conn.exec("echo hi")
+    assert commands[0] == "bash -c 'uname -s'"
+    assert commands[1].startswith("bash -c '")
+
+
+def test_posix_exec_wraps_in_bash_c_with_login_env_snapshot():
+    endpoint = _endpoint()
+    first = wrap_posix_command(endpoint, 'help="$(true)"; echo "${X:-y}"', capture_login_env=True)
+    assert first.startswith("bash -c '")
+    assert "bash -lc" in first
+    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in first
+    assert 'help="$(true)"; echo "${X:-y}"' in first
+    later = wrap_posix_command(endpoint, "echo second", capture_login_env=False)
+    assert later.startswith("bash -c '")
+    assert "bash -lc" not in later
+    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in later
 
 
 def test_forward_binds_the_local_end_to_loopback_only():
