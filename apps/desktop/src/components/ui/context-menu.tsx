@@ -19,9 +19,36 @@ function ContextMenuPortal({ ...props }: React.ComponentProps<typeof ContextMenu
  * (status bar footer); this attribute is not. */
 export const HERMES_CONTEXT_MENU_TRIGGER_ATTR = 'data-hermes-context-menu-trigger'
 
-function ContextMenuTrigger({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
+const CONTEXT_MENU_TRIGGER_SELECTOR = `[${HERMES_CONTEXT_MENU_TRIGGER_ATTR}], [data-slot="context-menu-trigger"]`
+
+/** Whether this trigger sits inside another trigger (a session row inside a pane body,
+ *  a card inside a workspace body, …). */
+function hasOuterTrigger(element: Element): boolean {
+  return Boolean(element.parentElement?.closest(CONTEXT_MENU_TRIGGER_SELECTOR))
+}
+
+function ContextMenuTrigger({ onPointerDown, ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
   return (
-    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} data-hermes-context-menu-trigger="" />
+    <ContextMenuPrimitive.Trigger
+      data-slot="context-menu-trigger"
+      {...props}
+      data-hermes-context-menu-trigger=""
+      onPointerDown={event => {
+        onPointerDown?.(event)
+        // Radix starts a 700ms touch long-press timer on every trigger a pointerdown bubbles
+        // through, so a nested row menu and its enclosing pane/zone menu would both open.
+        // Let the innermost trigger own the gesture: stop touch/pen pointerdown from reaching
+        // outer triggers' timers. Right-click already cancels the outer handler via
+        // defaultPrevented, so mouse pointerdowns still bubble normally.
+        if (
+          event.pointerType !== 'mouse' &&
+          event.currentTarget instanceof Element &&
+          hasOuterTrigger(event.currentTarget)
+        ) {
+          event.stopPropagation()
+        }
+      }}
+    />
   )
 }
 

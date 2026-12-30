@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -131,5 +132,24 @@ it('the pane fallback serves clicked content without taking explicit or unrelate
     }
 
     reset()
+  }
+})
+
+it('a touch long-press on a nested trigger opens only the inner menu', async () => {
+  vi.useFakeTimers()
+
+  try {
+    setup()
+    fireEvent.pointerDown(screen.getByTestId('nested'), { button: 0, pointerType: 'touch' })
+
+    await act(async () => {
+      vi.advanceTimersByTime(800)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Row action')).toBeTruthy()
+    expect(screen.queryByText('Zone action')).toBeNull()
+  } finally {
+    vi.useRealTimers()
   }
 })
