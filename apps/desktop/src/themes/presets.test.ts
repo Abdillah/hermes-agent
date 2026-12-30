@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { BUILTIN_THEME_LIST, DEFAULT_TYPOGRAPHY, nousTheme } from './presets'
+import { BUILTIN_THEME_LIST, DEFAULT_TYPOGRAPHY, githubTheme, nousTheme } from './presets'
+
+describe('GitHub theme bubble', () => {
+  it('uses the tuned dark human-bubble color', () => {
+    expect(githubTheme.darkColors?.userBubble).toBe('#243142')
+  })
+})
 
 // #40364: none of the UI text/mono fonts carry emoji glyphs, so every font
 // stack must end with a color-emoji fallback or emoji render as tofu on
@@ -66,10 +72,10 @@ describe('theme typography Thai script fallback (HADESK-266)', () => {
     ['DEFAULT_TYPOGRAPHY.fontSans', DEFAULT_TYPOGRAPHY.fontSans],
     ...BUILTIN_THEME_LIST.map(
       theme =>
-        [
-          `${theme.name}.effectiveFontSans`,
-          theme.typography?.fontSans ?? DEFAULT_TYPOGRAPHY.fontSans
-        ] as [string, string]
+        [`${theme.name}.effectiveFontSans`, theme.typography?.fontSans ?? DEFAULT_TYPOGRAPHY.fontSans] as [
+          string,
+          string
+        ]
     )
   ]
 

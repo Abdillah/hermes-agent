@@ -118,7 +118,7 @@ export const THEME_PRESET_PALETTES = {
       destructiveForeground: '#ffffff',
       sidebarBackground: '#010409',
       sidebarBorder: '#30363d',
-      userBubble: '#0f2018',
+      userBubble: '#243142',
       userBubbleBorder: '#30363d'
     }
   },
