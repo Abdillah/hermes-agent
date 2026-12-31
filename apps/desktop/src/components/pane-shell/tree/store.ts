@@ -736,6 +736,12 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
         ?.uncloseable
     )
 
+  /** Fallback panes (Workspaces' main screen) stay in the tree but never own a tab chip. */
+  const isTabHiddenPane = (paneId: string): boolean =>
+    Boolean(
+      (registry.getArea(paneArea).find(c => c.id === paneId)?.data as { tabHidden?: boolean } | undefined)?.tabHidden
+    )
+
   /** Hide-only chrome tabs (sessions / Bots): excluded from every close verb —
    *  Close-others / Close-all sweeping the sessions strip must not take standing
    *  chrome with it. They hide through `setStripTabHidden` instead. */
@@ -863,7 +869,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    *  `group.panes`), split by position — the tab menu's Close-others / to-the-right verbs. */
   function closeableTreeSiblings(paneId: string): { others: string[]; right: string[] } {
     const tree = $layoutTree.get()
-    const panes = shownPanesInGroup((tree ? findGroupOfPane(tree, paneId) : null) ?? { panes: [] })
+    const panes = tabPanesInGroup((tree ? findGroupOfPane(tree, paneId) : null) ?? { panes: [] })
     const idx = panes.indexOf(paneId)
 
     return {
@@ -916,7 +922,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
   /** Close every closeable tab in `paneId`'s strip (the uncloseable workspace stays). */
   function closeAllTreeTabs(paneId: string): void {
     const tree = $layoutTree.get()
-    const panes = shownPanesInGroup((tree ? findGroupOfPane(tree, paneId) : null) ?? { panes: [] })
+    const panes = tabPanesInGroup((tree ? findGroupOfPane(tree, paneId) : null) ?? { panes: [] })
 
     panes.filter(id => !isUncloseablePane(id) && !isHideOnlyPane(id)).forEach(closeTabPane)
   }
@@ -977,6 +983,11 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
     return resolveGroupNow(group).shown
   }
 
+  /** The zone's actual tab chips: shown panes minus fallback-only `tabHidden` panes. */
+  function tabPanesInGroup(group: { panes: readonly string[] }): string[] {
+    return shownPanesInGroup(group).filter(id => !isTabHiddenPane(id))
+  }
+
   /** The tab a zone paints: its active one, or, while that can't show (hidden or unregistered), the one
    *  TreeGroup stands in for it: the workspace's remembered tab, else the first shown. */
   function displayedPaneInGroup(group: { active?: string; panes: readonly string[] }): string {
@@ -1002,7 +1013,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    *  which way "toggle" points. */
   function tabStripVisibleForGroup(group: GroupNode): boolean {
     const registered = registry.getArea(paneArea)
-    const shown = shownPanesInGroup(group)
+    const shown = tabPanesInGroup(group)
 
     return tabStripVisibleForZone({
       active: group.active,
@@ -1015,7 +1026,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
 
   /** Shared target for tab-number hints and shortcut dispatch. */
   function treeTabSlotTarget(): GroupNode | null {
-    return tabTargetGroup(candidate => shownPanesInGroup(candidate).length >= 2)
+    return tabTargetGroup(candidate => tabPanesInGroup(candidate).length >= 2)
   }
 
   /** ⌘1…⌘9: activate the Nth *visible* tab of the target zone — the first of
@@ -1027,7 +1038,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    *  default (profile switch) when no zone qualifies. */
   function activateTreeTabSlot(slot: number): null | string {
     const group = treeTabSlotTarget()
-    const panes = group ? shownPanesInGroup(group) : []
+    const panes = group ? tabPanesInGroup(group) : []
 
     if (!group || slot < 1 || slot > panes.length) {
       return null
@@ -1046,7 +1057,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    *  falls back to the recent-session switcher when no zone qualifies. */
   function cycleTreeTabInFocusedZone(direction: 1 | -1): null | string {
     const group = tabTargetGroup(candidate => {
-      const shown = shownPanesInGroup(candidate)
+      const shown = tabPanesInGroup(candidate)
 
       return shown.length >= 2 && shown.some(isMainStripPane)
     })
@@ -1055,7 +1066,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
       return null
     }
 
-    const panes = shownPanesInGroup(group)
+    const panes = tabPanesInGroup(group)
 
     // Active may itself be hidden (Files collapsed mid-cycle) — treat it as
     // missing so the step starts from a real chip rather than landing on a ghost.
@@ -2246,7 +2257,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
    * eligibility of any tab verb — the whole point of the command is to reach a
    * zone showing no chrome, so it must not require the chrome it restores.
    */
-  const tabStripTargetGroup = () => tabTargetGroup(candidate => shownPanesInGroup(candidate).length > 0)
+  const tabStripTargetGroup = () => tabTargetGroup(candidate => tabPanesInGroup(candidate).length > 0)
 
   /** Is the toggle's target zone currently showing a strip? Null when no zone
    *  qualifies — the ⌘K row reads this to describe what pressing it will do. */
@@ -2272,7 +2283,7 @@ export function createPaneTreeStore(options: PaneTreeStoreOptions = {}) {
           isCollapsePane,
           mode: group.tabStrip,
           paneFor: opts.paneFor ?? (id => registry.getArea(paneArea).find(c => c.id === id)),
-          shown: opts.shown ?? shownPanesInGroup(group)
+          shown: opts.shown ?? tabPanesInGroup(group)
         })
       : tabStripVisibleForGroup(group)
     const next: TabStripMode = visible ? 'never' : 'always'

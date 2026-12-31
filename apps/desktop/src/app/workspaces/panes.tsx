@@ -129,6 +129,7 @@ export function registerWorkspacesPanes(): void {
       area: workspacesTreeStore.paneArea,
       data: {
         placement: 'main',
+        tabHidden: true,
         uncloseable: true,
         minWidth: '22vw',
         tabTitle: () => <WorkspacesMainTabTitle />,

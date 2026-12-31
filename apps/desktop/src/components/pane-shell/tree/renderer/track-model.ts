@@ -90,6 +90,10 @@ interface PaneChrome extends PaneSizing {
   /** No Close in the tab menu — the one surface the app can't lose (the
    *  main workspace). Session tiles share `placement: 'main'` but close. */
   uncloseable?: boolean
+  /** Never render this pane as a tab chip in its zone's strip, picker or rail.
+   *  The pane stays active and renders as the zone's fallback content (e.g. the
+   *  Workspaces main screen when no chat/room tab is open). */
+  tabHidden?: boolean
   /** Standing chrome tab (sessions / Bots) with NO close verb at all: no ✕,
    *  no middle / ⌘-click, no Close menu rows. It is shown/hidden instead (the
    *  zone menu's Show/Hide rows and a ⌘K toggle, via `setStripTabHidden`).

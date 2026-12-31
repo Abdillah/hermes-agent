@@ -837,7 +837,10 @@ export function TreeGroup({
     revealsHidden
   })
 
-  const tabKeyboardProps = usePaneTabKeyboard(shown, activeId, ref)
+  // Panes marked `tabHidden` (the Workspaces fallback screen) stay active and rendered but never
+  // appear as chips in the strip, compact picker, or rail. Chat/room tabs are the only visible tabs.
+  const tabShown = shown.filter(id => !paneChrome(paneFor(id)).tabHidden)
+  const tabKeyboardProps = usePaneTabKeyboard(tabShown, activeId, ref)
 
   const active = paneFor(activeId)
   const isEmpty = shown.length === 0
@@ -846,7 +849,7 @@ export function TreeGroup({
   const { compactTabs, tabStripHeight, tabsBelowControls, tabsInTitlebar, titlebarHeight } = useZoneHeaderLayout({
     measuredBelowControls,
     narrow,
-    shown,
+    shown: tabShown,
     sidebarGroup,
     topEdge
   })
@@ -944,7 +947,7 @@ export function TreeGroup({
     stripTrailing,
     stripVisible
   } = zoneHeader
-  const orderedShown = orderPinnedFirst(shown, pinFirstPaneId)
+  const orderedShown = orderPinnedFirst(tabShown, pinFirstPaneId)
   // empty column, so the minimized form is a narrow vertical rail instead
   // (tabs reading top-to-bottom). In a column (stacked zones) the horizontal
   // header IS the collapsed form, exactly as before.
@@ -968,8 +971,8 @@ export function TreeGroup({
   // left both the new tab and the button that made it out of view.
   useActiveTabVisible(tabsRef, activeId, {
     enabled: headerVisible && !compactTabs,
-    last: shown[shown.length - 1] === activeId,
-    tabCount: shown.length
+    last: tabShown[tabShown.length - 1] === activeId,
+    tabCount: tabShown.length
   })
 
   // Zone-menu close targets read the layout tree, but this component must NOT
@@ -1075,7 +1078,7 @@ export function TreeGroup({
           activate; click anywhere else on the rail to restore. */}
       {verticalCollapse && (
         <CollapsedZoneRail activeId={activeId} menu={zoneMenu} railSide={railSide}>
-          {shown.map(paneId => {
+          {tabShown.map(paneId => {
             const closeable = closeableTab(paneId)
 
             return (
@@ -1136,7 +1139,7 @@ export function TreeGroup({
                 node={node}
                 portal={portal}
                 tabActions={paneId => paneChrome(paneFor(paneId)).tabActions?.()}
-                tabs={shown.map(id => ({ id, label: tabLabel(id), title: tabText(id) }))}
+                tabs={tabShown.map(id => ({ id, label: tabLabel(id), title: tabText(id) }))}
               />
             ) : headerVisible && stripShown ? (
               <ZoneMenu {...zoneMenu}>

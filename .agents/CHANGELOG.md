@@ -4,6 +4,9 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Workspaces tabs** — the workspace fallback screen is no longer a fake tab; only open chat and
+  room tabs appear, and closing any tab (including the last remaining one) returns to the workspace
+  screen without reopening or restoring the dismissed tab.
 - **Nushell-safe SSH wrapper** — POSIX SSH payloads ship via a base64-decoded `bash -c` wrapper
   with no login-shell-specific quote splicing; fixes Nushell parsing the login-env capture script.
 - **Default profile stays enabled** — top-level `enable: false` is ignored for the default profile;

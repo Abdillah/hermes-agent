@@ -482,6 +482,20 @@ function compactNavButton(container: HTMLElement): HTMLElement {
   return button!
 }
 
+function tabIds(container: HTMLElement): (string | null)[] {
+  return [...container.querySelectorAll('[data-tree-tab]')].map(el => el.getAttribute('data-tree-tab'))
+}
+
+function closePaneTab(container: HTMLElement, paneId: string) {
+  const tab = container.querySelector<HTMLElement>(`[data-tree-tab="${paneId}"]`)
+
+  expect(tab).not.toBeNull()
+  const button = tab!.querySelector<HTMLElement>('[data-slot="pane-tab-close"] button')
+
+  expect(button).not.toBeNull()
+  fireEvent.click(button!)
+}
+
 describe('WorkspacesView', () => {
   it('renders as a first-class page without overlay chrome or a dismissive close button', async () => {
     const actions = { openWorkspaceChat: vi.fn(async () => undefined) } as unknown as WiringActions
@@ -1206,7 +1220,7 @@ describe('WorkspacesView', () => {
     expect(panel?.parentElement?.parentElement).toBe(container.ownerDocument.body)
   })
 
-  it('renders the Chats-like tree panes around an independent Workspaces primary chat', async () => {
+  it('renders the Chats-like tree panes around member chat tabs without a fake workspace tab', async () => {
     const { container } = renderPage()
     await screen.findByRole('button', { name: /^Workspaces: Launch/ })
     await screen.findByText(/Ship Friday/)
@@ -1218,28 +1232,23 @@ describe('WorkspacesView', () => {
     const inspector = container.querySelector('.workspaces-inspector-host .workspaces-inspector')
     expect(inspector).not.toBeNull()
     expect(inspector?.closest('[data-tree-group="grp-workspaces-inspector"]')).not.toBeNull()
+    // With no chat open the main workspace screen shows directly, with no workspace tab.
+    expect(await screen.findByText('Pick a chat or room on the left to open it here.')).toBeTruthy()
+    expect(container.querySelector('[data-tree-tab="workspace"]')).toBeNull()
+    expect(tabIds(container)).toEqual([])
 
     const globalSelectionBefore = $selectedStoredSessionId.get()
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
     await screen.findByTestId('workspace-chat')
 
-    const workspaceTab = container.querySelector<HTMLElement>('[data-tree-tab="workspace"]')
-    expect(workspaceTab).not.toBeNull()
-    fireEvent.keyDown(workspaceTab!, { key: 'Enter' })
-    await waitFor(() =>
-      expect(
-        container
-          .querySelector('[data-tree-group="grp-workspaces-main"] [aria-selected="true"]')
-          ?.getAttribute('data-tree-tab')
-      ).toBe('workspace')
-    )
+    expect(container.querySelector('[data-tree-tab="workspace"]')).toBeNull()
+    expect(tabIds(container)).toEqual(['workspace-chat:ses-1'])
+    expect(container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')?.getAttribute('aria-selected')).toBe('true')
 
-    const primary = await screen.findByTestId('workspace-primary-chat')
-    expect(primary.closest('[data-tree-group="grp-workspaces-main"]')).not.toBeNull()
-    expect(primary.getAttribute('data-primary')).toBe('true')
-    const surface = within(primary).getByTestId('primary-chat-surface')
+    const chat = await screen.findByTestId('workspace-chat')
+    expect(chat.closest('[data-tree-group="grp-workspaces-main"]')).not.toBeNull()
+    const surface = within(chat).getByTestId('primary-chat-surface')
     expect(surface.getAttribute('data-wired')).toBe('')
-    expect(surface.getAttribute('data-view-kind')).toBe('primary')
     expect(surface.getAttribute('data-view-stored')).toBe('ses-1')
     expect($selectedStoredSessionId.get()).toBe(globalSelectionBefore)
 
@@ -1249,6 +1258,70 @@ describe('WorkspacesView', () => {
     await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).toBeNull())
     fireEvent.click(inspectorToggle!)
     await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).not.toBeNull())
+  })
+
+  it('closes the last chat tab back to the workspace screen and does not restore it on remount', async () => {
+    const first = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+    expect(tabIds(first.container)).toEqual(['workspace-chat:ses-1'])
+
+    closePaneTab(first.container, 'workspace-chat:ses-1')
+
+    await waitFor(() => expect(first.container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('workspace-chat')).toBeNull())
+    expect(tabIds(first.container)).toEqual([])
+    expect(await screen.findByText('Pick a chat or room on the left to open it here.')).toBeTruthy()
+    expect($sessionTiles.get().some(tile => tile.storedSessionId === 'ses-1')).toBe(false)
+
+    first.unmount()
+    const second = renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    expect(await screen.findByText('Pick a chat or room on the left to open it here.')).toBeTruthy()
+    expect(second.container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')).toBeNull()
+    expect(screen.queryByTestId('workspace-chat')).toBeNull()
+  })
+
+  it('closes the active member tab while another tab remains', async () => {
+    const { container } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+    fireEvent.click(await screen.findByRole('button', { name: 'Local Room' }))
+    await screen.findByTestId('workspace-room')
+
+    const roomTabId = tabIds(container).find(id => id?.startsWith('workspace-room:'))!
+    expect(container.querySelector(`[data-tree-tab="${roomTabId}"]`)?.getAttribute('aria-selected')).toBe('true')
+
+    closePaneTab(container, roomTabId)
+
+    await waitFor(() => expect(tabIds(container)).toEqual(['workspace-chat:ses-1']))
+    expect(container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByTestId('workspace-chat')).toBeTruthy()
+    expect(screen.queryByTestId('workspace-room')).toBeNull()
+  })
+
+  it('closes member chat and room tabs individually, including the last remaining room tab', async () => {
+    const { container } = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+    fireEvent.click(await screen.findByRole('button', { name: 'Local Room' }))
+    await screen.findByTestId('workspace-room')
+
+    const roomTabId = tabIds(container).find(id => id?.startsWith('workspace-room:'))
+    expect(roomTabId).toBeTruthy()
+    expect(tabIds(container)).toEqual(expect.arrayContaining(['workspace-chat:ses-1', roomTabId]))
+
+    // Closing the inactive chat tab leaves the room tab in front.
+    closePaneTab(container, 'workspace-chat:ses-1')
+    await waitFor(() => expect(container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')).toBeNull())
+    expect(tabIds(container)).toEqual([roomTabId])
+    expect(await screen.findByTestId('workspace-room')).toBeTruthy()
+
+    // Closing the last remaining tab returns to the workspace screen.
+    closePaneTab(container, roomTabId!)
+    await waitFor(() => expect(container.querySelector(`[data-tree-tab="${roomTabId}"]`)).toBeNull())
+    expect(tabIds(container)).toEqual([])
+    expect(await screen.findByText('Pick a chat or room on the left to open it here.')).toBeTruthy()
   })
 
   it('puts the Workspaces tab dropdown in the compact chat bar alongside the menu and switches', async () => {
@@ -1286,12 +1359,13 @@ describe('WorkspacesView', () => {
 
       fireEvent.pointerDown(picker!, { button: 0, ctrlKey: false, pointerType: 'mouse' })
       const options = screen.getAllByRole('menuitemradio')
-      expect(options).toHaveLength(2)
-      expect(options[0]?.textContent).toBe('Launch')
-      expect(options[1]?.textContent).toBeTruthy()
+      // Only the open chat tab appears; the workspace fallback screen is not a tab.
+      expect(options).toHaveLength(1)
+      expect(options[0]?.textContent).toBeTruthy()
+      expect(options[0]?.textContent).not.toBe('Launch')
       fireEvent.click(options[0]!)
       const active = workspacesTreeStore.$layoutTree.get()
-      expect(active?.type === 'split' ? active.children[1] : active).toMatchObject({ active: 'workspace' })
+      expect(active?.type === 'split' ? active.children[1] : active).toMatchObject({ active: 'workspace-chat:ses-1' })
     } finally {
       window.matchMedia = origMatchMedia
       delete globalThis.document.documentElement.dataset.hermesDesktopHost

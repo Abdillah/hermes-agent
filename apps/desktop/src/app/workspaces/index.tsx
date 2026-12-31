@@ -915,7 +915,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     }
   }
 
-  const clearSelectedMember = (workspaceKey: string) => {
+  const clearSelectedMember = useCallback((workspaceKey: string) => {
     const current = $portalWorkspaceLastMember.get()
 
     if (!current[workspaceKey]) {
@@ -925,7 +925,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     const next = { ...current }
     delete next[workspaceKey]
     $portalWorkspaceLastMember.set(next)
-  }
+  }, [])
 
   const selectedTarget = selectedEntryView ? lastMembers[selectedEntryView.key] : undefined
   const activeWorkspacePaneId = useMemo(() => {
@@ -972,7 +972,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       ? (selectedEntryView.workspace.members.find(member => workspaceMemberKey(member) === selectedTarget.memberKey) ??
         null)
       : null
-  const selectedMember = activePaneMember ?? (activeWorkspacePaneId === WORKSPACES_MAIN_PANE ? targetMember : null)
+  const selectedMember = activePaneMember
   const activeChatRow = selectedMember?.kind === 'chat' ? rowForChatMember(selectedMember) : undefined
   const openWorkspacePaneIds = useMemo(
     () => [
@@ -983,6 +983,8 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   )
   const newRoomEntry = newRoomEntryKey ? (entries.find(entry => entry.key === newRoomEntryKey) ?? null) : null
 
+  const previousOpenPanesRef = useRef<ReadonlySet<string>>(new Set())
+
   // Restore/open the remembered member for the selected workspace (or after a member click updates
   // the remembered target), and focus its tab in the Workspaces pane tree.
   useEffect(() => {
@@ -990,7 +992,8 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       return
     }
 
-    const target = lastMembers[selectedEntryView.key]
+    const workspaceKey = selectedEntryView.key
+    const target = lastMembers[workspaceKey]
 
     if (!target) {
       return
@@ -1006,29 +1009,54 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
     if (member.kind === 'chat') {
       const row = rowForChatMember(member)
+      const paneId = row ? `workspace-chat:${row.id}` : null
+
+      if (!row || !paneId) {
+        return
+      }
 
       // Restore only a member whose tab is not already open: re-focusing an open tab here would
-      // yank the user back from another tab (including the `workspace` primary chat tab) every
-      // time sessions data refreshes and this effect re-runs.
-      if (row && !openWorkspacePaneIds.includes(`workspace-chat:${row.id}`)) {
-        openChatMember(row)
+      // yank the user back from another tab every time sessions data refreshes and this effect
+      // re-runs.
+      if ($workspaceChatTiles.get().some(tile => tile.storedSessionId === row.id)) {
+        return
       }
+
+      // The tab was open on the previous render and is gone: the user closed it. Forget the
+      // remembered member instead of immediately reopening the tab they just dismissed.
+      if (previousOpenPanesRef.current.has(paneId)) {
+        clearSelectedMember(workspaceKey)
+
+        return
+      }
+
+      openChatMember(row)
+
+      return
+    }
+
+    const memberKey = workspaceMemberKey(member)
+    const paneId = workspaceRoomPaneId(memberKey)
+
+    if ($workspaceRoomTiles.get().some(tile => tile.key === memberKey)) {
+      return
+    }
+
+    if (previousOpenPanesRef.current.has(paneId)) {
+      clearSelectedMember(workspaceKey)
 
       return
     }
 
     const room = roomForMember(member)
-
-    if (!openWorkspacePaneIds.includes(workspaceRoomPaneId(workspaceMemberKey(member)))) {
-      openRoomMember(member, room, target.roomKey, room?.name)
-    }
+    openRoomMember(member, room, target.roomKey, room?.name)
   }, [
+    clearSelectedMember,
     creating,
     lastMembers,
     loading,
     openChatMember,
     openRoomMember,
-    openWorkspacePaneIds,
     roomForMember,
     rowForChatMember,
     selectedEntryView
@@ -1087,8 +1115,6 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
 
   // Mirror the active Workspaces tab back into the remembered member; clear it when the last tab
   // is closed so a later remount does not reopen a tab the user explicitly dismissed.
-  const previousOpenPanesRef = useRef<ReadonlySet<string>>(new Set())
-
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- transition history: detects a pane leaving the open set
   useEffect(() => {
     const open = new Set(openWorkspacePaneIds)
@@ -1127,14 +1153,12 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
             : null
 
       if (targetPaneId && !open.has(targetPaneId) && previousOpenPanesRef.current.has(targetPaneId)) {
-        const next = { ...$portalWorkspaceLastMember.get() }
-        delete next[workspaceKey]
-        $portalWorkspaceLastMember.set(next)
+        clearSelectedMember(workspaceKey)
       }
     }
 
     previousOpenPanesRef.current = open
-  }, [activePaneMember, openWorkspacePaneIds, rowForChatMember, selectedEntryView])
+  }, [activePaneMember, clearSelectedMember, openWorkspacePaneIds, rowForChatMember, selectedEntryView])
 
   // Mirror Chats' shell geometry: the left sidebar sits in the tree on wide portal windows (the page
   // sheet remains the below-wide presentation), and the inspector is a right tree pane toggled by
