@@ -236,10 +236,11 @@ async def prepare_requested_profile_secrets(profile: Optional[str]) -> None:
     Best effort: an unknown name or a failing source leaves the handler to meet it as before."""
     from hermes_cli.config_backend import ConfigBackendUnavailable
     from hermes_cli.env_loader import hydrate_profile_secret_sources, secret_sources_ready
-    if _is_current_profile(profile):
+    requested = str(profile or "").strip()
+    if _is_current_profile(requested) or requested.lower() in ("all", "__all__") or requested == "*":
         return
     try:
-        profile_dir = _resolve_profile_dir(str(profile).strip())
+        profile_dir = _resolve_profile_dir(requested)
         if profile_dir.resolve() == get_process_hermes_home().resolve() or secret_sources_ready(profile_dir):
             return
         await asyncio.to_thread(hydrate_profile_secret_sources, profile_dir)

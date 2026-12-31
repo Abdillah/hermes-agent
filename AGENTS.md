@@ -61,14 +61,13 @@ otherwise).
 
 ## Development Environment
 
-`source ./activate` (`activate.fish`, `activate.ps1`) provisions and activates the PM environment; pick an isolated `HERMES_HOME`/`HERMES_RUNTIME_DIR` first
-(`apps/docs/content/en/reference/package-management.md#developer-workflow`). Tests need the separate test
+`source ./activate` sets up PM; pick an isolated `HERMES_HOME`/`HERMES_RUNTIME_DIR` first
+(`apps/docs/content/en/reference/package-management.md#developer-workflow`). Tests use the test
 environment in `CONTRIBUTING.md`. **`python scripts/check`** (`just check`) runs every blocking
-lint check CI runs, with CI's pinned tools; `--install-hook pre-push` runs it on every push (re-run
-after pulling to refresh the hook). `just` lists every developer command (lefthook calls the same
-recipes); a new command is a `scripts/` file plus a recipe. The `HX0xx`/`PS-P0x` rules and their
-fixes are in `scripts/code_health/config.py`; `# noqa` does not waive a finding,
-`# health: allow <RULE> -- <why>` does.
+lint check CI runs, with CI's pinned tools; `--install-hook pre-push` runs it on push. `just` lists
+developer commands (lefthook calls the same recipes); a new command is a `scripts/` file plus a
+recipe. `HX0xx`/`PS-P0x` rules and fixes live in `scripts/code_health/config.py`; `# noqa` does
+not waive a finding, `# health: allow <RULE> -- <why>` does.
 
 ## Project Structure
 
@@ -167,5 +166,10 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
 | `hermes_platform/` | `hermes_platform/AGENTS.md` | host facts, resolvers |
 | `acp_adapter/` | `apps/docs/content/en/developer-guide/acp-internals.md` | ACP server for editors |
 | `providers/` | `providers/README.md` | `ProviderProfile` registry and ABC |
+
+## Xifroon Workflow
+
+Keep `.agents/CHANGELOG.md` current. Release: commit, annotated `v<base>+xifr.<n>` + `latest`,
+update `.agents/RELEASE.md`.
 
 PR workflow: `CONTRIBUTING.md` (maintainers: the `hermes-agent-dev` skill, not shipped here).

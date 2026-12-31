@@ -44,6 +44,7 @@ import {
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { $sessionStates, sessionTileDelegate } from '@/store/session-states'
+import { isWorkspaceDraftId } from '@/store/session-tile-identity'
 import { usePortalShell } from '@/store/shell-variant'
 import { $transcriptTailBySessionId, transcriptTailState } from '@/store/transcript-tail'
 import { isAuxiliaryWindow } from '@/store/windows'
@@ -80,7 +81,7 @@ import { isRouteSessionMismatch } from './route-session-state'
 import { useRuntimeMessageRepository } from './runtime-repository'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
 import { useSessionView } from './session-view'
-import { routedSessionIsLoading, threadLoadingState } from './thread-loading'
+import { chatRoutedSessionView, routedSessionIsLoading, threadLoadingState } from './thread-loading'
 import { transcriptAccess } from './transcript-access'
 import {
   backfillOlderTranscriptPage,
@@ -730,9 +731,15 @@ const ChatViewContent = memo(function ChatViewContent({
     resumeExhausted: connection.blocksFullPane,
     routeSessionMismatch,
     // Workspaces opens the primary chat on its own `/workspaces` route (no session in the URL):
-    // a selected session there is still resuming and must paint the session placeholder rather
-    // than a blank thread. A brand-new draft has no selected id and keeps the landing state.
-    routedSessionView: isRoutedSessionView || (isPrimary && Boolean(selectedSessionId))
+    // a selected real session there is still resuming and must paint the session placeholder
+    // rather than a blank thread. An unsent Workspaces draft is renderer-only and keeps the
+    // composer usable instead of holding "Loading chat".
+    routedSessionView: chatRoutedSessionView({
+      isPrimary,
+      routedSessionId,
+      selectedSessionId,
+      selectedIsDraft: isWorkspaceDraftId(selectedSessionId)
+    })
   })
 
   const composerEmpty = composerShowsEmpty(messagesEmpty, routedHasHistory, loadingSession)

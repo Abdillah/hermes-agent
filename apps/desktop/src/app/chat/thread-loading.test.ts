@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import type { ChatMessage } from '@/lib/chat-messages'
 
-import { lastVisibleMessageIsUser, routedSessionIsLoading, threadLoadingState } from './thread-loading'
+import {
+  chatRoutedSessionView,
+  lastVisibleMessageIsUser,
+  routedSessionIsLoading,
+  threadLoadingState
+} from './thread-loading'
 
 function message(id: string, role: ChatMessage['role'], hidden = false): ChatMessage {
   return {
@@ -58,6 +63,63 @@ describe('routedSessionIsLoading', () => {
       routedSessionIsLoading({
         ...base,
         messagesEmpty: true
+      })
+    ).toBe(false)
+  })
+
+  it('keeps a Workspaces draft chat usable instead of holding the session loader', () => {
+    const routedSessionView = chatRoutedSessionView({
+      isPrimary: true,
+      routedSessionId: null,
+      selectedSessionId: '__workspace_draft__:new',
+      selectedIsDraft: true
+    })
+
+    expect(routedSessionView).toBe(false)
+    expect(
+      routedSessionIsLoading({
+        ...base,
+        activeSessionId: null,
+        messagesEmpty: true,
+        routedSessionView
+      })
+    ).toBe(false)
+  })
+
+  it('still loads a real selected Workspaces session on the /workspaces route', () => {
+    const routedSessionView = chatRoutedSessionView({
+      isPrimary: true,
+      routedSessionId: null,
+      selectedSessionId: 'stored-session',
+      selectedIsDraft: false
+    })
+
+    expect(routedSessionView).toBe(true)
+    expect(
+      routedSessionIsLoading({
+        ...base,
+        activeSessionId: null,
+        messagesEmpty: true,
+        routedSessionView
+      })
+    ).toBe(true)
+  })
+
+  it('keeps tile views routed regardless of primary ownership', () => {
+    expect(
+      chatRoutedSessionView({
+        isPrimary: false,
+        routedSessionId: 'stored-tile',
+        selectedSessionId: 'stored-tile',
+        selectedIsDraft: false
+      })
+    ).toBe(true)
+    expect(
+      chatRoutedSessionView({
+        isPrimary: false,
+        routedSessionId: null,
+        selectedSessionId: null,
+        selectedIsDraft: false
       })
     ).toBe(false)
   })

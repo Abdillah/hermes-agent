@@ -30,6 +30,24 @@ export function threadLoadingState(
   return undefined
 }
 
+/** Whether this surface is showing a session that must load/resume before sending.
+ *  Workspaces' primary chat lives on `/workspaces` (no session in the URL), so a real
+ *  selected session resumes there; an unsent Workspaces draft is renderer-only and must
+ *  stay immediately usable instead of holding the session loader. */
+export function chatRoutedSessionView({
+  isPrimary,
+  routedSessionId,
+  selectedSessionId,
+  selectedIsDraft
+}: {
+  isPrimary: boolean
+  routedSessionId: null | string
+  selectedSessionId: null | string
+  selectedIsDraft: boolean
+}): boolean {
+  return Boolean(routedSessionId) || (isPrimary && Boolean(selectedSessionId) && !selectedIsDraft)
+}
+
 export function routedSessionIsLoading({
   activeSessionId,
   knownHistory,
