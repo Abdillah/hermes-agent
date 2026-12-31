@@ -470,9 +470,13 @@ def profile_is_enabled(profile_dir: Path) -> bool:
 
     Top-level ``enable`` defaults to true. It accepts a boolean (``false``/``0``/``no``/``off``)
     or an environment reference (``$ENABLE``, ``${ENABLE}``, ``${env:ENABLE}``). A disabled
-    profile is hidden from discovery/listing, not served, and resolves as missing.
+    profile is hidden from discovery/listing, not served, and resolves as missing. The default
+    profile cannot be disabled: ``enable`` is ignored for its home.
     """
-    return _profile_enable_value(_profile_enable_raw(Path(profile_dir)))
+    path = Path(profile_dir)
+    if path.resolve() == _get_default_hermes_home().resolve():
+        return True
+    return _profile_enable_value(_profile_enable_raw(path))
 
 
 def _existing_profile_dir(name: str) -> tuple[str, Path]:

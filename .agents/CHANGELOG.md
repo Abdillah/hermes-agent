@@ -2,10 +2,14 @@
 
 Record decisions and notable changes here, newest first.
 
+## 2027-01-01
+
+- **Default profile stays enabled** — top-level `enable: false` is ignored for the default profile;
+  only named profiles can be disabled. Removed the special-case root-scope bypasses added for a
+  disabled default profile.
+
 ## 2026-12-31
 
-- **Cloud install scope** — Cloud account/machine discovery binds the default root home directly,
-  so a disabled default profile (`enable: false`) no longer raises `Profile 'default' does not exist`.
 - **Sandbox default user** — `nousresearch/hermes-sandbox:desktop` runs as non-root `pn`
   (`1000:1000`) with passwordless `sudo`; the Docker backend omits `no-new-privileges` for
   non-root images and keeps its tmpfs mounts writable.

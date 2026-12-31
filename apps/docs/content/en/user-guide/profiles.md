@@ -220,7 +220,7 @@ It can also reference an environment variable (`enable: $ENABLE`, `enable: ${ENA
 `enable: ${env:ENABLE}`), read from the launch environment rather than the agent's `.env`. A
 disabled agent is omitted from `hermes profile list`, the Desktop/dashboard agent lists, `-p`
 and profile API lookups, and gateway serving. Remove the key or set `enable: true` to bring it
-back. The default agent can be hidden the same way from `~/.hermes/config.yaml`.
+back. The default agent cannot be disabled; `enable` applies only to named agent profiles.
 
 ### Sticky default (`hermes profile use`)
 

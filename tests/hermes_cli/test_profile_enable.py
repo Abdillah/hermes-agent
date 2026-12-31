@@ -65,17 +65,19 @@ def test_enable_accepts_environment_reference(profile_env, monkeypatch, template
     assert profiles.profile_exists("temporary") is True
 
 
-def test_enable_false_hides_the_default_profile(profile_env):
+@pytest.mark.parametrize("config", ["enable: false\n", 'enable: "$DEFAULT_ENABLE"\n'])
+def test_enable_false_cannot_disable_the_default_profile(profile_env, monkeypatch, config):
+    monkeypatch.setenv("DEFAULT_ENABLE", "false")
     root = profile_env
     enabled = make_profile(root, "enabled")
-    (root / "config.yaml").write_text("enable: false\n", encoding="utf-8")
+    (root / "config.yaml").write_text(config, encoding="utf-8")
 
-    assert [p.name for p in profiles.list_profiles()] == ["enabled"]
-    assert profiles.list_profile_names() == ["enabled"]
-    assert dict(profiles.profiles_to_serve(True)) == {"enabled": enabled}
-    assert profiles.profile_exists("default") is False
-    with pytest.raises(FileNotFoundError):
-        profiles.resolve_profile_env("default")
+    assert [p.name for p in profiles.list_profiles()] == ["default", "enabled"]
+    assert profiles.list_profile_names() == ["default", "enabled"]
+    assert dict(profiles.profiles_to_serve(True)) == {"default": root, "enabled": enabled}
+    assert profiles.profile_is_enabled(root) is True
+    assert profiles.profile_exists("default") is True
+    assert profiles.resolve_profile_env("default") == str(root)
 
 
 def test_enable_change_is_picked_up_after_config_rewrite(profile_env):
