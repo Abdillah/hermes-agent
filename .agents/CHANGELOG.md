@@ -4,6 +4,8 @@ Record decisions and notable changes here, newest first.
 
 ## 2026-12-31
 
+- **Cloud install scope** — Cloud account/machine discovery binds the default root home directly,
+  so a disabled default profile (`enable: false`) no longer raises `Profile 'default' does not exist`.
 - **Sandbox default user** — `nousresearch/hermes-sandbox:desktop` runs as non-root `pn`
   (`1000:1000`) with passwordless `sudo`; the Docker backend omits `no-new-privileges` for
   non-root images and keeps its tmpfs mounts writable.

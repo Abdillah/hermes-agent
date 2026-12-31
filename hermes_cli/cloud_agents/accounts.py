@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -31,9 +32,9 @@ from hermes_cli import auth as _auth
 from hermes_cli.auth_nous import _scope_values
 from hermes_cli import gateway_connections as store
 from hermes_cli import ui_preferences
-from hermes_cli.web_server_profiles import _config_profile_scope
+from hermes_cli.web_server_profiles import _config_profile_scope, _hermes_home_scope
 from hermes_cli.cloud_agents.portal import CloudAgentsError, Session, signin_required, token_claims
-from hermes_constants import get_hermes_home, hermes_home_key
+from hermes_constants import get_default_hermes_root, get_hermes_home, hermes_home_key
 from utils import atomic_json_write
 
 STORE_NAME = "cloud_install_accounts.json"
@@ -66,9 +67,16 @@ class Account:
                 "source": self.source}
 
 
+@contextmanager
 def default_scope():
-    """The default profile's home and secret scope, whatever profile the caller is bound to."""
-    return _config_profile_scope("default")
+    """The default profile's home and secret scope, whatever profile the caller is bound to.
+
+    Bind the default root directly instead of resolving the profile name: ``enable: false`` hides
+    the default profile from selection/serving, but the install's auth and shared stores still
+    live in that root and Cloud listings must keep working.
+    """
+    with _hermes_home_scope(get_default_hermes_root()), _config_profile_scope(None):
+        yield
 
 
 def store_path() -> Path:
