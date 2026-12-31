@@ -294,9 +294,14 @@ describe('SshConnection.openLines', () => {
     expect(calls[0].options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
     expect(calls[0].args).toContain(`ControlPath=${conn.controlPath}`)
     const command = calls[0].args.at(-1)
-    expect(command).toMatch(/^bash -c 'bash -lc /)
-    expect(command).toContain('source "$HOME/.hermes/desktop-ssh/login-env-')
-    expect(command).toContain('hermes gateway tickets --serve --json')
+    const marker = `bash -c 'eval "$(echo "$1" | base64 -d)"' _ `
+
+    expect(command.startsWith(marker)).toBe(true)
+    const script = Buffer.from(command.slice(marker.length), 'base64').toString('utf8')
+
+    expect(script).toMatch(/^bash -lc /)
+    expect(script).toContain('source "$HOME/.hermes/desktop-ssh/login-env-')
+    expect(script).toContain('hermes gateway tickets --serve --json')
     expect(conn._lineStreams.size).toBe(1)
 
     const closes: any[] = []

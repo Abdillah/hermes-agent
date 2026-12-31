@@ -10,6 +10,7 @@ hanging forever, so a timeout is treated as a dead connection.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -224,12 +225,23 @@ def _login_env_capture_script(snapshot_rel: str) -> str:
     )
 
 
+def _bash_c_payload(script: str) -> str:
+    """Invoke bash with an arbitrary script without embedding it in the login shell's parser.
+
+    The outer command uses one plain single-quoted string with no inner quotes, base64 ships the
+    script, and ``eval`` keeps bash's stdin attached to the SSH channel. Nushell rejects POSIX
+    ``'\\''`` quote splicing, so direct quoting leaks script syntax into its parser.
+    """
+    encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    return f"""bash -c 'eval "$(echo "$1" | base64 -d)"' _ {encoded}"""
+
+
 def wrap_posix_command(endpoint: SshEndpoint, remote_command: str, *, capture_login_env: bool = False) -> str:
     """Run a Linux/macOS payload under ``bash -c`` with the remote login shell's environment.
 
     sshd hands a command to the user's login shell; enclosing the payload in bash keeps POSIX/bash
-    syntax independent of fish/zsh/csh, and sourcing a snapshot of ``bash -l`` gives it the same
-    environment as an interactive login shell without profile output polluting every command.
+    syntax independent of fish/zsh/csh/nushell, and sourcing a snapshot of ``bash -l`` gives it the
+    same environment as an interactive login shell without profile output polluting every command.
     """
     snapshot = login_env_snapshot_path(endpoint)
     capture = f"bash -lc {login_shell_quote(_login_env_capture_script(snapshot))} >/dev/null 2>&1 || true\n" \
@@ -239,7 +251,7 @@ def wrap_posix_command(endpoint: SshEndpoint, remote_command: str, *, capture_lo
         f'source "$HOME/{snapshot}" >/dev/null 2>&1 || true\n'
         f"{remote_command}"
     )
-    return f"bash -c {login_shell_quote(script)}"
+    return _bash_c_payload(script)
 
 
 def build_control_args(endpoint: SshEndpoint, op: str, extra: tuple[str, ...] = (),

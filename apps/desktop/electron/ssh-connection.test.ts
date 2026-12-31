@@ -1494,6 +1494,14 @@ test('withRemoteTimeout kills a hung probe remotely instead of orphaning it (#11
   }
 })
 
+const POSIX_WRAPPER_PREFIX = `bash -c 'eval "$(echo "$1" | base64 -d)"' _ `
+
+function decodedPosixScript(command: string) {
+  assert.ok(command.startsWith(POSIX_WRAPPER_PREFIX), command)
+
+  return Buffer.from(command.slice(POSIX_WRAPPER_PREFIX.length), 'base64').toString('utf8')
+}
+
 test('exec probes POSIX through bash so a nushell/fish login shell never parses uname flags itself', async () => {
   const spawnFn = scriptedSpawn((args: any) => {
     const command = args.at(-1)
@@ -1512,10 +1520,10 @@ test('exec probes POSIX through bash so a nushell/fish login shell never parses 
   const conn = new SshConnection({ host: 'box', user: 'me' }, { spawnFn, controlDir: '/tmp/d' })
   await conn.exec('help="$(true)"; echo "${X:-y}"')
   assert.equal(spawnFn.calls[0].at(-1), "bash -c 'uname -s'")
-  assert.match(spawnFn.calls[1].at(-1), /^bash -c '/)
+  assert.ok(decodedPosixScript(spawnFn.calls[1].at(-1)).includes('help="$(true)"; echo "${X:-y}"'))
 })
 
-test('exec wraps POSIX payloads in bash -c with the login-shell environment so a fish login shell never parses them', async () => {
+test('exec wraps POSIX payloads in base64-decoded bash so any login shell parser accepts them', async () => {
   const spawnFn = scriptedSpawn((args: any) =>
     args.at(-1) === "bash -c 'uname -s'" ? { code: 0, stdout: 'Linux\n' } : { code: 0, stdout: 'OK\n' }
   )
@@ -1523,16 +1531,17 @@ test('exec wraps POSIX payloads in bash -c with the login-shell environment so a
   const conn = new SshConnection({ host: 'box', user: 'me' }, { spawnFn, controlDir: '/tmp/d' })
   await conn.exec('help="$(true)"; echo "${X:-y}"')
   const cmd = spawnFn.calls[1].at(-1)
-  assert.match(cmd, /^bash -c '/)
-  assert.match(cmd, /bash -lc /)
-  assert.match(cmd, /login-env-[0-9a-f]{16}\.sh/)
-  assert.match(cmd, /help="\$\(true\)"/)
+  assert.ok(cmd.startsWith(POSIX_WRAPPER_PREFIX))
+  const script = decodedPosixScript(cmd)
+  assert.match(script, /bash -lc /)
+  assert.match(script, /login-env-[0-9a-f]{16}\.sh/)
+  assert.match(script, /help="\$\(true\)"/)
 
   await conn.exec('echo second')
   const second = spawnFn.calls[2].at(-1)
-  assert.match(second, /^bash -c '/)
-  assert.doesNotMatch(second, /bash -lc /)
-  assert.match(second, /source "\$HOME\/\.hermes\/desktop-ssh\/login-env-[0-9a-f]{16}\.sh"/)
+  const secondScript = decodedPosixScript(second)
+  assert.doesNotMatch(secondScript, /bash -lc /)
+  assert.match(secondScript, /source "\$HOME\/\.hermes\/desktop-ssh\/login-env-[0-9a-f]{16}\.sh"/)
 })
 
 test('exec leaves Windows PowerShell payloads unwrapped', async () => {

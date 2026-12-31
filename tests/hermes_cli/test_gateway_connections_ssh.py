@@ -7,6 +7,7 @@ marker gate are proven by execution rather than by string shape.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -113,17 +114,33 @@ def test_posix_probe_uses_bash_so_nushell_login_shells_detect_as_posix():
     assert commands[1].startswith("bash -c '")
 
 
+def _decoded_posix_script(command: str) -> str:
+    marker = """bash -c 'eval "$(echo "$1" | base64 -d)"' _ """
+    assert command.startswith(marker)
+    return base64.b64decode(command[len(marker):]).decode("utf-8")
+
+
 def test_posix_exec_wraps_in_bash_c_with_login_env_snapshot():
     endpoint = _endpoint()
     first = wrap_posix_command(endpoint, 'help="$(true)"; echo "${X:-y}"', capture_login_env=True)
-    assert first.startswith("bash -c '")
-    assert "bash -lc" in first
-    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in first
-    assert 'help="$(true)"; echo "${X:-y}"' in first
+    first_script = _decoded_posix_script(first)
+    assert "bash -lc" in first_script
+    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in first_script
+    assert 'help="$(true)"; echo "${X:-y}"' in first_script
     later = wrap_posix_command(endpoint, "echo second", capture_login_env=False)
-    assert later.startswith("bash -c '")
-    assert "bash -lc" not in later
-    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in later
+    later_script = _decoded_posix_script(later)
+    assert "bash -lc" not in later_script
+    assert 'source "$HOME/' + login_env_snapshot_path(endpoint) + '"' in later_script
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("shell", [s for s in ("sh", "bash", "nu") if shutil.which(s)])
+def test_posix_wrapper_parses_in_login_shell_and_preserves_stdin(shell):
+    command = wrap_posix_command(_endpoint(), 'read line; printf "got:%s\\n" "$line"', capture_login_env=False)
+    result = subprocess.run([shell, "-c", command], input="hello\n", capture_output=True, text=True,
+                            timeout=20, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["got:hello"]
 
 
 def test_forward_binds_the_local_end_to_loopback_only():

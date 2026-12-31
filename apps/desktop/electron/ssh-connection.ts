@@ -348,9 +348,19 @@ function loginEnvCaptureScript(snapshotRel) {
   ].join('\n')
 }
 
+// Invoke bash with an arbitrary script without handing it to the login shell's parser. The outer
+// command is one plain single-quoted string with no inner quotes; base64 carries the script and
+// `eval` keeps bash's stdin attached to the SSH channel. Nushell rejects POSIX `'\''` quote
+// splicing, so direct quoting leaks script syntax into its parser.
+function bashCPayload(script: string) {
+  const encoded = Buffer.from(script, 'utf8').toString('base64')
+
+  return `bash -c 'eval "$(echo "$1" | base64 -d)"' _ ${encoded}`
+}
+
 // sshd hands a command to the user's LOGIN shell; enclosing the payload in bash keeps POSIX/bash
-// syntax independent of fish/zsh/csh, and sourcing a snapshot of `bash -l` gives it the login
-// shell's environment without profile output polluting every command.
+// syntax independent of fish/zsh/csh/nushell, and sourcing a snapshot of `bash -l` gives it the
+// login shell's environment without profile output polluting every command.
 function wrapPosixCommand(conn, remoteCommand, captureLoginEnv = false) {
   const snapshot = loginEnvSnapshotPath(conn)
   const capture = captureLoginEnv
@@ -358,7 +368,7 @@ function wrapPosixCommand(conn, remoteCommand, captureLoginEnv = false) {
     : ''
   const script = `${capture}source "$HOME/${snapshot}" >/dev/null 2>&1 || true\n${remoteCommand}`
 
-  return `bash -c ${loginShellQuote(script)}`
+  return bashCPayload(script)
 }
 
 function buildExecArgs(conn, remoteCommand, connectTimeoutMs?) {
