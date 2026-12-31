@@ -1,11 +1,11 @@
 """Hand root-written sandbox files back to the host user when a root Docker container is removed.
 
-The Docker backend runs the image's default user (root) unless ``docker_run_as_host_user`` is set,
-so everything the container writes into the Hermes-created bind mounts (``<sandbox>/home`` at
-``/root``, ``<sandbox>/workspace`` at ``/workspace``) lands on the host owned by uid 0, and the user
-cannot delete it. Until the container is removed, a root container with its volumes can ``chown``
-those trees back; once it is gone only ``sudo`` can. The handback runs after it stopped, so files a
-process writes on shutdown are included.
+The Docker backend runs a root image's default user (or root unless ``docker_run_as_host_user`` is
+set; the default sandbox image runs as non-root uid 1000), so on root images everything the container
+writes into the Hermes-created bind mounts (``<sandbox>/home`` at ``/root``, ``<sandbox>/workspace``
+at ``/workspace``) lands on the host owned by uid 0, and the user cannot delete it. Until the container
+is removed, a root container with its volumes can ``chown`` those trees back; once it is gone only
+``sudo`` can. The handback runs after it stopped, so files a process writes on shutdown are included.
 
 Persistent sandbox dirs outlive their container, and root refuses some host-owned files: git stops
 at "dubious ownership", ssh at "Bad owner" on ``~/.ssh/config``. So the handback records the exact

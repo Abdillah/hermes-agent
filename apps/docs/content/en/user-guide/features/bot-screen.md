@@ -270,9 +270,10 @@ the default image for every container backend (Docker, Modal, Daytona,
 Singularity): the `nikolaik/python-nodejs` base (Python 3.13 / Node 26) plus
 TigerVNC, the Xfce components, a headed Chromium, `cua-driver`
 and the everyday tools that base lacked (jq, ripgrep, fd, tmux, rsync, sudo for
-the image's `pn` user). Its default user is root, like the old default, so
-shell workflows do not change. An image you pinned yourself is left alone, and
-the screen then tells you it needs this image or `bot_desktop.placement: gateway`:
+the image's `pn` user). Its default user is non-root `pn` (uid/gid `1000:1000`)
+with passwordless `sudo` to root for ad-hoc installs. An image you pinned
+yourself is left alone, and the screen then tells you it needs this image or
+`bot_desktop.placement: gateway`:
 
 ```yaml
 terminal:

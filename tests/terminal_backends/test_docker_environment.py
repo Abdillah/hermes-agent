@@ -486,6 +486,83 @@ def test_security_args_include_setuid_setgid_for_privdrop(monkeypatch):
     assert "SETGID" in added, "SETGID cap missing — image privilege-drop will fail"
 
 
+@pytest.mark.parametrize(("user", "is_root"), [
+    ("", True), ("root", True), ("0", True), ("0:0", True), ("ROOT:0", True),
+    (None, True), ("pn", False), ("1000", False), ("1000:1000", False), ("alice:1000", False),
+])
+def test_docker_user_is_root_parses_image_config_user(user, is_root):
+    assert docker_env._docker_user_is_root(user) is is_root
+
+
+def test_image_default_user_parses_docker_inspect_output(monkeypatch):
+    def run_capture(argv, timeout=None):
+        class Result:
+            returncode = 0
+            stdout = '"1000:1000"\n'
+            stderr = ""
+        return Result()
+
+    monkeypatch.setattr(docker_env, "run_capture", run_capture)
+    assert docker_env._image_default_user("/usr/bin/docker", "hermes-sandbox:desktop") == "1000:1000"
+
+
+def test_image_default_user_pulls_a_missing_local_image_before_inspecting(monkeypatch):
+    """A fresh checkout/daemon pulls on docker run; know the image USER first so a non-root
+    passwordless-sudo image does not start with no-new-privileges blocking sudo."""
+    calls = []
+
+    def run_capture(argv, timeout=None):
+        calls.append(argv)
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+        if argv[1:3] == ["image", "inspect"]:
+            if len([c for c in calls if c[1:3] == ["image", "inspect"]]) == 1:
+                Result.returncode = 1
+                Result.stderr = "Error response from daemon: No such image: hermes-sandbox:desktop\n"
+            else:
+                Result.stdout = '"1000:1000"\n'
+        elif argv[1] == "pull":
+            Result.stdout = "pulled\n"
+        return Result()
+
+    monkeypatch.setattr(docker_env, "run_capture", run_capture)
+    assert docker_env._image_default_user("/usr/bin/docker", "hermes-sandbox:desktop") == "1000:1000"
+    assert [c[1] for c in calls] == ["image", "pull", "image"]
+
+
+@pytest.mark.parametrize(("user", "keeps_no_new_privileges"), [
+    ("", True), ("root", True), ("0:0", True), (None, True),
+    ("pn", False), ("1000:1000", False),
+])
+def test_no_new_privileges_follows_image_default_user(monkeypatch, user, keeps_no_new_privileges):
+    """A non-root image (the default sandbox) must keep passwordless sudo usable; a setuid sudo
+    cannot elevate under no-new-privileges. Root images keep the hardened flag."""
+    monkeypatch.setattr(docker_env, "find_docker", lambda: "/usr/bin/docker")
+    monkeypatch.setattr(docker_env, "_image_default_user", lambda *_: user)
+    calls = _mock_subprocess_run(monkeypatch)
+
+    _make_dummy_env(image="nousresearch/hermes-sandbox:desktop")
+
+    run_args = next(c[0] for c in calls if isinstance(c[0], list) and len(c[0]) >= 2 and c[0][1] == "run")
+    assert ("no-new-privileges" in run_args) is keeps_no_new_privileges
+    added = {run_args[i + 1] for i, flag in enumerate(run_args[:-1]) if flag == "--cap-add"}
+    assert {"SETUID", "SETGID"} <= added
+
+
+def test_non_persistent_sandbox_tmpfs_are_writable_by_the_non_root_user(monkeypatch):
+    monkeypatch.setattr(docker_env, "find_docker", lambda: "/usr/bin/docker")
+    calls = _mock_subprocess_run(monkeypatch)
+
+    _make_dummy_env(persistent_filesystem=False)
+    run_args = next(c[0] for c in calls if isinstance(c[0], list) and len(c[0]) >= 2 and c[0][1] == "run")
+    tmpfs = {run_args[i + 1] for i, flag in enumerate(run_args[:-1]) if flag == "--tmpfs"}
+    for mount in ("/tmp:", "/var/tmp:", "/workspace:", "/home:", "/root:"):
+        spec = next(value for value in tmpfs if value.startswith(mount))
+        assert "mode=1777" in spec, spec
+
+
 def test_snap_compat_drops_only_init_and_no_new_privileges(monkeypatch):
     """#9730: snap-packaged Docker under AppArmor turns ``--init`` and ``no-new-privileges`` into
     "exec: operation not permitted" for every process in the container. The opt-out drops exactly

@@ -362,8 +362,9 @@ _BASE_SECURITY_ARGS = [
     "--cap-add", "DAC_OVERRIDE",
     "--cap-add", "CHOWN",
     "--cap-add", "FOWNER",
-    "--tmpfs", "/tmp:rw,nosuid,size=512m",  # no-tmp: ok — container tmpfs mount spec
-    "--tmpfs", "/var/tmp:rw,noexec,nosuid,size=256m"]
+    # mode=1777: the default sandbox image runs as non-root uid 1000 and needs /tmp writable.
+    "--tmpfs", "/tmp:rw,nosuid,size=512m,mode=1777",  # no-tmp: ok — container tmpfs mount spec
+    "--tmpfs", "/var/tmp:rw,noexec,nosuid,size=256m,mode=1777"]
 
 # Fork-bomb guard, applied only when the pids cgroup controller is available. The pids cgroup counts
 # THREADS, and a sandbox that hosts the Bot Screen runs a desktop in here: measured on
@@ -417,8 +418,10 @@ _RUN_TMPFS_NOEXEC = "--tmpfs", "/run:rw,noexec,nosuid,size=64m"
 _RUN_TMPFS_EXEC = "--tmpfs", "/run:rw,exec,nosuid,size=64m"
 
 # SETUID/SETGID let a root-started init drop privileges (s6-setuidgid, gosu,
-# su). Combined with no-new-privileges the dropped process cannot escalate
-# back. Skipped when --user is passed: the container already starts unprivileged.
+# su), and let a non-root image's passwordless sudo (setuid) work. With a root
+# image and no-new-privileges the dropped process cannot escalate back; non-root
+# images omit no-new-privileges so sudo can elevate inside the sandbox. Skipped
+# when --user is passed for a root image: the container already starts unprivileged.
 _PRIVDROP_CAP_ARGS = ["--cap-add", "SETUID", "--cap-add", "SETGID"]
 
 # Every ``cleanup()`` worker, independent of terminal_tool's active-env registry (see
@@ -432,13 +435,64 @@ _S6_INIT_ENTRYPOINTS = ("/init", "/package/admin/s6-overlay/command/init")
 _NO_NEW_PRIVILEGES_ARGS = ["--security-opt", "no-new-privileges"]
 
 
-def _build_security_args(run_as_host_user: bool, run_exec: bool = False, snap_compat: bool = False) -> list[str]:
+def _docker_user_is_root(user: Optional[str]) -> bool:
+    """Whether an image's ``Config.User`` (or an unknown/failed probe) means root."""
+    if user is None:
+        return True
+    first = str(user).strip().split(":", 1)[0].strip().lower()
+    return first in ("", "root", "0")
+
+
+def _inspect_image_default_user(docker_exe: str, image: str) -> tuple[Optional[str], bool]:
+    """``(Config.User, image_missing)``; ``(None, False)`` for an unknown/failed probe."""
+    try:
+        result = run_capture(
+            [docker_exe, "image", "inspect", image, "--format", "{{json .Config.User}}"], timeout=15)
+    except (subprocess.SubprocessError, OSError) as e:
+        logger.debug("Docker: could not inspect user for %s: %s", image, e)
+        return None, False
+    if result.returncode != 0:
+        stderr = (result.stderr or "").lower()
+        logger.debug("Docker: image inspect user for %s returned %d (stderr=%s)",
+                     image, result.returncode, (result.stderr or "").strip())
+        return None, "no such image" in stderr or "not found" in stderr
+    raw = (result.stdout or "").strip()
+    if not raw or raw == "null":
+        return "", False
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return None, False
+    return (value if isinstance(value, str) else None), False
+
+
+def _image_default_user(docker_exe: str, image: str) -> Optional[str]:
+    """``Config.User`` of *image*, or ``None`` when it cannot be inspected (callers assume root).
+    A missing local image is pulled once first (as ``docker run`` would) so the security args know
+    the user the fresh container will actually run as."""
+    user, missing = _inspect_image_default_user(docker_exe, image)
+    if user is not None or not missing:
+        return user
+    try:
+        pulled = run_capture([docker_exe, "pull", image], timeout=900)
+    except (subprocess.SubprocessError, OSError) as e:
+        logger.debug("Docker: could not pull %s to inspect its user: %s", image, e)
+        return None
+    if pulled.returncode != 0:
+        return None
+    return _inspect_image_default_user(docker_exe, image)[0]
+
+
+def _build_security_args(run_as_host_user: bool, run_exec: bool = False, snap_compat: bool = False,
+                         image_non_root: bool = False) -> list[str]:
     """Security/cap/tmpfs args for the privilege mode; ``run_exec`` mounts /run exec for s6 images.
     ``snap_compat`` drops no-new-privileges: snap-packaged Docker's AppArmor profile turns it into
-    "exec: operation not permitted" for every process in the container (#9730, LP#1908448)."""
-    args = list(_BASE_SECURITY_ARGS) + ([] if snap_compat else list(_NO_NEW_PRIVILEGES_ARGS))
+    "exec: operation not permitted" for every process in the container (#9730, LP#1908448).
+    A non-root image also omits no-new-privileges: its passwordless sudo is a setuid root binary,
+    and no_new_privs would make sudo fail inside the terminal backend container."""
+    args = list(_BASE_SECURITY_ARGS) + ([] if snap_compat or image_non_root else list(_NO_NEW_PRIVILEGES_ARGS))
     args += list(_RUN_TMPFS_EXEC if run_exec else _RUN_TMPFS_NOEXEC)
-    return args if run_as_host_user else args + list(_PRIVDROP_CAP_ARGS)
+    return args if run_as_host_user and not image_non_root else args + list(_PRIVDROP_CAP_ARGS)
 
 
 def _image_uses_init_entrypoint(docker_exe: str, image: str) -> bool:
@@ -777,14 +831,23 @@ class DockerEnvironment(BaseEnvironment):
         # competing PID-1 inits) and (b) mount /run with exec instead of noexec, or s6 stage0 dies with exit
         # 126 "Permission denied". Detected once here; defaults are kept on any inspection failure. See
         # issue #34628.
+        # Probe the user first: a missing local image is pulled there before the entrypoint probe
+        # reads the same image config.
+        image_default_user = _image_default_user(self._docker_exe, image)
+        image_non_root = not _docker_user_is_root(image_default_user)
         image_uses_s6_init = _image_uses_init_entrypoint(self._docker_exe, image)
         if image_uses_s6_init:
             logger.info(
                 "Docker: image %s uses /init (s6-overlay) as entrypoint — "
                 "skipping --init and mounting /run with exec.",
                 image)
+        if image_non_root:
+            logger.info(
+                "Docker: image %s runs as non-root user %s — omitting no-new-privileges so passwordless sudo works.",
+                image, image_default_user)
         security_args = _build_security_args(
-            run_as_host_user and bool(user_args), run_exec=image_uses_s6_init, snap_compat=snap_compat)
+            run_as_host_user and bool(user_args), run_exec=image_uses_s6_init, snap_compat=snap_compat,
+            image_non_root=image_non_root)
         self._snap_compat = snap_compat
         if snap_compat:
             logger.warning(
@@ -980,8 +1043,9 @@ class DockerEnvironment(BaseEnvironment):
             for host_dir, container_path in self._sandbox_mounts:
                 writable_args += ["-v", f"{host_dir}:{container_path}"]
         else:
-            writable_args += ["--tmpfs", "/workspace:rw,exec,size=10g"] if mount_workspace else []
-            writable_args += ["--tmpfs", "/home:rw,exec,size=1g", "--tmpfs", "/root:rw,exec,size=1g"]
+            writable_args += ["--tmpfs", "/workspace:rw,exec,size=10g,mode=1777"] if mount_workspace else []
+            writable_args += ["--tmpfs", "/home:rw,exec,size=1g,mode=1777",
+                              "--tmpfs", "/root:rw,exec,size=1g,mode=1777"]
 
         if bind_target:
             logger.info("Mounting configured host cwd to %s: %s", bind_target, host_cwd_abs)

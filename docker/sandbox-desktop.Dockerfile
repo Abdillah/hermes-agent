@@ -80,14 +80,26 @@ RUN set -eu; \
 # here, not on the gateway host). Also used by the base for ad-hoc image work.
 RUN pip install --no-cache-dir "pillow>=10" && python3 -c "from PIL import ImageGrab"
 
-# The base's default user stays root, exactly like nikolaik today, so existing
-# docker_image users see no ownership or PATH change. Desktop processes (Xvnc,
-# Xfce, Chromium, cua-driver) are exec'd as the base's unprivileged `pn` (uid
-# 1000): Chromium refuses to run as root without --no-sandbox and cua-driver's
-# AT-SPI bus wants a real user session. `pn` may sudo for ad-hoc installs.
+# The default runtime user is the unprivileged `pn`, pinned to uid/gid 1000:1000.
+# Hermes' Docker sandbox mounts host directories owned by its user (commonly uid
+# 1000), and desktop processes (Xvnc, Xfce, Chromium, cua-driver) require a real
+# non-root user: Chromium refuses to run as root without --no-sandbox and
+# cua-driver's AT-SPI bus wants a user session. `pn` has passwordless sudo to root
+# for ad-hoc installs.
+RUN set -eu; \
+    if getent group pn >/dev/null 2>&1; then \
+        [ "$(getent group pn | cut -d: -f3)" = 1000 ] || groupmod --gid 1000 pn; \
+    else groupadd --gid 1000 pn; fi; \
+    if id -u pn >/dev/null 2>&1; then \
+        [ "$(id -u pn)" = 1000 ] || usermod --uid 1000 --gid 1000 --home /home/pn --shell /bin/bash pn; \
+        [ "$(id -g pn)" = 1000 ] || usermod --gid 1000 pn; \
+    else useradd --uid 1000 --gid 1000 --home-dir /home/pn --create-home --shell /bin/bash pn; fi; \
+    [ "$(id -u pn)" = 1000 ] && [ "$(id -g pn)" = 1000 ]; \
+    mkdir -p /home/pn && chown -R 1000:1000 /home/pn
 RUN echo "pn ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/pn && chmod 0440 /etc/sudoers.d/pn && \
+    visudo -cf /etc/sudoers.d/pn && \
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix && \
-    mkdir -p /tmp/hermes-runtime && chown pn:pn /tmp/hermes-runtime && chmod 0700 /tmp/hermes-runtime
+    mkdir -p /tmp/hermes-runtime && chown 1000:1000 /tmp/hermes-runtime && chmod 0700 /tmp/hermes-runtime
 
 # Runtime dir for dbus/Xvnc; containers have no logind to create it. Both /tmp
 # paths above are fixed by the X11 protocol / seeded per container, never shared.
@@ -99,4 +111,6 @@ ENV XDG_RUNTIME_DIR=/tmp/hermes-runtime
 # looks in ~/.cache/ms-playwright and finds no browser while working under
 # docker exec.
 RUN printf 'PLAYWRIGHT_BROWSERS_PATH=/opt/playwright\nXDG_RUNTIME_DIR=/tmp/hermes-runtime\n' >> /etc/environment
+# Numeric id:gid keeps the default runtime identity exactly 1000:1000.
+USER 1000:1000
 CMD ["sleep", "infinity"]

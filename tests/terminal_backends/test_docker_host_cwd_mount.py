@@ -78,7 +78,7 @@ def test_home_and_hermes_dirs_are_not_bound_into_the_container(docker_run_argv, 
     assert not any(spec.startswith(f"{layout[which]}:") for spec in _binds(argv))
     assert env.host_cwd is None and env.host_cwd_mount is None
     # The sandbox keeps its own /workspace and the container starts there.
-    assert "--tmpfs" in argv and "/workspace:rw,exec,size=10g" in argv
+    assert "--tmpfs" in argv and "/workspace:rw,exec,size=10g,mode=1777" in argv
     assert argv[argv.index("-w") + 1] == "/workspace"
     assert "project directory" in caplog.text and str(layout[which]) in caplog.text
 
@@ -415,5 +415,5 @@ def test_a_prefix_named_volume_does_not_count_as_the_workspace_mount(docker_run_
 
     _, argv = docker_run_argv(service, volumes=[f"{cache}:/workspace-cache"])
 
-    assert "--tmpfs" in argv and "/workspace:rw,exec,size=10g" in argv
+    assert "--tmpfs" in argv and "/workspace:rw,exec,size=10g,mode=1777" in argv
     assert argv[argv.index("-w") + 1] == "/workspace"

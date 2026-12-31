@@ -3,7 +3,7 @@
 #
 #   docker/sandbox-desktop-smoke.sh <image>
 #
-# Proves, as the unprivileged `pn` user the gateway will exec desktop processes as:
+# Proves, as the image's default non-root user (pn, uid/gid 1000:1000, passwordless sudo):
 #   1. every binary bots/desktop/launcher.sh and computer_use look for exists
 #   2. the real launcher.sh brings up Xvnc + Xfce and publishes its env file
 #   3. the RFB socket answers the protocol handshake when relayed over `docker exec -i`
@@ -19,9 +19,12 @@ trap cleanup EXIT
 
 docker run -d --name "$NAME" --memory=4g "$IMAGE" >/dev/null
 
-echo "== 1. binaries (as pn)"
-docker exec -u pn "$NAME" bash -c '
+echo "== 1. default user, binaries, passwordless sudo"
+docker exec "$NAME" bash -c '
   set -e
+  [ "$(id -u)" = 1000 ] && [ "$(id -g)" = 1000 ]
+  sudo -n true
+  [ "$(sudo -n id -u)" = 0 ]
   for b in Xvnc xfwm4 xfce4-panel xfdesktop xfsettingsd dbus-run-session xauth xdpyinfo xprop \
            xfce4-terminal cua-driver jq rg fd tmux rsync sudo python3 node; do
     command -v "$b" >/dev/null || { echo "missing: $b"; exit 1; }
@@ -30,22 +33,20 @@ docker exec -u pn "$NAME" bash -c '
   ls /opt/playwright/chromium-*/chrome-linux*/chrome >/dev/null || { echo "missing headed chromium"; exit 1; }
   python3 -c "from PIL import ImageGrab"  # the Screen pane thumbnail is grabbed inside the sandbox
   # an ssh login session (pam_env) must find the browser the way docker exec does
-  env -i bash -c ". <(sed s/^/export\\ / /etc/environment); [ \"\$PLAYWRIGHT_BROWSERS_PATH\" = /opt/playwright ]"
-  sudo -n true
-  [ "$(id -u)" = 1000 ]'
+  env -i bash -c ". <(sed s/^/export\\ / /etc/environment); [ \"\$PLAYWRIGHT_BROWSERS_PATH\" = /opt/playwright ]"'
 
 echo "== 2. launcher.sh publishes a display"
 docker cp "$HERE/bots/desktop/launcher.sh" "$NAME:/tmp/launcher.sh"
 docker cp "$HERE/bots/desktop/wallpaper.png" "$NAME:/tmp/wallpaper.png"
-docker exec -u pn -d "$NAME" bash -c '
+docker exec -d "$NAME" bash -c '
   mkdir -p /tmp/bd && HERMES_BD_PROFILE=smoke HERMES_BD_DISPLAY_NUM=20 HERMES_BD_SOCKET=/tmp/bd/rfb.sock \
   HERMES_BD_XAUTH=/tmp/bd/Xauthority HERMES_BD_ENV_FILE=/tmp/bd/env HERMES_BD_CONFIG_HOME=/tmp/bd/xdg \
   HERMES_BD_WALLPAPER=/tmp/wallpaper.png bash /tmp/launcher.sh >/tmp/bd/launcher.log 2>&1'
 for _ in $(seq 1 60); do
-  docker exec -u pn "$NAME" test -S /tmp/bd/rfb.sock -a -f /tmp/bd/env 2>/dev/null && break
+  docker exec "$NAME" test -S /tmp/bd/rfb.sock -a -f /tmp/bd/env 2>/dev/null && break
   sleep 0.5
 done
-docker exec -u pn "$NAME" bash -c '
+docker exec "$NAME" bash -c '
   set -e
   grep -q "^DISPLAY=:20$" /tmp/bd/env
   [ "$(pgrep -c -f "xfwm4|xfce4-panel|xfdesktop")" -ge 3 ]' || { docker exec "$NAME" cat /tmp/bd/launcher.log; exit 1; }
@@ -65,7 +66,7 @@ relay = ("import socket,os,threading\n"
          "  d=s.recv(65536)\n"
          "  if not d: break\n"
          "  os.write(1,d)\n")
-p = subprocess.Popen(["docker", "exec", "-i", "-u", "pn", sys.argv[1], "python3", "-c", relay],
+p = subprocess.Popen(["docker", "exec", "-i", sys.argv[1], "python3", "-c", relay],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 banner = p.stdout.read(12)
 assert banner == b"RFB 003.008\n", banner
@@ -81,7 +82,7 @@ echo "== 4. headed Chromium opens on the display"
 # Docker's default seccomp profile denies unprivileged user namespaces, so Chromium's own
 # layer-2 sandbox cannot start in any container; the container is the sandbox. The gateway's
 # launcher already injects this (browser/launcher.needs_chromium_sandbox_bypass).
-docker exec -u pn "$NAME" bash -c '
+docker exec "$NAME" bash -c '
   set -e; set -a; . /tmp/bd/env; set +a
   chrome=$(ls /opt/playwright/chromium-*/chrome-linux*/chrome | head -1)
   timeout 40 "$chrome" --no-sandbox --disable-dev-shm-usage --no-first-run --disable-gpu \
