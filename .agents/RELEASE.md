@@ -4,7 +4,7 @@ Annotated history of xifr release tags. Newest first.
 
 | Tag | Commit | Tagged | Notes |
 |---|---|---|---|
-| `v1.1.1+xifr.5` | `ef3bbb86e41` | 2027-01-01 | Unsent Workspaces drafts stay usable; `?profile=all` ignores aggregate selectors; the default profile cannot be disabled (root-scope bypass workarounds removed); add Xifroon workflow guidance, changelog, and release history. |
+| `v1.1.1+xifr.5` | `669667cfd22` | 2027-01-01 | Unsent Workspaces drafts stay usable; `?profile=all` ignores aggregate selectors; the default profile cannot be disabled (root-scope bypass workarounds removed); POSIX SSH payloads use a Nushell-safe base64-decoded bash wrapper; add Xifroon workflow guidance, changelog, and release history. |
 | `v1.1.1+xifr.4` | `0d4e510f6a6` | 2026-12-31 | Default sandbox image runs as non-root uid/gid 1000:1000 with passwordless sudo; Docker backend omits `no-new-privileges` for non-root images and keeps tmpfs writable. |
 | `v1.1.1+xifr.3` | `466a3c4d5c2` | 2026-12-30 | SSH machine identity file field in Desktop/Webapp; `.env` key path/key-text resolution; `~` expansion. |
 | `v1.1.1+xifr.2` | `e83dc2cbbc5` | 2026-12-30 | Workspaces cache and appearance controls; chat-tab agent names; nested touch menu fix; codicons update; Nix pnpm deps hash; Desktop SSH bash login-env wrapping. |
