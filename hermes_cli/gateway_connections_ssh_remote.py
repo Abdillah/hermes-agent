@@ -24,6 +24,11 @@ from typing import Any, Callable
 
 from hermes_cli.gateway_connections_ssh_programs import REMOTE_MARKER_GATE_PY
 from hermes_cli.gateway_connections_ssh_transport import SshConnection, SshReachError, with_remote_timeout
+from hermes_cli.ssh_remote_python import (
+    REMOTE_PYTHON_PROBE,
+    format_remote_python,
+    parse_remote_python,
+)
 
 LOCKFILE_SCHEMA_VERSION = 2
 # Bumped when the client<->serve reuse contract changes so an old serve is never reattached.
@@ -146,6 +151,26 @@ def remote_install_root(home: str) -> str:
 # Probes
 # ---------------------------------------------------------------------------
 
+def remote_python(ssh: SshConnection) -> str:
+    """Resolved remote Python 3 command word, cached per connection.
+
+    Slim/Nix installs put Hermes' Python inside its store closure and do not expose ``python3``
+    on the login PATH; the wrapper script exports ``HERMES_PYTHON`` pointing at it.
+    """
+    cached = getattr(ssh, "_remote_python_command", None)
+    if isinstance(cached, str) and cached:
+        return cached
+    out = ssh.exec(REMOTE_PYTHON_PROBE)
+    path = parse_remote_python(out)
+    if not path:
+        raise _err("unknown", "Python 3 is not available on the remote host. Install Python or Hermes on the remote.")
+    command = format_remote_python(path)
+    try:
+        ssh._remote_python_command = command  # type: ignore[attr-defined]
+    except AttributeError:
+        pass
+    return command
+
 
 def probe_remote_platform(ssh: SshConnection) -> tuple[str, str]:
     out = ssh.exec("uname -s; uname -m").strip().split("\n")
@@ -169,12 +194,13 @@ def probe_remote_hermes_home(ssh: SshConnection) -> str:
 def assert_remote_install_update_clear(ssh: SshConnection, hermes_home: str, hermes_path: str = "") -> None:
     """Refuse reuse/spawn while the remote install is being mutated (fail closed on any doubt).
 
-    The gate travels on stdin (``python3 -``), not argv: over a mux socket a large argv can leave
+    The gate travels on stdin (``<python> -``), not argv: over a mux socket a large argv can leave
     no buffer room for ssh's SCM_RIGHTS descriptor pass (EMSGSIZE on macOS's 8 KB buffers)."""
     marker = expand_remote_path(f"{remote_install_root(hermes_home)}/.hermes-update-in-progress")
     hermes = f" '' {expand_remote_path(hermes_path)}" if hermes_path else ""
+    python = remote_python(ssh)
     try:
-        lines = ssh.exec(f"python3 - {marker}{hermes}", stdin_data=REMOTE_MARKER_GATE_PY).strip().splitlines()
+        lines = ssh.exec(f"{python} - {marker}{hermes}", stdin_data=REMOTE_MARKER_GATE_PY).strip().splitlines()
     except SshReachError as exc:
         raise _err("update-in-progress",
                    "Could not prove that the remote Hermes install is clear for SSH startup.") from exc
@@ -380,7 +406,7 @@ def remote_process_creation_time(ssh: SshConnection, pid: int) -> str:
     if type(pid) is not int or pid <= 0:
         return ""
     try:
-        value = ssh.exec(f"python3 -c {shq(_CREATION_TIME_PY.format(pid=pid))}").strip()
+        value = ssh.exec(f"{remote_python(ssh)} -c {shq(_CREATION_TIME_PY.format(pid=pid))}").strip()
     except SshReachError:
         return ""
     return value if _CREATION_TIME_RE.match(value) else ""
@@ -455,7 +481,7 @@ def pid_is_our_serve(ssh: SshConnection, lock: dict, ownership_id: str) -> bool:
         pid=int(pid), hermes_path=repr(str(hermes_path)), hermes_home=repr(str(lock.get("hermesHome") or "")),
         token_path=repr(spawn_token_path(ownership_id, nonce)), profile=repr(str(lock.get("profile") or "")),
         nonce=repr(nonce))
-    return exec_probe_verdict(ssh, f"python3 -c {shq(script)}", ("OWNED", "FOREIGN"),
+    return exec_probe_verdict(ssh, f"{remote_python(ssh)} -c {shq(script)}", ("OWNED", "FOREIGN"),
                               "Could not verify SSH backend process ownership.") == "OWNED"
 
 
@@ -506,10 +532,11 @@ def disconnect_remote(ssh: SshConnection, ownership_id: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def with_remote_update_mutex(command: str, marker_word: str, hermes_word: str) -> str:
+def with_remote_update_mutex(command: str, marker_word: str, hermes_word: str,
+                              python: str = "python3") -> str:
     """Run ``command`` holding the updaters' marker lock (REMOTE_MARKER_GATE_PY). ``marker_word``
     and ``hermes_word`` are expand_remote_path() output, embedded raw so $HOME expands remotely."""
-    return f"python3 -c {shq(REMOTE_MARKER_GATE_PY)} {marker_word} {shq(command)} {hermes_word}"
+    return f"{python} -c {shq(REMOTE_MARKER_GATE_PY)} {marker_word} {shq(command)} {hermes_word}"
 
 
 @dataclass(frozen=True)
@@ -543,7 +570,7 @@ def _spawn_payload_prefix(plan: SpawnPlan) -> tuple[str, str, str]:
     return hermes, log_path, detached_spawn
 
 
-def build_spawn_command(plan: SpawnPlan) -> str:
+def build_spawn_command(plan: SpawnPlan, python: str = "python3") -> str:
     """The marker judge, ownership reservation, process creation and initial lockfile publication
     as ONE remote command under the marker lock, so a second client never sees an empty lock and
     spawns beside this one. A marker present after the spawn came from a writer that skipped the
@@ -584,7 +611,7 @@ def build_spawn_command(plan: SpawnPlan) -> str:
         f"printf '%s' \"$lock_json\" > \"$temporary_lock\" && mv -f \"$temporary_lock\" \"$lock\" || {{ {reap} exit 76; }}; "
         'echo "$child"'
     )
-    return with_remote_update_mutex(payload, marker, hermes)
+    return with_remote_update_mutex(payload, marker, hermes, python)
 
 
 _TOKEN_UPLOAD_PY = """import os,sys,stat
@@ -648,11 +675,12 @@ def spawn_remote_serve(ssh: SshConnection, *, hermes_path: str, profile: str, to
                        "logPath": spawn_log_path(ownership_id, nonce), "tokenFingerprint": fingerprint_token(token),
                        "protocolVersion": PROTOCOL_VERSION, "devServer": "", "startedAt": _now_iso()})
     try:
+        python = remote_python(ssh)
         # The token travels on stdin, never argv.
-        ssh.exec(f"python3 -c {shq(_TOKEN_UPLOAD_PY.format(path=repr(plan.token_file_path)))}", stdin_data=token)
+        ssh.exec(f"{python} -c {shq(_TOKEN_UPLOAD_PY.format(path=repr(plan.token_file_path)))}", stdin_data=token)
         # Close the marker race after the token write and immediately before process creation.
         assert_install_clear()
-        out = ssh.exec(build_spawn_command(plan))
+        out = ssh.exec(build_spawn_command(plan, python))
     except SshReachError:
         _remove_remote(ssh, plan.token_file_path)
         raise

@@ -103,6 +103,9 @@ function ownedBackendSsh(lock: Record<string, unknown>): { calls: string[]; exec
     calls,
     async exec(cmd: string): Promise<string> {
       calls.push(cmd)
+      if (cmd.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
       // Spawn payloads run under the relaunch gate's marker mutex; answer them as the spawn, not as a probe.
       const spawning = /setsid|nohup/.test(cmd)
 

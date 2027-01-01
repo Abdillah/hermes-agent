@@ -46,6 +46,7 @@ import {
   writeLockfile
 } from './remote-lifecycle'
 import { fakeSsh } from './remote-lifecycle.test-helpers'
+import { shellSshDouble } from './remote-ssh-exec.test-helpers'
 import type { SshConnection } from './ssh-connection'
 
 const OWNERSHIP_ID = '0123456789abcdef0123456789abcdef'
@@ -96,6 +97,10 @@ test('POSIX relaunch gate refuses live and uncertain install markers without exe
       async exec(command) {
         calls.push(command)
 
+        if (command.includes('export HERMES_PYTHON=')) {
+          return '/usr/bin/python3\n'
+        }
+
         if (command === 'uname -s; uname -m') {
           return 'Linux\nx86_64\n'
         }
@@ -117,7 +122,9 @@ test('POSIX relaunch gate refuses live and uncertain install markers without exe
       (error: any) => error.kind === 'update-in-progress'
     )
     assert.equal(
-      calls.some(command => /\[ -x |--version|lock\.json|serve --help|setsid/.test(command)),
+      calls
+        .filter(command => !command.includes('export HERMES_PYTHON='))
+        .some(command => /\[ -x |--version|lock\.json|serve --help|setsid/.test(command)),
       false
     )
   }
@@ -130,13 +137,56 @@ test('POSIX relaunch gate permits absent/dead markers and normalizes named-profi
     async exec(command) {
       commands.push(command)
 
+      if (command.includes('export HERMES_PYTHON=')) {
+        return '/nix/store/abc/bin/python3\n'
+      }
+
       return 'CLEAR'
     }
   }
 
   await assertRemoteInstallUpdateClear(ssh, '/home/alice/.hermes/profiles/research')
-  assert.ok(commands[0].endsWith(" '/home/alice/.hermes/.hermes-update-in-progress'"), commands[0].slice(-80))
+  const gate = commands.find(command => command.includes('.hermes-update-in-progress'))
+  assert.ok(gate, 'marker gate command must run')
+  assert.ok(gate.startsWith('/nix/store/abc/bin/python3 - '), gate)
+  assert.ok(gate.endsWith(" '/home/alice/.hermes/.hermes-update-in-progress'"), gate.slice(-80))
 })
+
+test.skipIf(process.platform === 'win32')(
+  'POSIX relaunch gate resolves Python from the hermes launcher when python3 is not on PATH',
+  async (): Promise<void> => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'hermes-remote-python-'))
+    const bash = (await exec('command -v bash')).stdout.trim()
+    const python = (await exec('python3 -c "import sys; print(sys.executable)"')).stdout.trim()
+    const bin = path.join(directory, 'bin')
+    const home = path.join(directory, 'home')
+
+    try {
+      await mkdir(bin)
+      await mkdir(home)
+
+      for (const tool of ['bash', 'base64', 'grep', 'head']) {
+        const binary = (await exec(`command -v ${tool}`)).stdout.trim()
+
+        await symlink(binary, path.join(bin, tool))
+      }
+
+      await writeFile(path.join(bin, 'hermes'), `#!/bin/sh\nexport HERMES_PYTHON='${python}'\nexit 0\n`, {
+        mode: 0o755
+      })
+
+      const ssh = shellSshDouble({
+        shell: bash,
+        // Keep NixOS's bash startup from replacing the restricted PATH with the system profile.
+        env: { HOME: home, PATH: bin, __NIXOS_SET_ENVIRONMENT_DONE: '1' }
+      })
+
+      await assertRemoteInstallUpdateClear(ssh, path.join(home, '.hermes'))
+    } finally {
+      await rm(directory, { force: true, recursive: true })
+    }
+  }
+)
 
 test('POSIX relaunch gate rechecks after token upload immediately before process creation', async () => {
   const calls: string[] = []
@@ -145,6 +195,10 @@ test('POSIX relaunch gate rechecks after token upload immediately before process
   const ssh = {
     async exec(command) {
       calls.push(command)
+
+      if (command.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
 
       if (command === 'uname -s; uname -m') {
         return 'Linux\nx86_64\n'
@@ -818,13 +872,14 @@ test.skipIf(process.platform !== 'linux')(
         creationTime
       })
 
+      const bash = (await exec('command -v bash')).stdout.trim()
       const ssh = {
         exec: async (command: string) => {
           if (/cat .*\.json/.test(command)) {
             return `${JSON.stringify(lock)}\n`
           }
 
-          return (await exec(command, { shell: '/bin/bash' })).stdout
+          return (await exec(command, { shell: bash })).stdout
         }
       }
 
@@ -1624,6 +1679,10 @@ test('spawnRemoteDashboard streams the token over stdin, not argv/env', async ()
         stdinCalls.push(opts.stdinData)
       }
 
+      if (cmd.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
+
       if (/grep -q ssh-session-token-file/.test(cmd)) {
         return 'YES\n'
       }
@@ -1670,6 +1729,10 @@ test('spawnRemoteDashboard upload uses exclusive-create and O_NOFOLLOW', async (
     calls,
     async exec(cmd, opts?) {
       calls.push(cmd)
+
+      if (cmd.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
 
       if (/grep -q ssh-session-token-file/.test(cmd)) {
         return 'YES\n'

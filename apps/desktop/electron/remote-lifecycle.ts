@@ -40,6 +40,58 @@ const PROTOCOL_VERSION = 1
 const READY_RE = READY_IN_MERGED_OUTPUT_RE // the remote log is `>> log 2>&1`: merged, not line-accurate
 const REMOTE_LOCK_DIR = '~/.hermes/desktop-ssh'
 const SUPPORTED_REMOTE_OS = new Set(['Linux', 'Darwin'])
+// Nix/slim Hermes installs keep their Python inside the install closure and expose no python3 on
+// PATH; the hermes launcher exports HERMES_PYTHON pointing at it. Callers cache the resolved
+// interpreter per SSH connection. Keep in sync with hermes_cli/ssh_remote_python.py.
+const REMOTE_PYTHON_PROBE = String.raw`python_bin=""
+python_is_v3() {
+  [ -n "$1" ] && [ -x "$1" ] || return 1
+  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1
+}
+for candidate in python3 python; do
+  resolved=$(command -v "$candidate" 2>/dev/null || true)
+  if python_is_v3 "$resolved"; then
+    python_bin=$resolved
+    break
+  fi
+done
+if [ -z "$python_bin" ] && python_is_v3 "\${HERMES_PYTHON:-}"; then
+  python_bin=$HERMES_PYTHON
+fi
+if [ -z "$python_bin" ]; then
+  for candidate in "$HOME/.hermes/hermes-agent/venv/bin/python3" \
+      "$HOME/.hermes/hermes-agent/venv/bin/python" \
+      "/usr/local/bin/python3" "/opt/homebrew/bin/python3"; do
+    if python_is_v3 "$candidate"; then
+      python_bin=$candidate
+      break
+    fi
+  done
+fi
+if [ -z "$python_bin" ]; then
+  hermes_bin=$(command -v hermes 2>/dev/null || true)
+  if [ -z "$hermes_bin" ]; then
+    for candidate in "$HOME/.local/bin/hermes" "$HOME/.nix-profile/bin/hermes" \
+        "/usr/local/bin/hermes" "/etc/profiles/per-user/$USER/bin/hermes" \
+        "/run/current-system/sw/bin/hermes"; do
+      if [ -x "$candidate" ]; then
+        hermes_bin=$candidate
+        break
+      fi
+    done
+  fi
+  if [ -n "$hermes_bin" ] && [ -f "$hermes_bin" ]; then
+    line=$(grep '^[[:space:]]*export HERMES_PYTHON=' "$hermes_bin" 2>/dev/null | head -n 1 || true)
+    py=\${line#*=}
+    py=\${py#\'}; py=\${py%\'}
+    py=\${py#\"}; py=\${py%\"}
+    if python_is_v3 "$py"; then
+      python_bin=$py
+    fi
+  fi
+fi
+printf '%s\n' "$python_bin"`.replaceAll('\\${', '${')
+const remotePythonCache = new WeakMap<object, string>()
 // On a busy remote host a healthy cold boot can take 60-150s before the
 // freshly spawned `hermes serve --isolated` prints its READY line (event-loop
 // stalls of 5-27s each during spawn storms are routine). The historical 45s
@@ -161,6 +213,40 @@ function spawnTokenPath(ownershipId, spawnNonce) {
 // shell-single-quote a value for safe interpolation into a remote command.
 function shq(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`
+}
+
+function parseRemotePython(output) {
+  const lines = String(output || '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  const path = lines.at(-1) || ''
+
+  return path.startsWith('/') ? path : ''
+}
+
+async function resolveRemotePython(ssh) {
+  const cached = remotePythonCache.get(ssh)
+
+  if (cached) {
+    return cached
+  }
+
+  const path = parseRemotePython(await ssh.exec(REMOTE_PYTHON_PROBE))
+
+  if (!path) {
+    const error: any = new Error(
+      'Python 3 is not available on the remote host. Install Python or Hermes on the remote.'
+    )
+
+    error.kind = 'unknown'
+    throw error
+  }
+
+  const command = /^[A-Za-z0-9_./+-]+$/.test(path) ? path : shq(path)
+  remotePythonCache.set(ssh, command)
+
+  return command
 }
 
 function validateRemotePath(p) {
@@ -337,13 +423,13 @@ async function probeRemoteHermesHome(ssh) {
  * transport uncertainty fails closed so a Desktop relaunch cannot start
  * `serve` beside an updater that survived the old app process.
  *
- * The program travels on stdin (`python3 -`), not in argv. `ssh.exec` rides the
+ * The program travels on stdin (`<python> -`), not in argv. `ssh.exec` rides the
  * POSIX ControlMaster mux socket, where ssh writes the session request and only
  * then hands our stdio descriptors over with sendmsg(SCM_RIGHTS): a request
  * still sitting in the socket buffer leaves no room for that descriptor message
  * and the pass fails with EMSGSIZE ("mm_send_fd: sendmsg(0): Message too long",
  * exit 255). macOS sizes a unix-stream buffer at 8 KB and the gate program is
- * ~7.5 KB, so an inlined `python3 -c` landed a connect inside that window and
+ * ~7.5 KB, so an inlined `<python> -c` landed a connect inside that window and
  * every reconnect read a transport error as "could not prove it is clear".
  * Python compiles the whole program before running it and the gate never reads
  * stdin, so argv stays a few dozen bytes however the judge grows.
@@ -351,11 +437,12 @@ async function probeRemoteHermesHome(ssh) {
 async function assertRemoteInstallUpdateClear(ssh, hermesHome, hermesPath = '') {
   const marker = expandRemotePath(`${remoteInstallRoot(hermesHome)}/.hermes-update-in-progress`)
   const hermes = hermesPath ? ` '' ${expandRemotePath(hermesPath)}` : ''
+  const python = await resolveRemotePython(ssh)
   let observation = ''
 
   try {
     observation =
-      String(await ssh.exec(`python3 - ${marker}${hermes}`, { stdinData: REMOTE_MARKER_GATE_PY }))
+      String(await ssh.exec(`${python} - ${marker}${hermes}`, { stdinData: REMOTE_MARKER_GATE_PY }))
         .trim()
         .split(/\r?\n/)
         .pop() || ''
@@ -656,7 +743,8 @@ async function remoteProcessCreationTime(ssh, pid) {
     'print(value)'
 
   try {
-    const value = String(await ssh.exec(`python3 -c ${shq(script)}`)).trim()
+    const python = await resolveRemotePython(ssh)
+    const value = String(await ssh.exec(`${python} -c ${shq(script)}`)).trim()
 
     return /^(?:linux:[0-9]+|darwin:[A-Za-z0-9 :+-]+)$/.test(value) ? value : ''
   } catch {
@@ -730,9 +818,10 @@ async function pidIsOurDashboard(
     'except (ValueError,IndexError):pass\n' +
     'print("OWNED" if ok else "FOREIGN")'
 
+  const python = await resolveRemotePython(ssh)
   const verdict = await execProbeVerdict(
     ssh,
-    `python3 -c ${shq(script)}`,
+    `${python} -c ${shq(script)}`,
     ['OWNED', 'FOREIGN'],
     'Could not verify SSH backend process ownership.'
   )
@@ -880,7 +969,7 @@ function lockMatchesManagedUpdateScope(lock, expected) {
   )
 }
 
-function buildOwnedTerminationCommand(lock, ownershipId) {
+function buildOwnedTerminationCommand(lock, ownershipId, python = 'python3') {
   const pid = Number(lock.pid)
   const py = value => JSON.stringify(String(value || ''))
   const expectedToken = spawnTokenPath(ownershipId, lock.spawnNonce)
@@ -988,7 +1077,7 @@ finally:
  if pidfd is not None:os.close(pidfd)
 `.trim()
 
-  return `python3 -c ${shq(script)}`
+  return `${python} -c ${shq(script)}`
 }
 
 // Run `command` under the updaters' marker lock: REMOTE_MARKER_GATE_PY holds
@@ -1001,8 +1090,8 @@ finally:
 // complete shell word ("$HOME"'/…' or '/abs/…') embedded raw so $HOME expands
 // remotely; a second shq() would hand python the quote characters. `hermes`
 // is the same kind of word (expandRemotePath of the located executable).
-function withRemoteUpdateMutex(command, markerPath, hermes) {
-  return `python3 -c ${shq(REMOTE_MARKER_GATE_PY)} ${markerPath} ${shq(command)} ${hermes}`
+function withRemoteUpdateMutex(command, markerPath, hermes, python = 'python3') {
+  return `${python} -c ${shq(REMOTE_MARKER_GATE_PY)} ${markerPath} ${shq(command)} ${hermes}`
 }
 
 /**
@@ -1088,7 +1177,8 @@ async function terminateOwnedDashboardForUpdate(ssh, expected) {
   }
 
   try {
-    const result = String(await ssh.exec(buildOwnedTerminationCommand(lock, ownershipId))).trim()
+    const python = await resolveRemotePython(ssh)
+    const result = String(await ssh.exec(buildOwnedTerminationCommand(lock, ownershipId, python))).trim()
 
     if (result === 'ALREADY_STOPPED') {
       return { pid: lock.pid, terminated: false, alreadyStopped: true }
@@ -1170,13 +1260,16 @@ function buildSpawnCommand(hermesPath, profile, opts: any = {}) {
   // launcher too adds its unrelated PID to the value published in the lock.
   const detachedSpawn: string = `child=$("$(command -v setsid || echo nohup)" sh -c ${shq(detachedShell)} hermes-update-child "$1")`
 
+  const python = opts.python || 'python3'
+
   if (!opts.ownershipId || !opts.lockMetadata) {
     return withRemoteUpdateMutex(
       `mkdir -p "$(dirname ${logPath})" && ` +
         `${detachedSpawn}; ` +
         `${markerAbsent} || { kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 75; }; echo "$child"`,
       marker,
-      hermes
+      hermes,
+      python
     )
   }
 
@@ -1218,7 +1311,8 @@ function buildSpawnCommand(hermesPath, profile, opts: any = {}) {
       `printf '%s' "$lock_json" > "$temporary_lock" && mv -f "$temporary_lock" "$lock" || { kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 76; }; ` +
       `echo "$child"`,
     marker,
-    hermes
+    hermes,
+    python
   )
 }
 
@@ -1360,7 +1454,8 @@ async function spawnRemoteDashboard(
     'finally:os.close(dd)'
 
   try {
-    await ssh.exec(`python3 -c ${shq(tokenUploadPy)}`, { stdinData: token })
+    const python = await resolveRemotePython(ssh)
+    await ssh.exec(`${python} -c ${shq(tokenUploadPy)}`, { stdinData: token })
   } catch (error) {
     try {
       await ssh.exec(`rm -f ${expandRemotePath(tokenFilePath)}`)
@@ -1379,6 +1474,7 @@ async function spawnRemoteDashboard(
     await assertInstallClear()
     out = await ssh.exec(
       buildSpawnCommand(hermesPath, profile, {
+        python: await resolveRemotePython(ssh),
         spawnNonce,
         tokenFilePath,
         logPath,
@@ -1852,6 +1948,7 @@ export {
   remoteSupportsSshOwnership,
   removeLockfile,
   resolveReadyTimeoutMs,
+  resolveRemotePython,
   scrapeReadyPort,
   shq,
   spawnLogPath,

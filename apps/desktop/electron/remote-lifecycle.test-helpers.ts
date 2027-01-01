@@ -10,6 +10,10 @@ export function fakeSsh(rules: any[] = []) {
     async exec(cmd: string) {
       calls.push(cmd)
 
+      if (cmd.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
+
       // Existing lifecycle fixtures predate the install-wide relaunch gate.
       // Their default remote has no update marker; focused marker tests
       // use explicit SSH doubles to exercise live/uncertain transitions.

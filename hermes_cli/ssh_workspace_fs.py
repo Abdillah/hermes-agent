@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator
 
 from hermes_cli._subprocess_compat import windows_hide_flags
+from hermes_cli.ssh_remote_python import REMOTE_PYTHON_PROBE, format_remote_python, parse_remote_python
 from terminal_backends.ssh import SSHEnvironment
 
 
@@ -63,6 +64,25 @@ class SshWorkspaceFs:
         self._env = env
         self._lock = threading.RLock()
         self._rename_supported: bool | None = None
+        self._remote_python: str | None = None
+        self._remote_python_missing = False
+
+    def _remote_python_path(self) -> str | None:
+        """Resolved remote Python 3 path; ``""`` when confirmed missing, None on transport doubt."""
+        with self._lock:
+            if self._remote_python is not None:
+                return self._remote_python
+            if self._remote_python_missing:
+                return ""
+            result = self._execute(REMOTE_PYTHON_PROBE, timeout=5)
+            if result.get("returncode") != 0:
+                return None
+            path = parse_remote_python(result.get("output"))
+            if path:
+                self._remote_python = path
+            else:
+                self._remote_python_missing = True
+            return path
 
     def supports_rename(self) -> bool:
         """True when the remote SSH host has Python 3 available for atomic rename.
@@ -73,18 +93,11 @@ class SshWorkspaceFs:
         with self._lock:
             if self._rename_supported is not None:
                 return self._rename_supported
-            result = self._execute(
-                "command -v python3 >/dev/null 2>&1 && printf __HERMES_PY3_OK__ || printf __HERMES_PY3_MISSING__",
-                timeout=5,
-            )
-            output = str(result.get("output") or "")
-            if "__HERMES_PY3_OK__" in output:
-                self._rename_supported = True
-                return True
-            if "__HERMES_PY3_MISSING__" in output:
-                self._rename_supported = False
+            path = self._remote_python_path()
+            if path is None:
                 return False
-            return False
+            self._rename_supported = bool(path)
+            return self._rename_supported
 
     @property
     def cwd(self) -> str:
@@ -396,12 +409,18 @@ exit 1
         if source in {"/", remote_home} or destination in {"/", remote_home}:
             raise SshWorkspaceFsError("EINVAL", "Refusing to rename a protected directory")
 
+        python = self._remote_python_path()
+        if not python:
+            if python == "":
+                self._rename_supported = False
+                raise SshWorkspaceFsError("EUNSUPPORTED")
+            raise SshWorkspaceFsError("EIO")
         payload = _ssh_rename_payload(source, destination, remote_home)
-        command = f"python3 -c {shlex.quote(_SSH_RENAME_SCRIPT)}"
+        command = f"{format_remote_python(python)} -c {shlex.quote(_SSH_RENAME_SCRIPT)}"
         result = self._execute(command, stdin_data=payload)
         if result.get("returncode") != 0 or result.get("stdin_error"):
             code = self._error_code(result.get("output", ""))
-            if code == "EIO" and "python3" in (result.get("output") or "").lower():
+            if code == "EIO" and "python" in (result.get("output") or "").lower():
                 code = "EUNSUPPORTED"
                 self._rename_supported = False
             raise SshWorkspaceFsError(code)

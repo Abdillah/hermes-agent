@@ -378,7 +378,10 @@ def test_ssh_workspace_rename_guard_and_invalid_inputs():
     fake_env.cwd = "/srv/project"
     fake_env._remote_home = "/home/dev"
     fake_env.timeout = 30
-    fake_env.execute.return_value = {"returncode": 0, "output": ""}
+    fake_env.execute.side_effect = lambda command, **kwargs: {
+        "returncode": 0,
+        "output": "/usr/bin/python3\n" if "python_is_v3" in command else "",
+    }
     fs = ssh_workspace_fs.SshWorkspaceFs(fake_env)
 
     assert fs.rename("/srv/project/old.txt", "new.txt") == "/srv/project/new.txt"
@@ -450,7 +453,7 @@ def test_status_advertises_fs_rename_capability_for_verified_callers(fs_workspac
             raise err
         cfg = ssh_workspace_fs._parse_ssh_fs_config(terminal)
         env = MagicMock()
-        env.execute.return_value = {"returncode": 0, "output": "__HERMES_PY3_OK__"}
+        env.execute.return_value = {"returncode": 0, "output": "/usr/bin/python3\n"}
         backend = ssh_workspace_fs.SshWorkspaceFs(env)
         with ssh_workspace_fs._CACHE_LOCK:
             ssh_workspace_fs._BACKENDS[profile_key] = (cfg, backend)
@@ -491,7 +494,7 @@ def test_status_advertises_fs_rename_capability_for_verified_callers(fs_workspac
     env_flaky = MagicMock()
     env_flaky.execute.side_effect = [
         {"returncode": 124, "output": "Command timed out"},
-        {"returncode": 0, "output": "__HERMES_PY3_OK__"},
+        {"returncode": 0, "output": "/usr/bin/python3\n"},
     ]
     ssh_flaky = ssh_workspace_fs.SshWorkspaceFs(env_flaky)
     assert ssh_flaky.supports_rename() is False
@@ -500,7 +503,7 @@ def test_status_advertises_fs_rename_capability_for_verified_callers(fs_workspac
     assert env_flaky.execute.call_count == 2
 
     env_no_py = MagicMock()
-    env_no_py.execute.return_value = {"returncode": 0, "output": "__HERMES_PY3_MISSING__"}
+    env_no_py.execute.return_value = {"returncode": 0, "output": "\n"}
     ssh_no_py = ssh_workspace_fs.SshWorkspaceFs(env_no_py)
     assert ssh_no_py.supports_rename() is False
     assert ssh_no_py.supports_rename() is False
@@ -796,9 +799,13 @@ def test_ssh_workspace_rename_executes_real_policy_and_atomic_script(tmp_path):
         def execute(self, command: str, cwd: str = "", *, timeout=None, stdin_data=None):
             import shlex
 
-            # Substitute remote `python3` with the test interpreter so the exact remote script runs locally.
+            from hermes_cli.ssh_remote_python import REMOTE_PYTHON_PROBE
+
+            if command == REMOTE_PYTHON_PROBE:
+                return {"returncode": 0, "output": f"{sys.executable}\n"}
+            # The probe resolved the test interpreter; run the exact remote script locally.
             argv = shlex.split(command)
-            assert argv[:2] == ["python3", "-c"]
+            assert argv[0] == sys.executable and argv[1] == "-c"
             proc = subprocess.run(
                 [sys.executable, *argv[1:]],
                 input=stdin_data or "",

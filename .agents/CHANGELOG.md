@@ -4,6 +4,11 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **SSH remote Python resolution** — gateway SSH lifecycle, Workspaces SSH file rename, Desktop
+  SSH lifecycle and managed-update observation now resolve a remote Python 3 interpreter instead
+  of assuming `python3` is on PATH. NixOS/slim installs expose it via the `hermes` launcher's
+  `HERMES_PYTHON`; this fixes the remote startup refusal `Could not prove that the remote Hermes
+  install is clear for SSH startup.`
 - **Mobile composer busy controls** — on compact widths a running reply hides the model switcher
   and the dictate mic so Steer · Queue · Stop stay legible; the action buttons now show their
   title on a touch press-and-hold without firing the action on release.

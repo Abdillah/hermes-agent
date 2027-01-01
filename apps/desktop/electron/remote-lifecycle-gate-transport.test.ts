@@ -23,6 +23,10 @@ test('POSIX relaunch gate reaches a verdict over a transport that refuses a larg
     async exec(command: string, { stdinData }: any = {}) {
       calls.push({ command, stdinData })
 
+      if (command.includes('export HERMES_PYTHON=')) {
+        return '/usr/bin/python3\n'
+      }
+
       if (command.length > 4096) {
         throw Object.assign(new Error('mm_send_fd: sendmsg(0): Message too long'), { code: 255 })
       }
@@ -32,8 +36,10 @@ test('POSIX relaunch gate reaches a verdict over a transport that refuses a larg
   }
 
   await assertRemoteInstallUpdateClear(ssh, '/home/alice/.hermes', '~/.local/bin/hermes')
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].stdinData, REMOTE_MARKER_GATE_PY)
-  assert.ok(!calls[0].command.includes('marker_verdict'), 'the judge must not be inlined in argv')
-  assert.ok(calls[0].command.length < 512, `gate command grew to ${calls[0].command.length} bytes`)
+  assert.equal(calls.length, 2)
+  const gate = calls[1]
+  assert.equal(gate.stdinData, REMOTE_MARKER_GATE_PY)
+  assert.ok(gate.command.startsWith('/usr/bin/python3 - '), 'gate must use the resolved remote Python')
+  assert.ok(!gate.command.includes('marker_verdict'), 'the judge must not be inlined in argv')
+  assert.ok(gate.command.length < 512, `gate command grew to ${gate.command.length} bytes`)
 })

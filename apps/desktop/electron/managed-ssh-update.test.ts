@@ -21,6 +21,7 @@ import {
   managedSshTokenPersistencePlan,
   managedSshUpdateAllRow,
   MAX_MANAGED_SSH_RECOVERY_ATTEMPTS,
+  observeManagedRemoteUpdate,
   parseRemoteUpdateObservation,
   RECEIPT_GRACE_MS,
   recoverManagedSshScopes,
@@ -700,6 +701,30 @@ test.runIf(process.platform !== 'win32')(
   }
 )
 
+test('managed remote observation resolves the remote Python interpreter', async () => {
+  const calls: string[] = []
+  const result = await observeManagedRemoteUpdate(
+    {
+      ssh: {
+        exec: async (command: string) => {
+          calls.push(command)
+
+          return command.includes('export HERMES_PYTHON=') ? '/nix/store/abc/bin/python3\n' : observation()
+        }
+      },
+      platform: 'Linux',
+      hermesPath: '/opt/hermes/hermes',
+      hermesHome: '/home/alice/.hermes'
+    },
+    CORRELATION
+  )
+
+  assert.equal(result.marker, 'absent')
+  assert.equal(calls.length, 2)
+  assert.ok(calls[0].includes('export HERMES_PYTHON='))
+  assert.ok(calls[1].startsWith('/nix/store/abc/bin/python3 -c '))
+})
+
 test('Windows coordinator handoff is pending until its marker clears and correlated receipt is durable', async () => {
   const replies = [
     observation({ marker: 'live', markerPid: 44 }),
@@ -754,7 +779,10 @@ test('terminal status without its durable receipt fails instead of claiming succ
     platform: 'Linux' as const,
     hermesPath: '~/.local/bin/hermes',
     hermesHome: '~/.hermes',
-    ssh: { exec: async () => observation({ marker: 'absent', exitCode: 0 }) }
+    ssh: {
+      exec: async (command: string) =>
+        command.includes('export HERMES_PYTHON=') ? '/usr/bin/python3\n' : observation({ marker: 'absent', exitCode: 0 })
+    }
   }
 
   await assert.rejects(
@@ -777,7 +805,12 @@ test('live or malformed remote markers fail actionably at bounded update and rec
       platform: 'Linux' as const,
       hermesPath: '~/.local/bin/hermes',
       hermesHome: '~/.hermes',
-      ssh: { exec: async () => observation({ marker, ...(marker === 'live' ? { markerPid: 44 } : {}) }) }
+      ssh: {
+        exec: async (command: string) =>
+          command.includes('export HERMES_PYTHON=')
+            ? '/usr/bin/python3\n'
+            : observation({ marker, ...(marker === 'live' ? { markerPid: 44 } : {}) })
+      }
     }
 
     const clock = {
@@ -802,7 +835,10 @@ test('a journaled launch requires correlated terminal proof or an observed live-
     platform: 'Linux' as const,
     hermesPath: '~/.local/bin/hermes',
     hermesHome: '~/.hermes',
-    ssh: { exec: async () => observation({ marker: 'absent' }) }
+    ssh: {
+      exec: async (command: string) =>
+        command.includes('export HERMES_PYTHON=') ? '/usr/bin/python3\n' : observation({ marker: 'absent' })
+    }
   }
 
   await assert.rejects(
@@ -836,7 +872,12 @@ test('remote launch intent fences crash recovery even before the local journal r
     platform: 'Linux' as const,
     hermesPath: '~/.local/bin/hermes',
     hermesHome: '~/.hermes',
-    ssh: { exec: async () => observation({ marker: 'absent', launchIntent: 'present' }) }
+    ssh: {
+      exec: async (command: string) =>
+        command.includes('export HERMES_PYTHON=')
+          ? '/usr/bin/python3\n'
+          : observation({ marker: 'absent', launchIntent: 'present' })
+    }
   }
 
   await assert.rejects(

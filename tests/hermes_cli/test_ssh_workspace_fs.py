@@ -1,5 +1,6 @@
 import base64
 import io
+import sys
 import threading
 
 import pytest
@@ -603,8 +604,8 @@ def test_ssh_workspace_probes_succeed_under_multiplex_with_env_passthrough(monke
     def fake_popen(cmd, stdin_data=None, **kwargs):
         spawned_calls.append((list(cmd), kwargs.get("env")))
         script = cmd[-1]
-        if "__HERMES_PY3_OK__" in script:
-            return FakeProc("__HERMES_PY3_OK__")
+        if "python_is_v3" in script:
+            return FakeProc(f"{sys.executable}\n")
         if "branch --show-current" in script:
             return FakeProc("main\n")
         return FakeProc("")

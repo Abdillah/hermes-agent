@@ -4,11 +4,11 @@ Port of ``apps/desktop/electron/remote-update-marker-programs.ts`` (``REMOTE_MAR
 ``REMOTE_MARKER_GATE_PY``) with the judge constants from ``update-marker-judge.ts`` substituted
 (OWN_CT_EPSILON_S=0.005, CREATE_TIME_TOLERANCE_S=2, V1_MAX_AGE_S=1200). Same contract as
 ``tests/fixtures/update_marker_corpus.json``: owner or delegate live => LIVE, both dead => CLEAR,
-malformed => UNCERTAIN. Only the remote's system ``python3`` runs it, so nothing imports the
+malformed => UNCERTAIN. The resolved remote Python 3 interpreter runs it, so nothing imports the
 checkout an updater may be replacing.
 
-Usage on the remote: ``python3 -c GATE <marker> [payload] [hermes...]`` (or the program on stdin
-after ``python3 -``). It holds ``<marker>.lock`` for a bounded 10 s, judges the marker, unlinks a
+Usage on the remote: ``<python> -c GATE <marker> [payload] [hermes...]`` (or the program on stdin
+after ``<python> -``). It holds ``<marker>.lock`` for a bounded 10 s, judges the marker, unlinks a
 dead claim only while the install's checkout lock is free (HELD otherwise), then prints the verdict
 (no payload) or runs the payload as ``sh -c payload hermes-update-mutex <fd>`` still holding the
 lock; a refused payload exits 75 with the verdict on stderr.

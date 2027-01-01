@@ -16,7 +16,7 @@
 
 import { rerunFinishesFollowup } from '../../shared/src/update-debt'
 
-import { expandRemotePath, shq } from './remote-lifecycle'
+import { expandRemotePath, resolveRemotePython, shq } from './remote-lifecycle'
 import { REMOTE_MARKER_JUDGE_PY } from './remote-update-marker-programs'
 import { encodedPowerShell, powerShellCommand, psLiteral } from './windows-remote-lifecycle'
 
@@ -90,6 +90,7 @@ interface RemoteUpdateTarget {
   hermesPath: string
   hermesHome: string
   pythonPath?: string
+  pythonCommand?: string
 }
 
 type RemoteMarkerState = 'absent' | 'dead' | 'live' | 'malformed' | 'unavailable'
@@ -489,7 +490,9 @@ function buildRemoteUpdateObservationCommand(target: RemoteUpdateTarget, correla
     return powerShellCommand(script)
   }
 
-  return `python3 -c ${shq(OBSERVATION_SCRIPT)} ${shq(home)} ${shq(correlation)}`
+  const python = target.pythonCommand || 'python3'
+
+  return `${python} -c ${shq(OBSERVATION_SCRIPT)} ${shq(home)} ${shq(correlation)}`
 }
 
 function owedStep(value: any): ManagedUpdateOwedStep | null {
@@ -632,7 +635,11 @@ async function observeManagedRemoteUpdate(
   target: RemoteUpdateTarget,
   correlationId: string
 ): Promise<RemoteUpdateObservation> {
-  const command = buildRemoteUpdateObservationCommand(target, correlationId)
+  const pythonCommand =
+    target.platform === 'Windows' || target.pythonCommand
+      ? target.pythonCommand
+      : await resolveRemotePython(target.ssh)
+  const command = buildRemoteUpdateObservationCommand({ ...target, pythonCommand }, correlationId)
   const raw = await target.ssh.exec(command, { timeoutMs: 30_000 })
 
   return parseRemoteUpdateObservation(raw, correlationId)

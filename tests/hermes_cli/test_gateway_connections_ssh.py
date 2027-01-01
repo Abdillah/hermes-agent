@@ -13,6 +13,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from hermes_cli.gateway_connections_ssh_remote import (
     lockfile_path,
     parse_lockfile,
     remote_install_root,
+    remote_python,
     spawn_log_path,
     spawn_token_path,
 )
@@ -55,6 +57,7 @@ from hermes_cli.gateway_connections_ssh_transport import (
     with_remote_timeout,
     wrap_posix_command,
 )
+from hermes_cli.ssh_remote_python import REMOTE_PYTHON_PROBE
 from tests.waiting import wait_until
 
 OID = "0123456789abcdef0123456789abcdef"
@@ -141,6 +144,67 @@ def test_posix_wrapper_parses_in_login_shell_and_preserves_stdin(shell):
                             timeout=20, check=False)
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["got:hello"]
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("shell", [s for s in ("sh", "bash", "nu") if shutil.which(s)])
+def test_remote_python_falls_back_to_hermes_wrapper_export_without_python_on_path(shell, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("bash", "base64", "grep", "head"):
+        source = shutil.which(tool)
+        assert source
+        (bin_dir / tool).symlink_to(source)
+    hermes = bin_dir / "hermes"
+    hermes.write_text(f"#!/bin/sh\nexport HERMES_PYTHON='{sys.executable}'\nexec /bin/true \"$@\"\n")
+    hermes.chmod(0o755)
+    home = tmp_path / "home"
+    (home / ".hermes").mkdir(parents=True)
+    shell_path = shutil.which(shell)
+    assert shell_path
+    command = wrap_posix_command(_endpoint(), REMOTE_PYTHON_PROBE, capture_login_env=False)
+    result = subprocess.run([shell_path, "-c", command], env={"HOME": str(home), "PATH": str(bin_dir)},
+                            capture_output=True, text=True, timeout=20, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == sys.executable
+
+
+def test_remote_python_caches_and_rejects_a_missing_interpreter():
+    class _Shell:
+        def __init__(self, output):
+            self.output = output
+            self.calls = []
+
+        def exec(self, command, **_kwargs):
+            self.calls.append(command)
+            return self.output
+
+    shell = _Shell("/custom/python3\n")
+    assert remote_python(shell) == "/custom/python3"
+    assert remote_python(shell) == "/custom/python3"
+    assert shell.calls == [REMOTE_PYTHON_PROBE]
+    assert remote_python(_Shell("/custom dir/python3\n")) == "'/custom dir/python3'"
+
+    with pytest.raises(SshReachError, match="Python 3 is not available"):
+        remote_python(_Shell("\n"))
+
+
+def test_marker_gate_runs_with_the_resolved_remote_python():
+    from hermes_cli.gateway_connections_ssh_remote import assert_remote_install_update_clear
+
+    class _Shell:
+        def __init__(self):
+            self.calls = []
+
+        def exec(self, command, *, stdin_data=None, **_kwargs):
+            self.calls.append((command, stdin_data))
+            return "/nix/store/abc/bin/python3\n" if command == REMOTE_PYTHON_PROBE else "CLEAR\n"
+
+    shell = _Shell()
+    assert_remote_install_update_clear(shell, "/home/dev/.hermes")
+    assert shell.calls[0][0] == REMOTE_PYTHON_PROBE
+    assert shell.calls[1][0].startswith("/nix/store/abc/bin/python3 - ")
+    assert shell.calls[1][1] is not None
 
 
 def test_forward_binds_the_local_end_to_loopback_only():

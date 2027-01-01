@@ -31,7 +31,7 @@ test.runIf(process.platform === 'linux')(
     // A delegate is live only at its real creation time (the judge checks pid AND ct, so a reused
     // pid cannot impersonate it): record the spawn time, well inside the 2 s tolerance.
     const delegateCt = (Date.now() / 1000).toFixed(3)
-    const delegate = spawn('sleep', ['30'], { argv0: 'hermes-update', stdio: 'ignore' })
+    const delegate = spawn('sleep', ['30'], { stdio: 'ignore' })
     let mutexHolder: ReturnType<typeof spawn> | undefined
 
     const refused = (error: any) => error.kind === 'update-in-progress'
