@@ -736,6 +736,7 @@ const ChatViewContent = memo(function ChatViewContent({
     // composer usable instead of holding "Loading chat".
     routedSessionView: chatRoutedSessionView({
       isPrimary,
+      routedIsDraft: isWorkspaceDraftId(routedSessionId),
       routedSessionId,
       selectedSessionId,
       selectedIsDraft: isWorkspaceDraftId(selectedSessionId)

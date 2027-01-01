@@ -4,6 +4,15 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Mobile composer busy controls** — on compact widths a running reply hides the model switcher
+  and the dictate mic so Steer · Queue · Stop stay legible; the action buttons now show their
+  title on a touch press-and-hold without firing the action on release.
+- **Workspaces draft send** — an unsent Workspaces draft opened as a tile is no longer held in the
+  session loader, so the composer accepts its first message and creates the real session.
+- **Workspaces chat context menu** — Workspace chat rows now open Chats' right-click session menu
+  (rename, pin, mark read/unread, branch, archive, delete, appearance, copy ID, move to project),
+  and the inline Remove button is gone from chat, ghost, and room rows — Remove now lives in the
+  context menu.
 - **Workspaces tabs** — the workspace fallback screen is no longer a fake tab; only open chat and
   room tabs appear, and closing any tab (including the last remaining one) returns to the workspace
   screen without reopening or restoring the dismissed tab.

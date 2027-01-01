@@ -35,6 +35,7 @@ export function PortalMicButton({ disabled, levelStore, onDictate, status }: Por
   return (
     <Tip
       delayDuration={PORTAL_TIP_DELAY}
+      holdToShow
       hoverable
       label={<TipKeybindLabel actionId="composer.dictate" text={label} />}
       placement="control"

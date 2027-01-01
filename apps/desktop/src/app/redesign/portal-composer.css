@@ -1807,6 +1807,19 @@
   }
 }
 
+/* Compact (phones/narrow windows): a running turn's Steer · Queue · Stop already fill the
+   tools lane. Hide the model switcher and the dictate mic there so the actions stay legible;
+   the mic stays while dictating because it is the only way to stop a recording. */
+@media (max-width: 639.98px) {
+  :root[data-shell='portal'] [data-portal-composer] .portal-composer-body[data-busy] .portal-composer-model,
+  :root[data-shell='portal']
+    [data-portal-composer]
+    .portal-composer-body[data-busy]:not([data-dictating])
+    .portal-composer-voice {
+    display: none;
+  }
+}
+
 /* Coarse pointers get 44px targets; the row grows with them (the group composer's too). */
 @media (hover: none), (pointer: coarse) {
   :root[data-shell='portal'] :is([data-portal-composer], [data-room-composer-surface]) {

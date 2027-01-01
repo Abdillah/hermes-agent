@@ -2,10 +2,13 @@ import { type ReactNode, useState } from 'react'
 
 import { isDelegatedSubagent } from '@/app/chat/sidebar/portal/portal-branch-groups'
 import { PortalRowMark } from '@/app/chat/sidebar/portal/portal-live-mark'
+import { SessionContextMenu } from '@/app/chat/sidebar/session-actions-menu'
 import { sessionRowDetails } from '@/app/chat/sidebar/session-row-details'
 import { sessionRowKey } from '@/app/chat/sidebar/simplified-session-identity'
-import type { SimplifiedAgent } from '@/app/chat/sidebar/use-simplified-agents'
+import { type SimplifiedAgent, useSimplifiedOwner } from '@/app/chat/sidebar/use-simplified-agents'
+import { useSimplifiedPinWrites } from '@/app/chat/sidebar/use-simplified-pin-writes'
 import { usePageSidebarOpen } from '@/app/overlays/page-sidebar'
+import { ActionsContextMenu, renderActionItem } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import {
@@ -23,8 +26,11 @@ import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
 import type { GatewayGroupRoom } from '@/plugins/hermes-bots/canonical-group-registry'
-import { sessionPinId } from '@/store/session'
+import { notifyError } from '@/store/notifications'
+import { sessionOwnerRouteFromRow, sessionPinId } from '@/store/session'
 import { $sessionDotStateById } from '@/store/session-dot-state'
+import { isWorkspaceDraftId } from '@/store/session-tile-identity'
+import { $unreadWriteGuard, guardedUnread, markSessionUnread } from '@/store/session-unread-remote'
 
 import { AddMemberDialog, type WorkspacePickerAgent, type WorkspacePickerItem } from './add-member-dialog'
 import {
@@ -74,10 +80,15 @@ interface WorkspacesSidebarProps {
   notice: string | null
   onAddChat: (entry: WorkspaceEntry, row: SessionInfo) => void
   onAddRoom: (entry: WorkspaceEntry, room: GatewayGroupRoom) => void
+  /** Chats' session verbs, forwarded from the wiring so member rows carry the same menu. */
+  onArchiveSession?: (sessionId: string, row?: SessionInfo) => void
+  onBranchSession?: (sessionId: string, profile?: string, row?: SessionInfo) => void
+  onDeleteSession?: (sessionId: string, row?: SessionInfo) => void
   onNew: () => void
   onNewChat: (entry: WorkspaceEntry, agent: SimplifiedAgent) => void
   onNewGroupChat: (entry: WorkspaceEntry) => void
   onRemoveChat: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
+  onRetrySessions?: () => void | Promise<void>
   onWorkspaceAppearance: (entry: WorkspaceEntry, patch: WorkspaceAppearancePatch) => void | Promise<void>
   onRemoveRoom: (entry: WorkspaceEntry, member: WorkspaceWireMember) => void
   onSelectChat: (entry: WorkspaceEntry, member: WorkspaceWireMember, row: SessionInfo) => void
@@ -92,12 +103,37 @@ interface WorkspacesSidebarProps {
   sessions: readonly SessionInfo[]
 }
 
+/** Chats' session-row verbs, wired for one Workspaces member row. */
+interface WorkspaceSessionMenu {
+  pinned: (row: SessionInfo) => boolean
+  setPinned: (row: SessionInfo, value: boolean) => void
+  setUnread: (row: SessionInfo, value: boolean) => void
+  onArchive?: (row: SessionInfo) => void
+  onBranch?: (row: SessionInfo) => void
+  onDelete?: (row: SessionInfo) => void
+}
+
 /** The Chats sidebar shell (portal-sidebar): wordmark header over a scrolling column. The outer
  *  `page-sidebar-panel` keeps the page's docked/sheet mechanics; everything inside is Tailwind and
  *  the same tokenized geometry as Chats. */
 export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
   const { copy } = props
   const open = usePageSidebarOpen()
+  const { t } = useI18n()
+  const owner = useSimplifiedOwner()
+  const pinWrites = useSimplifiedPinWrites(owner, props.onRetrySessions ?? (() => undefined))
+  const sessionMenu: WorkspaceSessionMenu = {
+    pinned: row => pinWrites.value(row) ?? row.pinned === true,
+    setPinned: (row, value) => {
+      void pinWrites.setPinned(row, value).catch(error => notifyError(error, t.errors.genericFailure))
+    },
+    setUnread: (row, value) => {
+      void markSessionUnread(row, value).then(() => props.onRetrySessions?.())
+    },
+    onArchive: props.onArchiveSession ? row => props.onArchiveSession!(row.id, row) : undefined,
+    onBranch: props.onBranchSession ? row => props.onBranchSession!(row.id, row.profile, row) : undefined,
+    onDelete: props.onDeleteSession ? row => props.onDeleteSession!(row.id, row) : undefined
+  }
 
   if (!open) {
     return null
@@ -171,6 +207,7 @@ export function WorkspacesSidebar(props: WorkspacesSidebarProps) {
               roomAgents={props.roomAgents}
               rooms={props.rooms}
               selectedMemberKey={props.selectedMemberKey}
+              sessionMenu={sessionMenu}
               sessions={props.sessions}
             />
           ) : (
@@ -325,6 +362,7 @@ interface WorkspaceMembersProps {
   roomAgents: (room: GatewayGroupRoom) => readonly WorkspacePickerAgent[]
   rooms: readonly GatewayGroupRoom[]
   selectedMemberKey: string | null
+  sessionMenu: WorkspaceSessionMenu
   sessions: readonly SessionInfo[]
 }
 
@@ -350,62 +388,72 @@ function chatRowSubtitle(row: SessionInfo, title: string, t: ReturnType<typeof u
   return metadata || null
 }
 
-function RowRemoveButton({
-  alwaysVisible = false,
+/** A row without stored-session verbs (ghost, draft, room): only Remove, in the right-click
+ *  menu that replaces the old inline remove button. */
+function RemoveOnlyContextMenu({
+  children,
   label,
+  menuLabel,
   onRemove
 }: {
-  alwaysVisible?: boolean
+  children: ReactNode
   label: string
+  menuLabel: string
   onRemove: () => void
 }) {
   return (
-    <Button
-      aria-label={label}
-      className={cn('portal-row-action', alwaysVisible && 'workspaces-row-action-visible')}
-      onClick={event => {
-        event.stopPropagation()
-        onRemove()
-      }}
-      size="icon-xs"
-      type="button"
-      variant="ghost"
+    <ActionsContextMenu
+      ariaLabel={menuLabel}
+      items={kit =>
+        renderActionItem(kit, {
+          icon: 'close',
+          label,
+          onSelect: () => onRemove()
+        })
+      }
     >
-      <Codicon name="close" />
-    </Button>
+      {children}
+    </ActionsContextMenu>
   )
 }
 
 /** A workspace chat row wears the same markup as Chats' sidebar session rows so its color, type,
- *  fill, focus and live-status glyph stay identical. */
+ *  fill, focus and live-status glyph stay identical. A stored session gets Chats' own context
+ *  menu with Remove from workspace appended; a draft/ghost row only offers Remove. */
 function WorkspaceChatRow({
+  menuLabel,
   member,
   onRemove,
   onSelect,
   removeLabel,
   row,
   selected,
+  sessionMenu,
   subtitle,
   title
 }: {
+  menuLabel: string
   member: WorkspaceWireMember
   onRemove: (member: WorkspaceWireMember) => void
   onSelect: (member: WorkspaceWireMember, row: SessionInfo) => void
   removeLabel: string
   row: SessionInfo
   selected: boolean
+  sessionMenu: WorkspaceSessionMenu
   subtitle: null | string
   title: string
 }) {
   const dotState = useStoreSelector($sessionDotStateById, states =>
     row.provisional ? 'idle' : (states[row.id] ?? (row.unread ? 'unread' : 'idle'))
   )
+  const unread = useStoreSelector($unreadWriteGuard, guard => guardedUnread(row, guard.get(row.id)))
   const lastActive = row.last_active || row.started_at
   const age = compactAgo(lastActive)
   const stamp = lastActive > 0 ? new Date(lastActive * 1000) : null
+  const pinned = sessionMenu.pinned(row)
 
-  return (
-    <div className="portal-session-item" data-actions="" data-session-key={sessionRowKey(row)}>
+  const item = (
+    <div className="portal-session-item" data-session-key={sessionRowKey(row)}>
       <div
         aria-current={selected ? 'page' : undefined}
         className="portal-session-row"
@@ -438,8 +486,44 @@ function WorkspaceChatRow({
           )}
         </span>
       </div>
-      <RowRemoveButton label={removeLabel} onRemove={() => onRemove(member)} />
     </div>
+  )
+
+  if (isWorkspaceDraftId(row.id)) {
+    return (
+      <RemoveOnlyContextMenu label={removeLabel} menuLabel={menuLabel} onRemove={() => onRemove(member)}>
+        {item}
+      </RemoveOnlyContextMenu>
+    )
+  }
+
+  return (
+    <SessionContextMenu
+      archived={Boolean(row.archived)}
+      extraItems={kit => (
+        <>
+          <kit.Separator />
+          {renderActionItem(kit, {
+            icon: 'close',
+            label: removeLabel,
+            onSelect: () => onRemove(member)
+          })}
+        </>
+      )}
+      onArchive={sessionMenu.onArchive ? () => sessionMenu.onArchive!(row) : undefined}
+      onBranch={sessionMenu.onBranch ? () => sessionMenu.onBranch!(row) : undefined}
+      onDelete={sessionMenu.onDelete ? () => sessionMenu.onDelete!(row) : undefined}
+      onPin={() => sessionMenu.setPinned(row, !pinned)}
+      onToggleUnread={() => sessionMenu.setUnread(row, !unread)}
+      ownerRoute={sessionOwnerRouteFromRow(row)}
+      pinned={pinned}
+      profile={row.profile}
+      sessionId={row.id}
+      title={title}
+      unread={unread}
+    >
+      {item}
+    </SessionContextMenu>
   )
 }
 
@@ -522,23 +606,20 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                           const row = props.resolveChat(member)
                           if (!row) {
                             return (
-                              <div
-                                className="portal-session-item"
-                                data-actions=""
-                                data-session-key={memberKey}
+                              <RemoveOnlyContextMenu
                                 key={memberKey}
+                                label={copy.remove}
+                                menuLabel={copy.actions}
+                                onRemove={() => props.onRemoveChat(member)}
                               >
-                                <div className="portal-session-row workspaces-session-ghost">
-                                  <span className="portal-session-text">
-                                    <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
-                                  </span>
+                                <div className="portal-session-item" data-session-key={memberKey}>
+                                  <div className="portal-session-row workspaces-session-ghost">
+                                    <span className="portal-session-text">
+                                      <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
+                                    </span>
+                                  </div>
                                 </div>
-                                <RowRemoveButton
-                                  alwaysVisible
-                                  label={copy.remove}
-                                  onRemove={() => props.onRemoveChat(member)}
-                                />
-                              </div>
+                              </RemoveOnlyContextMenu>
                             )
                           }
                           const title = row.title || row.preview || t.sidebar.row.untitledPlaceholder
@@ -547,11 +628,13 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                             <WorkspaceChatRow
                               key={memberKey}
                               member={member}
+                              menuLabel={copy.actions}
                               onRemove={props.onRemoveChat}
                               onSelect={props.onSelectChat}
                               removeLabel={copy.remove}
                               row={row}
                               selected={props.selectedMemberKey === memberKey}
+                              sessionMenu={props.sessionMenu}
                               subtitle={subtitle}
                               title={title}
                             />
@@ -621,25 +704,22 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                       room && handles && handles.length > 0 ? handles.join(' · ') : props.agentLabel(member)
                     if (!room) {
                       return (
-                        <div
-                          className="portal-session-item"
-                          data-actions=""
-                          data-session-key={memberKey}
+                        <RemoveOnlyContextMenu
                           key={memberKey}
+                          label={copy.remove}
+                          menuLabel={copy.actions}
+                          onRemove={() => props.onRemoveRoom(member)}
                         >
-                          <div className="portal-session-row workspaces-session-ghost" data-preview="true">
-                            <Codicon aria-hidden className="portal-group-icon" name="people" />
-                            <span className="portal-session-text">
-                              <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
-                              <span className="portal-session-preview">{subtitle}</span>
-                            </span>
+                          <div className="portal-session-item" data-session-key={memberKey}>
+                            <div className="portal-session-row workspaces-session-ghost" data-preview="true">
+                              <Codicon aria-hidden className="portal-group-icon" name="people" />
+                              <span className="portal-session-text">
+                                <span className="portal-session-title workspaces-row-id">{member.resource_id}</span>
+                                <span className="portal-session-preview">{subtitle}</span>
+                              </span>
+                            </div>
                           </div>
-                          <RowRemoveButton
-                            alwaysVisible
-                            label={copy.remove}
-                            onRemove={() => props.onRemoveRoom(member)}
-                          />
-                        </div>
+                        </RemoveOnlyContextMenu>
                       )
                     }
                     const updatedAt = room.updatedAt / 1000
@@ -647,39 +727,45 @@ function WorkspaceMembers(props: WorkspaceMembersProps) {
                     const stamp = updatedAt > 0 ? new Date(room.updatedAt) : null
 
                     return (
-                      <div className="portal-session-item" data-actions="" data-session-key={room.key} key={memberKey}>
-                        <div
-                          aria-current={selected ? 'page' : undefined}
-                          className="portal-session-row"
-                          data-preview="true"
-                          onClick={() => props.onSelectRoom(member, room)}
-                        >
-                          <Codicon aria-hidden className="portal-group-icon" name="people" />
-                          <button
+                      <RemoveOnlyContextMenu
+                        key={memberKey}
+                        label={copy.remove}
+                        menuLabel={copy.actions}
+                        onRemove={() => props.onRemoveRoom(member)}
+                      >
+                        <div className="portal-session-item" data-session-key={room.key}>
+                          <div
                             aria-current={selected ? 'page' : undefined}
-                            aria-label={room.name}
-                            className="portal-session-open"
-                            type="button"
+                            className="portal-session-row"
+                            data-preview="true"
+                            onClick={() => props.onSelectRoom(member, room)}
                           >
-                            <span className="portal-session-text" data-slot="session-text">
-                              <span className="portal-session-title" data-slot="session-title">
-                                {room.name}
+                            <Codicon aria-hidden className="portal-group-icon" name="people" />
+                            <button
+                              aria-current={selected ? 'page' : undefined}
+                              aria-label={room.name}
+                              className="portal-session-open"
+                              type="button"
+                            >
+                              <span className="portal-session-text" data-slot="session-text">
+                                <span className="portal-session-title" data-slot="session-title">
+                                  {room.name}
+                                </span>
+                                <span className="portal-session-preview" data-slot="session-preview" title={subtitle}>
+                                  {subtitle}
+                                </span>
                               </span>
-                              <span className="portal-session-preview" data-slot="session-preview" title={subtitle}>
-                                {subtitle}
-                              </span>
+                            </button>
+                            <span className="portal-session-meta" data-slot="session-meta">
+                              {stamp && age && (
+                                <time dateTime={stamp.toISOString()} title={stamp.toLocaleString()}>
+                                  {age}
+                                </time>
+                              )}
                             </span>
-                          </button>
-                          <span className="portal-session-meta" data-slot="session-meta">
-                            {stamp && age && (
-                              <time dateTime={stamp.toISOString()} title={stamp.toLocaleString()}>
-                                {age}
-                              </time>
-                            )}
-                          </span>
+                          </div>
                         </div>
-                        <RowRemoveButton label={copy.remove} onRemove={() => props.onRemoveRoom(member)} />
-                      </div>
+                      </RemoveOnlyContextMenu>
                     )
                   })}
                 </div>

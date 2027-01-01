@@ -233,14 +233,6 @@
   font-weight: var(--portal-weight-regular);
 }
 
-:root[data-shell='portal'] .workspaces-sidebar .portal-row-action.workspaces-row-action-visible {
-  opacity: 0.7;
-}
-
-:root[data-shell='portal'] .workspaces-sidebar .portal-row-action.workspaces-row-action-visible:hover {
-  opacity: 1;
-}
-
 :root[data-shell='portal'] .workspaces-main-content > .workspaces-notice {
   flex-shrink: 0;
   margin: 0;

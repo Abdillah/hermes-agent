@@ -92,7 +92,7 @@ export function PortalPrimaryActions({
   return (
     <>
       {busy && canSteer && onSteer && (
-        <Tip delayDuration={PORTAL_TIP_DELAY} hoverable label={c.steer} placement="control">
+        <Tip delayDuration={PORTAL_TIP_DELAY} holdToShow hoverable label={c.steer} placement="control">
           <Button
             aria-label={c.steer}
             className={GHOST_ICON_BTN}
@@ -109,6 +109,7 @@ export function PortalPrimaryActions({
       {busy && hasComposerPayload && !cardWaiting && (
         <Tip
           delayDuration={PORTAL_TIP_DELAY}
+          holdToShow
           hoverable
           label={<TipKeybindLabel actionId="composer.queue" text={c.queueMessage} />}
           placement="control"
@@ -127,7 +128,7 @@ export function PortalPrimaryActions({
         </Tip>
       )}
       {busy ? (
-        <Tip delayDuration={PORTAL_TIP_DELAY} hoverable label={c.stop} placement="control">
+        <Tip delayDuration={PORTAL_TIP_DELAY} holdToShow hoverable label={c.stop} placement="control">
           <Button
             aria-label={c.stop}
             className={cn(PRIMARY_ICON_BTN, 'portal-composer-stop')}
@@ -170,6 +171,7 @@ export function PortalPrimaryActions({
       ) : (
         <Tip
           delayDuration={PORTAL_TIP_DELAY}
+          holdToShow
           hoverable
           label={<TipKeybindLabel actionId="composer.voice" text={c.talkToHermes} />}
           placement="control"

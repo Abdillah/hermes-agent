@@ -1341,11 +1341,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
         notice={null}
         onAddChat={(entry, row) => void addChat(entry, row)}
         onAddRoom={(entry, room) => void addRoom(entry, room)}
+        onArchiveSession={actions.onArchiveSession}
+        onBranchSession={actions.onBranchSession}
+        onDeleteSession={actions.onDeleteSession}
         onNew={openCreate}
         onNewChat={(entry, agent) => void newChat(entry, agent)}
         onNewGroupChat={entry => setNewRoomEntryKey(entry.key)}
         onRemoveChat={(entry, member) => void removeChat(entry, member)}
         onRemoveRoom={(entry, member) => void removeRoom(entry, member)}
+        onRetrySessions={actions.onRetrySessions}
         onSelectChat={(entry, member) => selectChat(entry, member)}
         onSelectRoom={(entry, member, room) => selectRoom(entry, member, room)}
         onSelectWorkspace={selectWorkspace}

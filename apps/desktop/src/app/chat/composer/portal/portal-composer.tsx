@@ -221,6 +221,7 @@ export function PortalComposer(props: PortalComposerProps) {
   return (
     <div
       className="portal-composer-body"
+      data-busy={busy ? '' : undefined}
       data-dictating={dictating ? '' : undefined}
       data-empty={empty ? '' : undefined}
       data-expanded={grown || dictating ? '' : undefined}

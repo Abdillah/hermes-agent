@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { atom } from 'nanostores'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,6 +20,8 @@ import {
   $selectedStoredSessionId,
   $sessions
 } from '@/store/session'
+
+import { type SessionView, SessionViewProvider } from './session-view'
 
 const threadRenderCount = vi.hoisted(() => ({ current: 0 }))
 
@@ -95,6 +98,44 @@ function viewProps() {
     onThreadMessagesChange: vi.fn(),
     onToggleSelectedPin: vi.fn(),
     onTranscribeAudio: vi.fn()
+  }
+}
+
+function renderTileChat(view: SessionView) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  })
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/workspaces']}>
+        <SessionViewProvider value={view}>
+          <ChatView {...viewProps()} />
+        </SessionViewProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+
+function draftTileView(storedId: string): SessionView {
+  return {
+    kind: 'tile',
+    $runtimeId: atom(null),
+    $storedId: atom(storedId),
+    $transcriptStoredId: atom(storedId),
+    $messages: atom([]),
+    $busy: atom(false),
+    $awaitingResponse: atom(false),
+    $messagesEmpty: atom(true),
+    $lastVisibleIsUser: atom(false),
+    $turnStartedAt: atom(null),
+    $cwd: atom(''),
+    $model: atom(''),
+    $provider: atom(''),
+    $fast: atom(false),
+    $reasoningEffort: atom(''),
+    $reasoningEffortPending: atom(false),
+    $reasoningEffortWire: atom('')
   }
 }
 
@@ -198,5 +239,17 @@ describe('ChatView render isolation', () => {
     renderChat('/workspaces')
 
     expect(screen.getByTestId('thread').getAttribute('data-loading')).toBe('')
+  })
+
+  it('keeps an unsent Workspaces draft tile out of the session loader', () => {
+    renderTileChat(draftTileView('__workspace_draft__:tile'))
+
+    expect(screen.getByTestId('thread').getAttribute('data-loading')).toBe('')
+  })
+
+  it('still shows the session loader for a real Workspaces tile', () => {
+    renderTileChat(draftTileView('stored-tile'))
+
+    expect(screen.getByTestId('thread').getAttribute('data-loading')).toBe('session')
   })
 })

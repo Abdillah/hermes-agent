@@ -16,6 +16,12 @@ import { TOOLTIP_PLACEMENTS, type TooltipPlacement } from './tooltip-placement'
  *  that need an instant tip pass `delayDuration={0}`. */
 const TIP_DELAY_MS = 200
 
+/** Touch long-press before a hold-to-show tip opens: long enough not to fire on a tap,
+ *  short enough not to feel broken when someone is trying to read an icon. */
+const TIP_HOLD_MS = 450
+/** A finger that travels past this is scrolling, not holding for the title. */
+const TIP_HOLD_MOVE_PX = 12
+
 /** After a tip closes, this window stays warm: the next trigger opens
  *  instantly (Radix `skipDelayDuration`). Long enough to cover the move
  *  between adjacent chrome, short enough that a hover a second later waits
@@ -267,6 +273,9 @@ interface TipProps extends Omit<TooltipContentProps, 'content'> {
   disabled?: boolean
   /** WCAG 1.4.13: the pointer may move onto the tip's own content without dismissing it. */
   hoverable?: boolean
+  /** Touch: press and hold the trigger to show the tip (mobile has no hover). Releasing
+   *  dismisses it and swallows the click, so reading a title never activates the button. */
+  holdToShow?: boolean
   /** Controlled open state. Triggers that need the tip gone the moment a pointer leaves (drag
    *  handles, splitters) own the open state so no Radix hover/focus transition can outlive it. */
   open?: boolean
@@ -292,16 +301,23 @@ interface TipProps extends Omit<TooltipContentProps, 'content'> {
 // tried and reverted. `asChild` puts `data-slot="tooltip-trigger"` on the
 // child element itself, so arming REPLACES that node — which broke 18 tests
 // encoding that contract, and risks focus/ref identity at every call site.
-function Tip({
-  disabled,
-  label,
+interface TipViewProps extends TipProps {
+  triggerProps?: Partial<React.ComponentProps<typeof TooltipTrigger>>
+}
+
+/** The shared tooltip body. No hold-state hooks here: a plain Tip pays nothing for hold support. */
+function TipView({
   children,
   delayDuration = TIP_DELAY_MS,
+  disabled,
+  holdToShow: _holdToShow,
   hoverable = false,
-  open,
+  label,
   onOpenChange,
+  open,
+  triggerProps,
   ...props
-}: TipProps) {
+}: TipViewProps) {
   // A component rendered in isolation (every unit test, and any surface
   // mounted outside the app root) has no provider above it, and Radix throws
   // "`Tooltip` must be used within `TooltipProvider`". Fall back to a local
@@ -320,7 +336,9 @@ function Tip({
       onOpenChange={onOpenChange}
       open={disabled ? false : open}
     >
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger asChild {...(triggerProps ?? {})}>
+        {children}
+      </TooltipTrigger>
       <TooltipContent
         {...props}
         className={cn(props.className, hoverable && 'pointer-events-auto')}
@@ -344,6 +362,100 @@ function Tip({
       {tip}
     </TooltipProvider>
   )
+}
+
+/** Touch has no hover, so a press-and-hold is the only way to read an icon's title. The hold
+ *  swallows the click on release (a quick tap still activates the button normally), and moving
+ *  the finger cancels it so scrolling never pops a title. */
+function HoldTip({ disabled = false, holdToShow: _holdToShow, onOpenChange, open, ...rest }: TipProps) {
+  const [holdOpen, setHoldOpen] = React.useState(false)
+  const [radixOpen, setRadixOpen] = React.useState(false)
+  const hold = React.useRef<{ fired: boolean; start: null | { x: number; y: number }; timer: number | undefined }>({
+    fired: false,
+    start: null,
+    timer: undefined
+  })
+  const clearHoldTimer = React.useCallback(() => {
+    if (hold.current.timer !== undefined) {
+      window.clearTimeout(hold.current.timer)
+      hold.current.timer = undefined
+    }
+  }, [])
+  React.useEffect(() => clearHoldTimer, [clearHoldTimer])
+
+  const triggerProps: Partial<React.ComponentProps<typeof TooltipTrigger>> = {
+    onClickCapture: event => {
+      if (!hold.current.fired) {
+        return
+      }
+
+      hold.current.fired = false
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    onContextMenu: event => {
+      if (hold.current.timer !== undefined || hold.current.fired) {
+        event.preventDefault()
+      }
+    },
+    onPointerCancel: () => {
+      clearHoldTimer()
+      hold.current.fired = false
+      hold.current.start = null
+      setHoldOpen(false)
+    },
+    onPointerDown: event => {
+      if (event.pointerType === 'mouse') {
+        return
+      }
+
+      clearHoldTimer()
+      hold.current.fired = false
+      hold.current.start = { x: event.clientX, y: event.clientY }
+      hold.current.timer = window.setTimeout(() => {
+        hold.current.timer = undefined
+        hold.current.fired = true
+        setHoldOpen(true)
+      }, TIP_HOLD_MS)
+    },
+    onPointerLeave: () => {
+      clearHoldTimer()
+      setHoldOpen(false)
+    },
+    onPointerMove: event => {
+      const start = hold.current.start
+
+      if (hold.current.timer === undefined || !start) {
+        return
+      }
+
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TIP_HOLD_MOVE_PX) {
+        clearHoldTimer()
+      }
+    },
+    onPointerUp: () => {
+      clearHoldTimer()
+      hold.current.start = null
+      setHoldOpen(false)
+    }
+  }
+
+  return (
+    <TipView
+      {...rest}
+      disabled={disabled}
+      onOpenChange={next => {
+        setRadixOpen(next)
+        onOpenChange?.(next)
+      }}
+      open={disabled ? false : holdOpen || (open ?? radixOpen)}
+      triggerProps={triggerProps}
+    />
+  )
+}
+
+function Tip(props: TipProps) {
+  return props.holdToShow ? <HoldTip {...props} /> : <TipView {...props} />
 }
 
 /** Hover-open delay for `OverflowTip`. Longer than `TIP_DELAY_MS`: the trigger

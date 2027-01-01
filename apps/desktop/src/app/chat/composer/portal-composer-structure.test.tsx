@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -130,12 +133,14 @@ describe('portal composer card structure (HADESK-378)', () => {
 })
 
 function DictatingComposer({
+  busy = false,
   disabled = false,
   draft = '',
   onDictate = vi.fn(),
   partial,
   status = 'recording'
 }: {
+  busy?: boolean
   disabled?: boolean
   draft?: string
   onDictate?: () => void
@@ -156,7 +161,7 @@ function DictatingComposer({
             announce={() => {}}
             attachments={[]}
             autoSpeak={false}
-            busy={false}
+            busy={busy}
             canSteer={false}
             canSubmit
             composing={false}
@@ -448,5 +453,27 @@ describe('status drawer sibling order the drawer relations read', () => {
     const { container } = renderPortal()
 
     expect(container.querySelector('[data-redesigned-composer] > .status-drawer ~ [data-portal-composer]')).toBeTruthy()
+  })
+})
+
+describe('portal composer during a running reply', () => {
+  it('marks the body busy so compact CSS can hide the model switcher and dictate mic', () => {
+    const view = render(<DictatingComposer busy />)
+    const body = () => view.container.querySelector<HTMLElement>("[data-slot='portal-composer-body']")
+
+    expect(body()?.hasAttribute('data-busy')).toBe(true)
+
+    view.rerender(<DictatingComposer busy={false} />)
+    expect(body()?.hasAttribute('data-busy')).toBe(false)
+  })
+
+  it('keeps a compact-width rule that hides the model switcher and non-dictating mic while busy', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/app/redesign/portal-composer.css'), 'utf8')
+    const rule = css.slice(css.indexOf('@media (max-width: 639.98px) {\n  :root[data-shell=\'portal\'] [data-portal-composer] .portal-composer-body[data-busy]'))
+
+    expect(rule).toMatch(/\.portal-composer-model/)
+    expect(rule).toMatch(/\.portal-composer-body\[data-busy\]:not\(\[data-dictating\]\)/)
+    expect(rule).toMatch(/\.portal-composer-voice/)
+    expect(rule).toMatch(/display:\s*none/)
   })
 })

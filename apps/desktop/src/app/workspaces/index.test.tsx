@@ -307,6 +307,7 @@ const STABLE_AGENTS_RESULT = {
 
 vi.mock('@/app/chat/sidebar/use-simplified-agents', () => ({
   useSimplifiedAgents: () => STABLE_AGENTS_RESULT,
+  useSimplifiedOwner: () => null,
   agentOwner: (a: { connectionId: string | null; profile: string; targetProfile?: string }) => ({
     connectionId: a.connectionId,
     profile: a.targetProfile || a.profile
@@ -556,11 +557,58 @@ describe('WorkspacesView', () => {
     expect(screen.getAllByText('Maia').length).toBeGreaterThan(0)
     expect(screen.getByText('root-ghost')).toBeTruthy()
     expect(screen.getByText('Local Room')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Remove' }).length).toBeGreaterThanOrEqual(3)
+    // Remove lives in the row context menu, never as an inline button.
+    expect(screen.queryAllByRole('button', { name: 'Remove' })).toHaveLength(0)
     // Right inspector carries goal + details only, never the member rows.
     expect(await screen.findByText(/Ship Friday/)).toBeTruthy()
     expect(screen.getByText('Device')).toBeTruthy()
     expect(screen.getByText('Created')).toBeTruthy()
+  })
+
+  it('opens the Chats session context menu on a member chat and moves Remove into it', async () => {
+    const { container } = renderPage({
+      onArchiveSession: vi.fn(),
+      onBranchSession: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRetrySessions: vi.fn()
+    })
+    const row = await screen.findByRole('button', { name: 'Launch research' })
+    expect(row.closest('.portal-session-item')?.querySelector('button[aria-label="Remove"]')).toBeNull()
+
+    fireEvent.contextMenu(row.closest('.portal-session-item') as HTMLElement)
+
+    expect(await screen.findByRole('menuitem', { name: 'Rename…' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Branch' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Archive' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
+
+    await waitFor(() =>
+      expect(
+        fake.calls.some(
+          call => call.method === 'workspaces.remove_member' && call.params.resource_id === 'root-1'
+        )
+      ).toBe(true)
+    )
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Launch research' })).toBeNull())
+    expect(container.querySelector('[data-tree-tab="workspace-chat:ses-1"]')).toBeNull()
+  })
+
+  it('keeps Remove in the context menu for ghost chats, drafts and rooms', async () => {
+    renderPage()
+    const ghost = (await screen.findByText('root-ghost')).closest('.portal-session-item') as HTMLElement
+    expect(ghost.querySelector('button[aria-label="Remove"]')).toBeNull()
+    fireEvent.contextMenu(ghost)
+    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+
+    const room = (await screen.findByRole('button', { name: 'Local Room' })).closest(
+      '.portal-session-item'
+    ) as HTMLElement
+    expect(room.querySelector('button[aria-label="Remove"]')).toBeNull()
+    fireEvent.contextMenu(room)
+    expect(await screen.findByRole('menuitem', { name: 'Remove' })).toBeTruthy()
   })
 
   it('switches workspaces from the switcher radio list', async () => {

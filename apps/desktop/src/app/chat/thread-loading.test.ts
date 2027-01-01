@@ -86,6 +86,27 @@ describe('routedSessionIsLoading', () => {
     ).toBe(false)
   })
 
+  it('keeps a Workspaces draft tile usable instead of holding the session loader', () => {
+    const draftId = '__workspace_draft__:tile'
+    const routedSessionView = chatRoutedSessionView({
+      isPrimary: false,
+      routedIsDraft: true,
+      routedSessionId: draftId,
+      selectedSessionId: draftId,
+      selectedIsDraft: true
+    })
+
+    expect(routedSessionView).toBe(false)
+    expect(
+      routedSessionIsLoading({
+        ...base,
+        activeSessionId: null,
+        messagesEmpty: true,
+        routedSessionView
+      })
+    ).toBe(false)
+  })
+
   it('still loads a real selected Workspaces session on the /workspaces route', () => {
     const routedSessionView = chatRoutedSessionView({
       isPrimary: true,

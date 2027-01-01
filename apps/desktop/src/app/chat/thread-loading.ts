@@ -36,16 +36,24 @@ export function threadLoadingState(
  *  stay immediately usable instead of holding the session loader. */
 export function chatRoutedSessionView({
   isPrimary,
+  routedIsDraft = false,
   routedSessionId,
   selectedSessionId,
   selectedIsDraft
 }: {
   isPrimary: boolean
+  routedIsDraft?: boolean
   routedSessionId: null | string
   selectedSessionId: null | string
   selectedIsDraft: boolean
 }): boolean {
-  return Boolean(routedSessionId) || (isPrimary && Boolean(selectedSessionId) && !selectedIsDraft)
+  // A draft is renderer-only on either surface: the primary route carries no session id, and a
+  // Workspaces draft tile's `routedSessionId` IS its synthetic draft id. Neither must load.
+  if (routedIsDraft || selectedIsDraft) {
+    return false
+  }
+
+  return Boolean(routedSessionId) || (isPrimary && Boolean(selectedSessionId))
 }
 
 export function routedSessionIsLoading({
