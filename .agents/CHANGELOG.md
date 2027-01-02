@@ -6,6 +6,10 @@ Record decisions and notable changes here, newest first.
 
 - **Workspaces create device picker** — the New workspace form now lists connected devices and
   routes creation to the chosen device's gateway, instead of always using the active device.
+- **Remote profiles on a linked `profiles` directory** — gateway discovery now resolves a
+  symlinked `<root>/profiles` (for example `machines/<host>/profiles`) to the real Hermes root, so
+  named profiles served by the default multiplexer attach with an `Ox13`-style connection instead
+  of timing out with `gateway_starting:deadline`.
 - **Composer second-row flicker in Webviews** — the grown-row width probe now derives its
   layout-vs-screen scale from the probe's own box (`browserUiScale`), so hosts and WebKit builds
   that scale the page without `currentCSSZoom` or `--browser-ui-scale` no longer mis-measure the

@@ -61,6 +61,36 @@ def test_discovery_resolves_a_private_overlay_lock_to_its_owner(tmp_path, monkey
     assert checked == [owner]
 
 
+@pytest.mark.require_symlinks
+@pytest.mark.platforms("linux", "macos")
+def test_discovery_attaches_a_linked_profile_to_its_multiplexer_root(tmp_path, monkeypatch):
+    """A profile behind <root>/profiles -> machines/host/profiles still belongs to <root>."""
+    import hermes_cli.gateway_runtime as runtime
+    import hermes_cli.gateway_runtime_discovery as discovery
+
+    root = (tmp_path / "hermes").resolve()
+    profiles = root / "machines" / "host" / "profiles"
+    profile = profiles / "worker"
+    profile.mkdir(parents=True)
+    (root / "config.yaml").write_text("", encoding="utf-8")
+    (root / "profiles").symlink_to(profiles, target_is_directory=True)
+    queried = []
+
+    def identify(home, *, timeout):
+        queried.append(home)
+        if home == root:
+            return _ready_owner_payload(profile)
+        raise FileNotFoundError(home)
+
+    monkeypatch.setattr(discovery, "query_identify", identify)
+
+    result = runtime.discover_gateway_endpoint(profile.resolve())
+
+    assert result.state == "ready"
+    assert result.endpoint is not None
+    assert queried == [profile.resolve(), root]
+
+
 @pytest.mark.platforms("linux", "macos")
 def test_discovery_does_not_follow_an_overlay_lock_from_a_writable_home(tmp_path, monkeypatch):
     """A task directory another user can replace must not select a gateway owner."""

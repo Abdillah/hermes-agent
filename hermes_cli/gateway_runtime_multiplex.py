@@ -17,11 +17,9 @@ from pathlib import Path
 
 def multiplexer_root_for(home: Path) -> Path | None:
     """Default root that may multiplex *home*, when *home* is a named profile under it."""
-    from hermes_constants import named_profile_home
-    if named_profile_home(home) is None:
-        return None
-    root = home.parent.parent
-    return root if root != home else None
+    from hermes_constants import named_profile_root
+    root = named_profile_root(home)
+    return root if root is not None and root != home else None
 
 
 def implied_host_root(home: Path) -> Path | None:

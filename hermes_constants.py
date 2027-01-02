@@ -379,12 +379,8 @@ _DELETED_PROFILES_DIR = ".deleted"
 _HERMES_HOME_MARKERS = ("config.yaml", ".env", "state.db")
 
 
-def _is_hermes_profiles_root(profiles_dir: Path) -> bool:
-    """True when *profiles_dir* is provably ``<hermes-home>/profiles``.
-
-    Accepts the classic ``~/.hermes`` layout, a root carrying Hermes-home marker files, a
-    ``profiles/.deleted`` tombstone dir (only ``profile delete`` creates it), or the default root.
-    """
+def _is_direct_hermes_profiles_root(profiles_dir: Path) -> bool:
+    """True when *profiles_dir* is itself ``<hermes-home>/profiles``, without following its parent."""
     root = profiles_dir.parent
     if root.name == ".hermes":
         return True
@@ -400,6 +396,40 @@ def _is_hermes_profiles_root(profiles_dir: Path) -> bool:
         return root.resolve(strict=False) == get_default_hermes_root().resolve(strict=False)
     except OSError:
         return False
+
+
+def _profiles_root_owner(profiles_dir: Path) -> Path | None:
+    """Return the Hermes root whose ``profiles`` is *profiles_dir*, following a linked profiles dir.
+
+    A resolved profile home can sit behind ``<root>/profiles -> machines/<host>/profiles`` (a
+    machine-scoped profile layout). Its own parent then carries no Hermes root markers; the root
+    that links to it still does, so look for that ancestor instead of rejecting the profile.
+    """
+    if _is_direct_hermes_profiles_root(profiles_dir):
+        return profiles_dir.parent
+    try:
+        target = profiles_dir.resolve(strict=False)
+    except OSError:
+        return None
+    for candidate in profiles_dir.parent.parents:
+        linked = candidate / "profiles"
+        try:
+            if (linked.is_symlink() and linked.resolve(strict=False) == target
+                    and _is_direct_hermes_profiles_root(linked)):
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def _is_hermes_profiles_root(profiles_dir: Path) -> bool:
+    """True when *profiles_dir* is provably ``<hermes-home>/profiles``.
+
+    Accepts the classic ``~/.hermes`` layout, a root carrying Hermes-home marker files, a
+    ``profiles/.deleted`` tombstone dir (only ``profile delete`` creates it), or the default root.
+    A symlinked ``profiles`` directory also counts when the root linking it proves either.
+    """
+    return _profiles_root_owner(profiles_dir) is not None
 
 
 def named_profile_home(path: str | Path) -> Path | None:
@@ -418,6 +448,14 @@ def named_profile_home(path: str | Path) -> Path | None:
         if candidate.name == ".hermes":  # default home: a coincidental profiles/ ancestor is not a root
             return None
     return None
+
+
+def named_profile_root(path: str | Path) -> Path | None:
+    """Return the Hermes root owning named profile *path*, or None when it is not one."""
+    named = named_profile_home(path)
+    if named is None:
+        return None
+    return _profiles_root_owner(named.parent)
 
 
 def _given_then_resolved(path: Path) -> Iterator[Path]:
