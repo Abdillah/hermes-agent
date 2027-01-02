@@ -113,6 +113,29 @@ describe('usePortalComposerGrown', () => {
     expect(result.current).toBe(true)
   })
 
+  it('derives a Webview or host scale from the probe box when the scale variable is absent', () => {
+    // A host Webview can scale the page without setting `--browser-ui-scale` (and engines without
+    // `currentCSSZoom` expose no CSS zoom factor at all). The probe's box is scaled while its
+    // offsetWidth is layout px, so the ratio must come from that pair, not a missing variable.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.tagName === 'SPAN' ? (this.textContent?.length ?? 0) * 10 * 0.9 : 0
+
+      return { bottom: 0, height: 0, left: 0, right: width, top: 0, width, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'SPAN' ? (this.textContent?.length ?? 0) * 10 : 0
+    })
+
+    const editor = makeEditor('x'.repeat(40), LINE * 2)
+    const { result } = mount(editor)
+
+    expect(result.current).toBe(true)
+
+    act(() => typeInto(editor, 'y'.repeat(18), LINE))
+
+    expect(result.current).toBe(true)
+  })
+
   it('collapses once the unwrapped line is comfortably shorter than the single-row track', () => {
     const editor = makeEditor('x'.repeat(40), LINE * 2)
     const { result } = mount(editor)

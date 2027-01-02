@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
 import { useContributions } from '@/contrib/react/use-contributions'
+import { browserUiScale } from '@/lib/browser-zoom'
 
 import { COMPOSER_AREAS } from '../contrib'
 import { composerPlainText } from '../rich-editor'
@@ -19,8 +20,7 @@ function wrapThresholdPx(style: CSSStyleDeclaration, lineHeight: number): number
   const paddingY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
   const borderY = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0)
   const minHeight = parseFloat(style.minHeight) || 0
-  const minScrollHeight =
-    style.boxSizing === 'content-box' ? minHeight + paddingY : Math.max(0, minHeight - borderY)
+  const minScrollHeight = style.boxSizing === 'content-box' ? minHeight + paddingY : Math.max(0, minHeight - borderY)
 
   return Math.max(
     paddingY + lineHeight * WRAP_LINE_FACTOR,
@@ -51,24 +51,11 @@ function hasLineBreak(editor: HTMLElement, text: string): boolean {
   return editor.querySelector('br') !== null && composerPlainText(editor).replace(/\n$/, '').includes('\n')
 }
 
-/** The document's CSS zoom without forcing a layout read: Blink/WebKit expose `currentCSSZoom`;
- *  older engines fall back to the root variable the Webapp sets with `style.zoom`. */
-function cssZoomOf(element: HTMLElement): number {
-  const current = (element as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
-
-  if (current && Number.isFinite(current) && current > 0) {
-    return current
-  }
-
-  const stored = Number(document.documentElement.style.getPropertyValue('--browser-ui-scale'))
-
-  return stored > 0 ? stored : 1
-}
-
 /** The editor's single-line width for a string, measured with its own type styles. The probe lives
- *  in screen pixels, while `clientWidth` and the latch are layout pixels: normalize by the host's
- *  CSS zoom, or a Webapp scaled below 100% reads narrower text than the row actually wraps at and
- *  the grown row flips 1-row ⇄ 2-row on every frame. */
+ *  in screen pixels, while `clientWidth` and the latch are layout pixels: convert the measured box
+ *  with the same helper fixed/overlay layout uses, or a Webapp scaled below 100% reads narrower
+ *  text than the row actually wraps at and the grown row flips 1-row ⇄ 2-row on every frame. The
+ *  box is passed in so the scale check does not read `getBoundingClientRect` a second time. */
 function unwrappedWidth(editor: HTMLElement, text: string): number {
   if (!text) {
     return 0
@@ -91,7 +78,8 @@ function unwrappedWidth(editor: HTMLElement, text: string): number {
 
   document.body.appendChild(probe)
 
-  const width = probe.getBoundingClientRect().width / cssZoomOf(probe)
+  const box = probe.getBoundingClientRect()
+  const width = box.width / browserUiScale(probe, box)
 
   probe.remove()
 

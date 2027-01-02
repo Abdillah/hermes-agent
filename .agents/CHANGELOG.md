@@ -2,6 +2,13 @@
 
 Record decisions and notable changes here, newest first.
 
+## 2027-01-02
+
+- **Composer second-row flicker in Webviews** — the grown-row width probe now derives its
+  layout-vs-screen scale from the probe's own box (`browserUiScale`), so hosts and WebKit builds
+  that scale the page without `currentCSSZoom` or `--browser-ui-scale` no longer mis-measure the
+  draft and flip the composer between one and two rows.
+
 ## 2027-01-01
 
 - **Kanban REST task targeting** — `POST /api/plugins/kanban/tasks` now accepts the
