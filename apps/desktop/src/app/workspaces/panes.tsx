@@ -143,7 +143,10 @@ export function registerWorkspacesPanes(): void {
       area: workspacesTreeStore.paneArea,
       data: {
         placement: 'right',
-        collapsible: false,
+        // Like Chats' right sidebar tools: a collapsible pane leaves the grid on a narrow
+        // viewport and opens as an overlay sheet (tap-outside dismiss), so the chat keeps the
+        // full width instead of being squeezed by the inspector.
+        collapsible: true,
         dock: { pane: WORKSPACES_MAIN_PANE, pos: 'right' },
         ...developerToolSizing('17.5rem'),
         tabTitle: () => <WorkspacesInspectorTabTitle />,

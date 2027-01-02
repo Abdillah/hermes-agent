@@ -1308,6 +1308,42 @@ describe('WorkspacesView', () => {
     await waitFor(() => expect(container.querySelector('.workspaces-inspector-host')).not.toBeNull())
   })
 
+  it('opens the Details inspector as a narrow overlay sheet and closes it on a tap outside', async () => {
+    $widthClass.set('compact')
+    const { container } = renderPage()
+    await screen.findByText('Pick a chat or room on the left to open it here.')
+
+    fireEvent.click(compactNavButton(container))
+    await screen.findByRole('button', { name: 'Launch research' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))
+    await screen.findByTestId('workspace-chat')
+
+    const toggle = container.querySelector<HTMLElement>('[data-slot="workspaces-inspector-toggle"]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('[data-tree-group="grp-workspaces-inspector"]')).toBeNull()
+
+    fireEvent.click(toggle)
+    const overlay = await waitFor(() => {
+      const node = globalThis.document.querySelector<HTMLElement>('[data-narrow-overlay="workspace-inspector"]')
+      expect(node).not.toBeNull()
+
+      return node!
+    })
+    expect(overlay.querySelector('.workspaces-inspector')).not.toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    // The inspector is an overlay sheet: the chat's own tree keeps no docked inspector zone.
+    expect(container.querySelector('[data-tree-group="grp-workspaces-inspector"]')).toBeNull()
+
+    const backdrop = globalThis.document.querySelector<HTMLElement>('[data-narrow-overlay-backdrop]')!
+    expect(backdrop).not.toBeNull()
+    fireEvent.pointerDown(backdrop, { button: 0, clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.pointerUp(backdrop, { button: 0, clientX: 10, clientY: 10, pointerId: 1 })
+    await waitFor(() =>
+      expect(globalThis.document.querySelector('[data-narrow-overlay="workspace-inspector"]')).toBeNull()
+    )
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('closes the last chat tab back to the workspace screen and does not restore it on remount', async () => {
     const first = renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Launch research' }))

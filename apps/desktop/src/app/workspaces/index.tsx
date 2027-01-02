@@ -25,6 +25,8 @@ import { $widthClass } from '@/app/redesign/breakpoints'
 import { CompactNavButton } from '@/app/shell/compact-nav'
 import { $shellSheet } from '@/app/shell/shell-sheet'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
+import { togglePaneReveal } from '@/components/pane-shell'
+import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
 import { setForegroundPaneTree } from '@/components/pane-shell/tree/foreground'
 import { findGroup, findGroupOfPane } from '@/components/pane-shell/tree/model'
 import { LayoutTreeRoot } from '@/components/pane-shell/tree/renderer'
@@ -195,6 +197,9 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   const workspaceChatTiles = useStore($workspaceChatTiles)
   const workspaceRoomTiles = useStore($workspaceRoomTiles)
   const widthClass = useStore($widthClass)
+  const narrowViewport = useStore(workspacesTreeStore.$narrowViewport)
+  const overlayPaneIds = useStore($narrowOverlayPaneIds)
+  const inspectorOverlayOpen = overlayPaneIds.has(WORKSPACES_INSPECTOR_PANE)
   const sidebarDocked = useStore($sidebarOpen)
   const openSheet = useStore($shellSheet)
   const localLabel = t.settings.gateway.webappHostTitle
@@ -1167,9 +1172,22 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     workspacesTreeStore.setTreeSideCollapsed('left', !portal || widthClass !== 'wide' || !sidebarDocked)
   }, [portal, sidebarDocked, widthClass])
 
+  // Below wide the inspector behaves like Chats' right sidebar: a collapsible pane that leaves the
+  // grid and opens as an overlay sheet. Its sheet visibility is the pane tree's reveal state; on
+  // wide it is the docked toggle below. Keep the local toggle in step so a tap-outside dismiss (or
+  // an edge reveal) is reflected if the window later widens.
   useEffect(() => {
-    workspacesTreeStore.setTreePaneHidden(WORKSPACES_INSPECTOR_PANE, !(selectedEntry && inspectorOpen))
-  }, [inspectorOpen, selectedEntry])
+    if (narrowViewport) {
+      setInspectorOpen(inspectorOverlayOpen)
+    }
+  }, [inspectorOverlayOpen, narrowViewport])
+
+  useEffect(() => {
+    workspacesTreeStore.setTreePaneHidden(
+      WORKSPACES_INSPECTOR_PANE,
+      narrowViewport ? !selectedEntry : !(selectedEntry && inspectorOpen)
+    )
+  }, [inspectorOpen, narrowViewport, selectedEntry])
 
   // Shell keyboard/global actions target the active Workspaces surface while it is mounted.
   useEffect(() => {
@@ -1365,8 +1383,31 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     </div>
   ) : null
 
+  const toggleInspector = () => {
+    if (!narrowViewport) {
+      setInspectorOpen(value => !value)
+
+      return
+    }
+
+    if (!selectedEntry) {
+      return
+    }
+
+    if (inspectorOverlayOpen) {
+      togglePaneReveal(WORKSPACES_INSPECTOR_PANE, 'close')
+
+      return
+    }
+
+    // The reveal event skips a hidden pane; the page's own effect normally leaves it shown on
+    // narrow, but heal it synchronously so a toggle right after selecting a workspace still opens.
+    workspacesTreeStore.setTreePaneHidden(WORKSPACES_INSPECTOR_PANE, false)
+    togglePaneReveal(WORKSPACES_INSPECTOR_PANE, 'open')
+  }
+
   const inspectorNode =
-    selectedEntry && inspectorOpen ? (
+    selectedEntry && (narrowViewport || inspectorOpen) ? (
       <WorkspaceInspector
         copy={copy}
         entry={selectedEntry}
@@ -1438,8 +1479,8 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
                 <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
                   <WorkspacesInspectorToggle
                     label={copy.details}
-                    onToggle={() => setInspectorOpen(value => !value)}
-                    open={inspectorOpen}
+                    onToggle={toggleInspector}
+                    open={narrowViewport ? inspectorOverlayOpen : inspectorOpen}
                   />
                 </div>
               )

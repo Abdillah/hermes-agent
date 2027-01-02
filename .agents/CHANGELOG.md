@@ -4,6 +4,9 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Workspaces Details inspector on narrow windows** — the inspector is now a collapsible pane
+  like Chats' right sidebar: below wide it opens as an overlay sheet over the chat instead of
+  squeezing the chat column, and a tap on the chat/backdrop dismisses it.
 - **SSH remote Python resolution** — gateway SSH lifecycle, Workspaces SSH file rename, Desktop
   SSH lifecycle and managed-update observation now resolve a remote Python 3 interpreter instead
   of assuming `python3` is on PATH. NixOS/slim installs expose it via the `hermes` launcher's
