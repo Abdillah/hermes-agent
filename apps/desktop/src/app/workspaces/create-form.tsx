@@ -6,20 +6,33 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
-import { DEFAULT_WORKSPACE_ICON } from './model'
+import { DEFAULT_WORKSPACE_ICON, type WorkspaceListTarget } from './model'
 import type { WorkspacesCopy } from './workspaces-copy'
 
 export function CreateWorkspaceForm(props: {
   copy: WorkspacesCopy
+  initialTarget: WorkspaceListTarget | null
   onCancel: () => void
-  onCreate: (name: string, goal: string, appearance: { color: null | string; icon: null | string }) => Promise<void>
+  onCreate: (
+    target: WorkspaceListTarget,
+    name: string,
+    goal: string,
+    appearance: { color: null | string; icon: null | string }
+  ) => Promise<void>
+  targets: readonly WorkspaceListTarget[]
 }) {
   const { copy } = props
   const [name, setName] = useState('')
   const [goal, setGoal] = useState('')
   const [color, setColor] = useState<null | string>(null)
   const [icon, setIcon] = useState<null | string>(null)
+  const [targetKey, setTargetKey] = useState(() => props.initialTarget?.ownerKey ?? '')
   const [busy, setBusy] = useState(false)
+  const target =
+    props.targets.find(candidate => candidate.ownerKey === targetKey) ??
+    props.targets.find(candidate => candidate.ownerKey === props.initialTarget?.ownerKey) ??
+    props.targets[0] ??
+    null
 
   return (
     <div className="workspaces-create">
@@ -29,11 +42,11 @@ export function CreateWorkspaceForm(props: {
           className="workspaces-form"
           onSubmit={e => {
             e.preventDefault()
-            if (!name.trim() || busy) {
+            if (!target || !name.trim() || busy) {
               return
             }
             setBusy(true)
-            void props.onCreate(name.trim(), goal, { color, icon }).finally(() => setBusy(false))
+            void props.onCreate(target, name.trim(), goal, { color, icon }).finally(() => setBusy(false))
           }}
         >
           <label className="workspaces-field">
@@ -55,6 +68,21 @@ export function CreateWorkspaceForm(props: {
               value={goal}
             />
           </label>
+          <label className="workspaces-field">
+            <span className="workspaces-field-label">{copy.deviceLabel}</span>
+            <select
+              aria-label={copy.deviceLabel}
+              className="workspaces-select"
+              onChange={event => setTargetKey(event.target.value)}
+              value={target?.ownerKey ?? ''}
+            >
+              {props.targets.map(candidate => (
+                <option key={candidate.ownerKey} value={candidate.ownerKey}>
+                  {candidate.deviceLabel}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="workspaces-field">
             <span className="workspaces-field-label">{copy.appearance}</span>
             <ProjectAppearancePicker
@@ -67,7 +95,7 @@ export function CreateWorkspaceForm(props: {
             />
           </div>
           <div className="workspaces-form-actions">
-            <Button disabled={!name.trim() || busy} type="submit">
+            <Button disabled={!target || !name.trim() || busy} type="submit">
               {copy.create}
             </Button>
             <Button onClick={props.onCancel} type="button" variant="ghost">

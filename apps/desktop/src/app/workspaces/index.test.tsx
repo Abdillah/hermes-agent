@@ -1137,6 +1137,25 @@ describe('WorkspacesView', () => {
     })
   })
 
+  it('creates a workspace on another device picked in the create form', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /^Workspaces: Launch/ })
+    await openSwitcher()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New workspace' }))
+    fireEvent.change(screen.getByPlaceholderText('Launch prep'), { target: { value: 'Remote Trip' } })
+    const device = screen.getByRole('combobox', { name: 'Device' })
+    expect(selectOptionNames(device)).toEqual(expect.arrayContaining(['This device', 'Homelab']))
+    chooseOption(device, 'Homelab')
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+    await waitFor(() => expect(fake.calls.some(call => call.method === 'workspaces.create')).toBe(true))
+    const create = fake.calls.find(call => call.method === 'workspaces.create')!
+    expect(create.connection).toBe('conn_homelab')
+    expect(create.profile).toBe('researcher')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Workspaces: Remote Trip' })).toBeTruthy()
+    })
+  })
+
   it('changes the selected workspace appearance from the switcher kebab menu', async () => {
     renderPage()
     await screen.findByRole('button', { name: 'Workspaces: Launch' })

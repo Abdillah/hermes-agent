@@ -360,7 +360,7 @@ Provider and model changes remain a local draft until you click **Apply**. **Can
 
 ### Workspaces
 
-The **Workspaces** rail destination (below Chats) gathers chats and group chats from across your agents into one named collection with a shared **goal** (up to 500 characters). Open a workspace to see its **Chats** and **Rooms** as separate lists; chat rows are prefixed with the owning agent's name. Add chats from the session picker and rooms from your group chats — a chat or room belongs to one workspace at a time.
+The **Workspaces** rail destination (below Chats) gathers chats and group chats from across your agents into one named collection with a shared **goal** (up to 500 characters). The workspace switcher lists workspaces from every connected device, and **New workspace** includes a device picker so you can create the workspace on another connected device. Open a workspace to see its **Chats** and **Rooms** as separate lists; chat rows are prefixed with the owning agent's name. Add chats from the session picker and rooms from your group chats — a chat or room belongs to one workspace at a time.
 
 The goal is standing context, not a task list: while a chat is a member, the goal is included with every message you send, framing how the agent interprets your requests without starting work on its own. (This is distinct from `/goal`, which actively drives an agent until a judge marks it done.) Editing the goal or removing a chat takes effect from the next message, and the goal survives context compression. A chat branched from a member chat starts without the goal — file the branch itself if it should carry it. A room's own purpose and notes keep working alongside the workspace goal.
 

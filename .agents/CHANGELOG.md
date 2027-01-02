@@ -4,6 +4,8 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-02
 
+- **Workspaces create device picker** — the New workspace form now lists connected devices and
+  routes creation to the chosen device's gateway, instead of always using the active device.
 - **Composer second-row flicker in Webviews** — the grown-row width probe now derives its
   layout-vs-screen scale from the probe's own box (`browserUiScale`), so hosts and WebKit builds
   that scale the page without `currentCSSZoom` or `--browser-ui-scale` no longer mis-measure the

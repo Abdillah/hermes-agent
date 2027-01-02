@@ -1277,15 +1277,13 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
   }
 
   const createWorkspace = async (
+    target: WorkspaceListTarget,
     name: string,
     goal: string,
     appearance: { color: null | string; icon: null | string }
   ) => {
-    if (!createTarget) {
-      return
-    }
     try {
-      const response = (await rpcFor(createTarget, 'workspaces.create', {
+      const response = (await rpcFor(target, 'workspaces.create', {
         name,
         goal,
         ...(appearance.color ? { color: appearance.color } : {}),
@@ -1296,7 +1294,7 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
       setCreating(false)
       await load()
       if (response.workspace?.id) {
-        $portalWorkspaceSelected.set(workspaceEntryKey(createTarget.ownerKey, response.workspace.id))
+        $portalWorkspaceSelected.set(workspaceEntryKey(target.ownerKey, response.workspace.id))
       }
     } catch (error) {
       setWorkspaceErrors([error instanceof Error ? error.message : String(error)])
@@ -1325,7 +1323,15 @@ export function WorkspacesView({ actions }: WorkspacesViewProps) {
     (targetMember?.kind === 'room' ? !selectedTarget?.roomKey : !rowForChatMember(targetMember!))
 
   if (creating) {
-    center = <CreateWorkspaceForm copy={copy} onCancel={() => setCreating(false)} onCreate={createWorkspace} />
+    center = (
+      <CreateWorkspaceForm
+        copy={copy}
+        initialTarget={createTarget}
+        onCancel={() => setCreating(false)}
+        onCreate={createWorkspace}
+        targets={targets}
+      />
+    )
   } else if (selectedMember?.kind === 'chat' && activeChatRow) {
     center = <WorkspacePrimaryChatPane storedSessionId={activeChatRow.id} />
   } else if (selectedMember?.kind === 'room' && selectedTarget?.roomKey) {
