@@ -896,7 +896,7 @@ All routes are mounted under `/api/plugins/kanban/` and protected by the dashboa
 |---|---|---|
 | `GET` | `/board?tenant=<name>&include_archived=…` | Full board grouped by status column, plus tenants + assignees for filter dropdowns |
 | `GET` | `/tasks/:id` | Task + comments + events + links |
-| `POST` | `/tasks` | Create (wraps `kanban_db.create_task`, accepts `triage: bool` and `parents: [id, …]`) |
+| `POST` | `/tasks` | Create (wraps `kanban_db.create_task`, accepts `triage: bool` and `parents: [id, …]`). Accepts the `kanban_create` `target` object, or `session_id` / `thread_id` shorthand to build the target (see [Creating a task for another thread](#creating-a-task-for-another-thread)) |
 | `PATCH` | `/tasks/:id` | Status / assignee / priority / title / body / result |
 | `POST` | `/tasks/bulk` | Apply the same patch (status / archive / assignee / priority) to every id in `ids`. Per-id failures reported without aborting siblings |
 | `POST` | `/tasks/:id/comments` | Append a comment |
@@ -1358,6 +1358,18 @@ From an agent, use `kanban_create` with a `target` object:
 }
 ```
 
+From the dashboard REST API, `POST /api/plugins/kanban/tasks` accepts the same `target` object, or lets the route construct it:
+
+- `session_id` — resolves the session in the active profile's `state.db` and fills `platform`, `chat_id`, `thread_id`, `chat_type`, `user_id`, and `notifier_profile` from its persisted origin; the resolved id is also stamped as the task's `session_id` lineage.
+- `thread_id` — shorthand for a target topic; a missing `platform` defaults to `telegram` and a missing `chat_id` / topic default to that platform's configured home channel.
+- Explicit `target` fields win over values derived from `session_id`, and `thread_id` only fills a missing target thread. The response adds `target` (the normalized target plus `subscribed` and `wake_queued`) and top-level `subscribed`.
+
+```bash
+curl -X POST http://localhost:8787/api/plugins/kanban/tasks \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Fix the retry loop","assignee":"deviant","session_id":"20260225_143052_a1b2c3"}'
+```
+
 `inline: true` (the default) parks the card in `blocked` so the dispatcher does **not** spawn a separate worker. The woken thread works the card in its own turn and closes it with:
 
 ```bash
@@ -1368,7 +1380,7 @@ hermes kanban complete --force <task-id> --summary 'what was done'
 
 Use `--dispatch-worker` (or `"inline": false`) to keep the normal dispatcher execution; the target thread then only gets the assignment notice and later status events.
 
-Only `telegram` targets are supported, and `thread_id` is required — omitting it silently targets the DM root instead of a topic. If `notifier_profile` is omitted, the assigned worker profile is used, so the thread that should do the work is the one that gets woken. Dispatcher workers may not target a different thread — the target must match their own session, so a card cannot be used to wake arbitrary chats.
+Only `telegram` targets are supported, and an explicit target requires `thread_id` — omitting it silently targets the DM root instead of a topic. A target derived from `session_id` may omit `thread_id` when the session is a bare Telegram DM/group: its persisted `chat_type`/`user_id` are carried into the subscription so the wake resumes that chat's lane. If `notifier_profile` is omitted, the assigned worker profile is used, so the thread that should do the work is the one that gets woken. Dispatcher workers may not target a different thread — the target must match their own session, so a card cannot be used to wake arbitrary chats.
 
 When an agent runs `notify-subscribe` from inside a gateway chat (through its terminal tool) and the
 target is that same chat (and topic), a missing `--user-id` is filled with the sender of the turn. In groups with

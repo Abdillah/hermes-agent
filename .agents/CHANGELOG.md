@@ -4,6 +4,10 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Kanban REST task targeting** — `POST /api/plugins/kanban/tasks` now accepts the
+  `kanban_create` `target` object, plus `session_id` or `thread_id` shorthand that builds the
+  Telegram target from the session's persisted origin or the platform's configured home channel;
+  a session-derived target also stamps task lineage and wakes the matching chat lane.
 - **Workspace names beside Chats** — a chat that belongs to a Workspace now shows that
   workspace's name as quiet, faded text beside its row in the Chats list, so member chats stay
   identifiable outside Workspaces.

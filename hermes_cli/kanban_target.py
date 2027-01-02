@@ -15,10 +15,14 @@ logger = logging.getLogger(__name__)
 
 _DELIVERY_MODES = ("notify", "notify+wake", "wake")
 _SUPPORTED_PLATFORMS = ("telegram",)
+# A Telegram session row can name a bare chat (DM, group) with no topic id. An explicit
+# cross-thread target still requires thread_id; session-derived targets carry a known chat_type
+# so the notifier can resume that chat's existing session instead of inventing a topic.
+_THREADLESS_CHAT_TYPES = frozenset({"dm", "direct", "private", "group", "supergroup", "channel"})
 
 
 def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
-    """Validate a ``target`` object from ``kanban_create``/CLI flags."""
+    """Validate a ``target`` object from ``kanban_create``/CLI flags/REST."""
     if raw is None:
         return None
     if not isinstance(raw, Mapping):
@@ -28,9 +32,10 @@ def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
         raise ValueError("target.platform must be one of: " + ", ".join(_SUPPORTED_PLATFORMS))
     chat_id = str(raw.get("chat_id") or "").strip()
     thread_id = str(raw.get("thread_id") or "").strip()
+    chat_type = str(raw.get("chat_type") or "").strip().lower()
     if not chat_id:
         raise ValueError("target.chat_id is required")
-    if platform == "telegram" and not thread_id:
+    if platform == "telegram" and not thread_id and chat_type not in _THREADLESS_CHAT_TYPES:
         raise ValueError("target.thread_id is required for Telegram thread targets; without it the "
                          "card silently targets the DM root")
     mode = str(raw.get("delivery_mode") or "wake").strip().lower()
@@ -39,7 +44,7 @@ def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
     # A thread-shaped subscription needs a parent_chat_id anchor or the notifier's fail-closed
     # route gate skips it. For a Telegram DM topic the parent conversation IS the chat id.
     parent_chat_id = str(raw.get("parent_chat_id") or (chat_id if thread_id else "")).strip()
-    return {
+    target = {
         "platform": platform,
         "chat_id": chat_id,
         "thread_id": thread_id,
@@ -49,6 +54,15 @@ def normalize_target(raw: Any) -> Optional[dict[str, Any]]:
         "wake_on_create": bool(raw.get("wake_on_create", True)),
         "inline": bool(raw.get("inline", True)),
     }
+    # Optional session scope fields travel only when supplied so existing explicit targets keep
+    # their exact shape; a session-derived target uses them to resume the same chat/user lane.
+    if chat_type:
+        target["chat_type"] = chat_type
+    for key in ("user_id", "user_id_alt"):
+        value = str(raw.get(key) or "").strip()
+        if value:
+            target[key] = value
+    return target
 
 
 def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = "",
@@ -72,10 +86,11 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
             profile = current_profile_name("default")
         except Exception:
             profile = None
+    chat_type = str(target.get("chat_type") or ("thread" if target.get("thread_id") else "")).strip().lower()
     metadata = {
         k: v for k, v in (
             ("parent_chat_id", target.get("parent_chat_id") or ""),
-            ("chat_type", "thread" if target.get("thread_id") else ""),
+            ("chat_type", chat_type),
         ) if v
     }
     try:
@@ -85,7 +100,9 @@ def apply_target(conn, task_id: str, target: Mapping[str, Any], *, title: str = 
             platform=str(target["platform"]),
             chat_id=str(target["chat_id"]),
             thread_id=str(target.get("thread_id") or "") or None,
-            chat_type="thread" if target.get("thread_id") else None,
+            user_id=str(target.get("user_id") or "") or None,
+            user_id_alt=str(target.get("user_id_alt") or "") or None,
+            chat_type=chat_type or None,
             notifier_profile=profile,
             delivery_mode=str(target["delivery_mode"]),
             delivery_metadata=metadata or None,

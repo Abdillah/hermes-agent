@@ -17,6 +17,7 @@ import logging
 import re
 import sqlite3
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import asdict
@@ -456,6 +457,23 @@ def get_task(
 
 # --- POST /tasks ------------------------------------------------------------
 
+class TargetBody(BaseModel):
+    """Cross-thread target, same shape as ``kanban_create``'s ``target`` object."""
+
+    platform: Optional[str] = Field(None, description="Target platform (telegram)")
+    chat_id: Optional[str] = Field(None, description="Target chat id")
+    thread_id: Optional[str] = Field(None, description="Target Telegram topic/thread id")
+    parent_chat_id: Optional[str] = Field(None, description="Route anchor for threaded subscriptions")
+    notifier_profile: Optional[str] = Field(None, description="Profile whose gateway delivers the wake")
+    delivery_mode: Optional[str] = Field(None, description="notify, notify+wake, or wake")
+    wake_on_create: Optional[bool] = Field(None, description="Wake the target immediately with the assignment")
+    inline: Optional[bool] = Field(None, description="Let the woken thread do the card; do not dispatch a worker")
+    # Session-derived scope (optional): keeps the woken turn in the same DM/group/user lane.
+    chat_type: Optional[str] = None
+    user_id: Optional[str] = None
+    user_id_alt: Optional[str] = None
+
+
 class CreateTaskBody(BaseModel):
     title: str
     body: Optional[str] = None
@@ -475,18 +493,114 @@ class CreateTaskBody(BaseModel):
     provider_override: Optional[str] = None
     reasoning_effort: Optional[str] = None  # none|minimal|…|ultra; None inherits the profile's level
     project_id: Optional[str] = None  # None inherits the board's scoped project (if any)
+    target: Optional[TargetBody] = None
+    session_id: Optional[str] = Field(
+        None, description="Session whose chat origin builds the target; also stamped as task lineage")
+    thread_id: Optional[str] = Field(
+        None, description="Telegram topic/thread id shorthand; missing details default to the platform home channel")
+
+
+def _session_target_fields(session_id: str) -> tuple[str, dict[str, Any]]:
+    """Resolve one state.db session into target fields (platform/chat/thread/user/profile)."""
+    from hermes_constants import get_hermes_home
+    from persistence_assembly import open_persistence_reader
+
+    try:
+        with open_persistence_reader(get_hermes_home()) as state:
+            state.ready()
+            resolved = state.sessions.resolve_id(session_id) or session_id
+            record = state.sessions.get(resolved)
+    except Exception as exc:
+        raise ValueError(f"could not read session {session_id!r}: {exc}") from exc
+    if record is None:
+        raise ValueError(f"session {session_id!r} not found in the active profile's state.db")
+
+    origin = dict(record.origin) if isinstance(record.origin, Mapping) else {}
+    fields: dict[str, Any] = {}
+    for key, value in (
+        ("platform", record.source or origin.get("platform")),
+        ("chat_id", record.chat_id or origin.get("chat_id")),
+        ("thread_id", record.thread_id or origin.get("thread_id")),
+        ("chat_type", record.chat_type or origin.get("chat_type")),
+        ("user_id", record.user_id or origin.get("user_id")),
+        ("user_id_alt", origin.get("user_id_alt")),
+        ("notifier_profile", record.profile_name or origin.get("profile")),
+    ):
+        text = str(value or "").strip()
+        if text:
+            fields[key] = text
+    if fields.get("platform"):
+        fields["platform"] = fields["platform"].lower()
+    if fields.get("chat_type"):
+        fields["chat_type"] = fields["chat_type"].lower()
+    return str(record.session_id), fields
+
+
+def _resolve_create_target(payload: CreateTaskBody) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Build a normalized target from explicit ``target``, ``session_id`` or ``thread_id``.
+
+    Explicit target fields win; a session fills missing fields from its persisted origin and
+    becomes task lineage; a bare thread id defaults to Telegram and its configured home channel.
+    """
+    from hermes_cli.kanban_target import normalize_target
+
+    raw: dict[str, Any] = payload.target.model_dump(exclude_none=True) if payload.target else {}
+    provenance_session_id: Optional[str] = None
+    if payload.session_id:
+        provenance_session_id, derived = _session_target_fields(payload.session_id)
+        for key, value in derived.items():
+            if not raw.get(key):
+                raw[key] = value
+    if payload.thread_id and not raw.get("thread_id"):
+        raw["thread_id"] = str(payload.thread_id).strip()
+    if payload.target is None and not payload.session_id and not payload.thread_id:
+        return None, provenance_session_id
+
+    if provenance_session_id and not raw.get("chat_id"):
+        raise ValueError(f"session {provenance_session_id!r} has no messaging chat to target")
+    platform = str(raw.get("platform") or "telegram").strip().lower()
+    if not raw.get("chat_id"):
+        home = next((h for h in _configured_home_channels() if h["platform"] == platform), None)
+        if home:
+            raw["chat_id"] = str(home.get("chat_id") or "")
+            if not raw.get("thread_id") and home.get("thread_id"):
+                raw["thread_id"] = str(home["thread_id"])
+        if not raw.get("chat_id"):
+            raise ValueError(
+                "target.chat_id is required (pass target.chat_id, session_id, "
+                "or configure a home channel for the platform)")
+    if (provenance_session_id and raw.get("platform") == "telegram"
+            and not raw.get("thread_id") and not raw.get("chat_type")):
+        # Older Telegram rows omitted chat_type; a positive chat id is a DM, negative a group.
+        raw["chat_type"] = "group" if str(raw.get("chat_id", "")).startswith("-") else "dm"
+    return normalize_target(raw), provenance_session_id
 
 
 @router.post("/tasks")
 def create_task(payload: CreateTaskBody, request: Request, board: Optional[str] = Query(None)):
     with _board_conn(board) as (board, conn), _value_error_400():
+        target, provenance_session_id = _resolve_create_target(payload)
+        fields = payload.model_dump(exclude={"target", "session_id", "thread_id"})
+        if provenance_session_id:
+            fields["session_id"] = provenance_session_id
+        if target and target.get("inline"):
+            fields["initial_status"] = "blocked"
         # CreateTaskBody field names match create_task's keyword parameters.
-        task_id = kanban_db.create_task(conn, created_by=_dashboard_author(request), board=board,
-                                        **payload.model_dump())
+        task_id = kanban_db.create_task(conn, created_by=_dashboard_author(request), board=board, **fields)
+        target_result = None
+        if target:
+            from hermes_cli.kanban_target import apply_target
+
+            target_result = apply_target(
+                conn, task_id, target, title=payload.title, body=payload.body or "",
+                profile=payload.assignee)
         task = kanban_db.get_task(conn, task_id)
         body: dict[str, Any] = {"task": _task_dict(
             task, current_run_started_at=kanban_db.current_run_started_ats(conn, [task_id]).get(task_id)
         ) if task else None}
+        if target_result is not None:
+            body["target"] = target_result
+            body["subscribed"] = bool(target_result.get("subscribed"))
         # Dispatcher-presence warning so the UI can banner a ready+assigned task that would
         # otherwise sit idle (no gateway / dispatch_in_gateway=false); triage/todo are expected
         # to wait, unassigned tasks can't dispatch anyway. Probe the request's active home: the

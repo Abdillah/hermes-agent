@@ -23,13 +23,16 @@ from fastapi.testclient import TestClient
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
+from hermes_cli import kanban_db_notify as kbn
+from persistence_assembly import open_persistence, profile_scope
+from tests.fixtures.storage_seed import seed_session
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
-def _load_plugin_router():
-    """Dynamically load plugins/kanban/dashboard/plugin_api.py and return its router."""
+def _load_plugin_module():
+    """Dynamically load plugins/kanban/dashboard/plugin_api.py and return the module."""
     repo_root = Path(__file__).resolve().parents[2]
     plugin_file = repo_root / "plugins" / "kanban" / "dashboard" / "plugin_api.py"
     assert plugin_file.exists(), f"plugin file missing: {plugin_file}"
@@ -41,7 +44,12 @@ def _load_plugin_router():
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
-    return mod.router
+    return mod
+
+
+def _load_plugin_router():
+    """Dynamically load the plugin module and return its router."""
+    return _load_plugin_module().router
 
 @pytest.fixture
 def kanban_home(tmp_path, monkeypatch):
@@ -54,9 +62,13 @@ def kanban_home(tmp_path, monkeypatch):
     return home
 
 @pytest.fixture
-def client(kanban_home):
+def plugin_module():
+    return _load_plugin_module()
+
+@pytest.fixture
+def client(kanban_home, plugin_module):
     app = FastAPI()
-    app.include_router(_load_plugin_router(), prefix="/api/plugins/kanban")
+    app.include_router(plugin_module.router, prefix="/api/plugins/kanban")
     return TestClient(app)
 
 # ---------------------------------------------------------------------------
@@ -112,6 +124,114 @@ def test_create_task_appears_on_board(client):
     assert ready["tasks"][0]["id"] == task_id
     assert "acme" in data["tenants"]
     assert "researcher" in data["assignees"]
+
+def test_create_task_with_target_subscribes_and_wakes(client):
+    r = client.post(
+        "/api/plugins/kanban/tasks",
+        json={
+            "title": "Cross-thread task",
+            "assignee": "deviant",
+            "target": {
+                "platform": "telegram",
+                "chat_id": "6771346637",
+                "thread_id": "2171",
+                "delivery_mode": "wake",
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    task = body["task"]
+    assert task["status"] == "blocked"
+    assert body["subscribed"] is True
+    assert body["target"]["target"]["thread_id"] == "2171"
+    assert body["target"]["wake_queued"] is True
+    with kbc.connect_closing() as conn:
+        sub = next(s for s in kbn.list_notify_subs(conn, task["id"]) if s["platform"] == "telegram")
+        assert sub["chat_id"] == "6771346637"
+        assert sub["thread_id"] == "2171"
+        assert sub["delivery_mode"] == "wake"
+        assert sub["notifier_profile"] == "deviant"
+        assert (sub.get("delivery_metadata") or {}).get("parent_chat_id") == "6771346637"
+        assert any(e.kind == "assigned_to_thread" for e in kb.list_events(conn, task["id"]))
+
+def test_create_task_target_from_session_id(client, kanban_home):
+    with open_persistence(profile_scope(home=kanban_home), eager=True) as store:
+        seed_session(
+            store, "tg-session-1", "telegram",
+            chat_id="6771346637", chat_type="forum", thread_id="2171", user_id="42",
+            profile_name="deviant",
+        )
+    r = client.post(
+        "/api/plugins/kanban/tasks",
+        json={"title": "From a session", "assignee": "deviant", "session_id": "tg-session-1"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["task"]["session_id"] == "tg-session-1"
+    assert body["task"]["status"] == "blocked"
+    target = body["target"]["target"]
+    assert target["platform"] == "telegram"
+    assert target["chat_id"] == "6771346637"
+    assert target["thread_id"] == "2171"
+    assert target["parent_chat_id"] == "6771346637"
+    assert target["notifier_profile"] == "deviant"
+    assert target["chat_type"] == "forum"
+    assert target["user_id"] == "42"
+    with kbc.connect_closing() as conn:
+        sub = next(s for s in kbn.list_notify_subs(conn, body["task"]["id"]) if s["platform"] == "telegram")
+        assert sub["chat_id"] == "6771346637"
+        assert sub["thread_id"] == "2171"
+        assert sub["chat_type"] == "forum"
+        assert sub["user_id"] == "42"
+        assert sub["notifier_profile"] == "deviant"
+
+def test_create_task_target_from_session_without_topic_resumes_bare_chat(client, kanban_home):
+    with open_persistence(profile_scope(home=kanban_home), eager=True) as store:
+        seed_session(
+            store, "tg-dm-session", "telegram",
+            chat_id="6771346637", chat_type="dm", user_id="42", profile_name="default",
+        )
+    r = client.post(
+        "/api/plugins/kanban/tasks",
+        json={"title": "DM session wake", "assignee": "deviant", "session_id": "tg-dm-session"},
+    )
+    assert r.status_code == 200, r.text
+    target = r.json()["target"]["target"]
+    assert target["chat_id"] == "6771346637"
+    assert target["thread_id"] == ""
+    assert target["chat_type"] == "dm"
+    assert target["user_id"] == "42"
+    assert r.json()["subscribed"] is True
+
+def test_create_task_thread_id_uses_default_home_channel(client, plugin_module, monkeypatch):
+    monkeypatch.setattr(
+        plugin_module, "_configured_home_channels",
+        lambda: [{"platform": "telegram", "chat_id": "555000", "thread_id": "", "name": "Home"}],
+    )
+    r = client.post(
+        "/api/plugins/kanban/tasks",
+        json={"title": "Topic shorthand", "assignee": "deviant", "thread_id": "2171"},
+    )
+    assert r.status_code == 200, r.text
+    target = r.json()["target"]["target"]
+    assert target["platform"] == "telegram"
+    assert target["chat_id"] == "555000"
+    assert target["thread_id"] == "2171"
+    assert target["parent_chat_id"] == "555000"
+    assert r.json()["task"]["status"] == "blocked"
+
+def test_create_task_target_validation_errors_are_400(client):
+    r = client.post(
+        "/api/plugins/kanban/tasks",
+        json={"title": "Bad target", "target": {"platform": "telegram", "chat_id": "6771346637"}},
+    )
+    assert r.status_code == 400
+    assert "thread_id" in r.json()["detail"]
+    assert client.post(
+        "/api/plugins/kanban/tasks",
+        json={"title": "Missing session", "session_id": "no-such-session"},
+    ).status_code == 400
 
 def test_patch_board_sets_project_directory(client, tmp_path):
     """Board-level default_workdir must be editable after creation."""
