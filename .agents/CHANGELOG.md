@@ -4,6 +4,9 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Composer flicker at one wrapped row** — the grown-row width probe is normalized for the
+  Webapp's CSS zoom, so a scaled-below-100% window no longer flips the Portal composer between
+  its one-row and two-row layouts while typing just past one full row.
 - **Workspaces Details inspector on narrow windows** — the inspector is now a collapsible pane
   like Chats' right sidebar: below wide it opens as an overlay sheet over the chat instead of
   squeezing the chat column, and a tap on the chat/backdrop dismisses it.

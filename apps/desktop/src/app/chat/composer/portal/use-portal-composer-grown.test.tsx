@@ -55,7 +55,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  window.window.document.body.innerHTML = ''
+  window.document.body.innerHTML = ''
+  window.document.documentElement.style.removeProperty('--browser-ui-scale')
   vi.restoreAllMocks()
 })
 
@@ -89,6 +90,27 @@ describe('usePortalComposerGrown', () => {
     act(() => typeInto(editor, '', LINE))
 
     expect(result.current).toBe(false)
+  })
+
+  it('keeps a grown draft when the Webapp is CSS-zoomed below 100%', () => {
+    // Under html.style.zoom the probe's getBoundingClientRect is in screen pixels while
+    // clientWidth / the latch are layout pixels. 18 chars = 180px layout (> 200 - 24, stays
+    // grown); a zoomed rect reads 162px and would wrongly collapse, then re-wrap forever.
+    window.document.documentElement.style.setProperty('--browser-ui-scale', '0.9')
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.tagName === 'SPAN' ? (this.textContent?.length ?? 0) * 10 * 0.9 : 0
+
+      return { bottom: 0, height: 0, left: 0, right: width, top: 0, width, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+
+    const editor = makeEditor('x'.repeat(40), LINE * 2)
+    const { result } = mount(editor)
+
+    expect(result.current).toBe(true)
+
+    act(() => typeInto(editor, 'y'.repeat(18), LINE))
+
+    expect(result.current).toBe(true)
   })
 
   it('collapses once the unwrapped line is comfortably shorter than the single-row track', () => {

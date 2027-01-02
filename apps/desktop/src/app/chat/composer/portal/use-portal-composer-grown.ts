@@ -51,7 +51,24 @@ function hasLineBreak(editor: HTMLElement, text: string): boolean {
   return editor.querySelector('br') !== null && composerPlainText(editor).replace(/\n$/, '').includes('\n')
 }
 
-/** The editor's single-line width for a string, measured with its own type styles. */
+/** The document's CSS zoom without forcing a layout read: Blink/WebKit expose `currentCSSZoom`;
+ *  older engines fall back to the root variable the Webapp sets with `style.zoom`. */
+function cssZoomOf(element: HTMLElement): number {
+  const current = (element as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+
+  if (current && Number.isFinite(current) && current > 0) {
+    return current
+  }
+
+  const stored = Number(document.documentElement.style.getPropertyValue('--browser-ui-scale'))
+
+  return stored > 0 ? stored : 1
+}
+
+/** The editor's single-line width for a string, measured with its own type styles. The probe lives
+ *  in screen pixels, while `clientWidth` and the latch are layout pixels: normalize by the host's
+ *  CSS zoom, or a Webapp scaled below 100% reads narrower text than the row actually wraps at and
+ *  the grown row flips 1-row ⇄ 2-row on every frame. */
 function unwrappedWidth(editor: HTMLElement, text: string): number {
   if (!text) {
     return 0
@@ -74,7 +91,7 @@ function unwrappedWidth(editor: HTMLElement, text: string): number {
 
   document.body.appendChild(probe)
 
-  const width = probe.getBoundingClientRect().width
+  const width = probe.getBoundingClientRect().width / cssZoomOf(probe)
 
   probe.remove()
 
