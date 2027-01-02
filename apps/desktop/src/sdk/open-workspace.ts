@@ -1,6 +1,8 @@
 import { createElement } from 'react'
 
+import { togglePaneReveal } from '@/components/pane-shell'
 import {
+  $narrowViewport,
   registerPaneCloser,
   removeTreePane,
   revealTreePane,
@@ -27,8 +29,12 @@ export function openPluginWorkspace(id: string, options: PluginWorkspaceOptions)
 
   const paneId = `plugin-workspace:${key}`
   const inToolPanel = options.surface === 'tool-panel' && $portalShell.get()
+  // On a narrow Portal viewport a docked right tool panel splits the chat row and
+  // squeezes the transcript to a sliver. Park the pane as a main tab and open it
+  // as a sheet instead; wide viewports keep the docked tool panel.
+  const narrowSheet = inToolPanel && $narrowViewport.get()
 
-  if (inToolPanel) {
+  if (inToolPanel && !narrowSheet) {
     registerToolPanelPane(paneId)
   }
 
@@ -36,12 +42,15 @@ export function openPluginWorkspace(id: string, options: PluginWorkspaceOptions)
     area: 'panes',
     data: {
       approvalScope: options.approvalScope,
+      collapsible: inToolPanel ? true : undefined,
       dock:
         options.dock ??
-        (inToolPanel ? { pane: OVERVIEW_PANE_ID, pos: 'center' } : { pane: 'workspace', pos: 'center' }),
+        (narrowSheet
+          ? { pane: 'workspace', pos: 'center' }
+          : inToolPanel ? { pane: OVERVIEW_PANE_ID, pos: 'center' } : { pane: 'workspace', pos: 'center' }),
       headerVeto: options.headerVeto,
       minWidth: options.minWidth ?? '22rem',
-      placement: inToolPanel ? 'right' : 'main',
+      placement: inToolPanel && !narrowSheet ? 'right' : 'main',
       tabLead: options.tabLead,
       uncloseable: options.uncloseable
     },
@@ -67,13 +76,25 @@ export function openPluginWorkspace(id: string, options: PluginWorkspaceOptions)
 
   registerPaneCloser(paneId, close)
 
-  if (inToolPanel) {
+  if (inToolPanel && !narrowSheet) {
     openOverviewPane()
     setTreeSideCollapsed('right', false)
     prepareRegisteredToolPanel(paneId)
   }
 
   revealTreePane(paneId)
+
+  if (narrowSheet) {
+    // The narrow overlay listener matches against its last rendered contribution
+    // list, so fire once now and again after React commits the new registration.
+    const openSheet = () => togglePaneReveal(paneId, 'open')
+
+    openSheet()
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(openSheet)
+    }
+  }
 
   return close
 }

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { atom } from 'nanostores'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import { closeFilesPane } from '@/app/contrib/close-files-pane'
 import { DEFAULT_TREE } from '@/app/contrib/layout-presets'
+import { $widthClass } from '@/app/redesign/breakpoints'
+import { PANE_TOGGLE_REVEAL_EVENT } from '@/components/pane-shell'
 import { allPaneIds, findGroupOfPane, group, split } from '@/components/pane-shell/tree/model'
 import {
   $collapsedTreeSides,
@@ -403,6 +405,50 @@ it('docks tool-panel plugin panes (e.g. Bot Screen) into the right-hand tool pan
   expect((registeredClassic?.data as { dock?: { pane: string } })?.dock?.pane).toBe('workspace')
   closeClassic()
   stopOverview()
+})
+
+it('reveals tool-panel plugin panes as a sheet on a narrow Portal viewport without splitting chat', async () => {
+  const { openPluginWorkspace } = await import('@/sdk/open-workspace')
+  $shellChoice.set(true)
+  $widthClass.set('compact')
+  $narrowViewport.set(true)
+  $layoutTree.set(split('row', [group(['sessions']), group(['workspace'])]))
+
+  const dispatch = vi.spyOn(window, 'dispatchEvent')
+  const paneId = 'plugin-workspace:hermes-bots:screen:phone'
+  const close = openPluginWorkspace('hermes-bots:screen:phone', {
+    minWidth: '22rem',
+    render: () => null,
+    surface: 'tool-panel',
+    title: 'Ops · Screen'
+  })
+
+  try {
+    const registered = registry.getArea('panes').find(p => p.id === paneId)
+    expect(registered?.data).toMatchObject({ collapsible: true, placement: 'main' })
+    expect((registered?.data as { dock?: { pane: string } })?.dock?.pane).toBe('workspace')
+
+    // No right-hand split was inserted beside chat: the pane joined the chat group
+    // and is hidden from its strip on narrow, ready for the sheet overlay.
+    const tree = $layoutTree.get()!
+
+    if (tree.type !== 'split') {
+      throw new Error('expected a root split')
+    }
+
+    expect(tree.children).toHaveLength(2)
+    expect(findGroupOfPane(tree, paneId)?.id).toBe(findGroupOfPane(tree, 'workspace')?.id)
+    expect(dispatch.mock.calls.some(([event]) =>
+      event instanceof CustomEvent &&
+      event.type === PANE_TOGGLE_REVEAL_EVENT &&
+      event.detail?.id === paneId &&
+      event.detail?.mode === 'open'
+    )).toBe(true)
+  } finally {
+    dispatch.mockRestore()
+    close()
+    $widthClass.set('wide')
+  }
 })
 
 it('leaves the classic tree alone', () => {
