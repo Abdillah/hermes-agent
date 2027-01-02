@@ -30,6 +30,7 @@ interface MountOptions {
   cap?: SessionListCap
   onDeleteSession?: (id: string, row?: SessionInfo) => void
   onReorder?: (rows: SessionInfo[]) => void
+  workspaceNameForRow?: (row: SessionInfo) => string | undefined
 }
 
 function mount(sessions: SessionInfo[], onResumeSession = vi.fn(), options: MountOptions = {}) {
@@ -54,6 +55,7 @@ function mount(sessions: SessionInfo[], onResumeSession = vi.fn(), options: Moun
               onUpdate={noop}
               pinnedIds={new Set()}
               sessions={sessions}
+              workspaceNameForRow={options.workspaceNameForRow}
             />
           </RootTooltipProvider>
         </StableNavigateProvider>
@@ -132,7 +134,12 @@ describe('the provisional new-chat row', () => {
   })
 
   it('selects an open provisional draft tab that owns focus', () => {
-    const provisional = makeSessionInfo({ id: 'draft-1', profile: 'research', provisional: true, title: 'Untitled chat' })
+    const provisional = makeSessionInfo({
+      id: 'draft-1',
+      profile: 'research',
+      provisional: true,
+      title: 'Untitled chat'
+    })
     const { container } = mount([provisional], vi.fn(), { activeSessionId: 'draft-1' })
 
     expect(container.querySelector('[data-provisional="true"]')?.getAttribute('aria-current')).toBe('page')
@@ -239,7 +246,13 @@ describe('the provisional new-chat row', () => {
 
   it('never lets a draft enter the persisted arrange order', () => {
     const first = makeSessionInfo({ id: 'real-1', last_active: 2, profile: 'research', title: 'First', started_at: 1 })
-    const second = makeSessionInfo({ id: 'real-2', last_active: 1, profile: 'research', title: 'Second', started_at: 1 })
+    const second = makeSessionInfo({
+      id: 'real-2',
+      last_active: 1,
+      profile: 'research',
+      title: 'Second',
+      started_at: 1
+    })
     const provisional = makeSessionInfo({
       id: NEW_SESSION_DRAFT_ID,
       profile: 'research',
@@ -352,4 +365,25 @@ describe('deleting a provisional new-chat row', () => {
       expect(collectCurrentProvisionalChats('Untitled chat')).toEqual([])
     }
   )
+})
+
+describe('the Workspaces workspace tag', () => {
+  it('renders the resolved workspace name as quiet text beside the chat row', () => {
+    const sessions = [
+      makeSessionInfo({
+        connection_id: 'local',
+        id: 'ses-ws',
+        last_active: 1000,
+        profile: 'default',
+        title: 'Wire billing'
+      })
+    ]
+    const { container } = mount(sessions, vi.fn(), {
+      workspaceNameForRow: row => (row.id === 'ses-ws' ? 'Launch' : undefined)
+    })
+    const tag = container.querySelector('[data-slot="session-workspace"]')
+
+    expect(tag?.textContent).toBe('Launch')
+    expect(tag?.getAttribute('title')).toBe('Launch')
+  })
 })

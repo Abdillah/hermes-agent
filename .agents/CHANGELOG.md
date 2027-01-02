@@ -4,6 +4,9 @@ Record decisions and notable changes here, newest first.
 
 ## 2027-01-01
 
+- **Workspace names beside Chats** — a chat that belongs to a Workspace now shows that
+  workspace's name as quiet, faded text beside its row in the Chats list, so member chats stay
+  identifiable outside Workspaces.
 - **Composer flicker at one wrapped row** — the grown-row width probe is normalized for the
   Webapp's CSS zoom, so a scaled-below-100% window no longer flips the Portal composer between
   its one-row and two-row layouts while typing just past one full row.

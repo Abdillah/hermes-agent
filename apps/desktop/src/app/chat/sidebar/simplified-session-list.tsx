@@ -265,6 +265,8 @@ function SessionFoldBar({
 interface SimplifiedSessionListProps {
   /** Per-chat worktree branch tags (HADESK-531); absent unless the project spans 2+ lanes. */
   branchTags?: PortalWorktreeTags
+  /** The Workspaces workspace a chat belongs to, shown faded beside the row. */
+  workspaceNameForRow?: (row: SessionInfo) => string | undefined
   cap?: SessionListCap
   searching?: boolean
   /** Outside the Archived view, an archived chat a search found is tagged and stepped back
@@ -722,6 +724,7 @@ function StoredSessionRow({
   const stateLabel =
     rowRunningStatusText(dotState, activeSubagents, mode, t.sidebar.row) ?? sessionDotLabel(dotState, t.sidebar.row)
   const branchTag = props.branchTags?.get(row.id)
+  const workspaceName = props.workspaceNameForRow?.(row)
   const [branchTipOpen, setBranchTipOpen] = useState(false)
   const archived = archivedRowMark(row, props.markArchived, t)
   const spokenName = sessionRowAccessibleName(row, title, branchParent, branchTag, stateLabel, t, branchCopy)
@@ -900,6 +903,11 @@ function StoredSessionRow({
           )}
         </span>
       </RowButton>
+      {workspaceName && (
+        <span className="portal-session-workspace" data-slot="session-workspace" title={workspaceName}>
+          {workspaceName}
+        </span>
+      )}
       {branchTag && (
         <Tip
           hoverable

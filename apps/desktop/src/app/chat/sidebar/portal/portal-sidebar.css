@@ -1084,6 +1084,23 @@ button.portal-section-title:hover {
   white-space: nowrap;
 }
 
+/* The Workspaces workspace a chat belongs to: quiet meta ink between the title and the age,
+   never a chip, and it gives up the least it can (a long name ellipsizes) so the title keeps room. */
+.portal-session-workspace {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 38%;
+  overflow: hidden;
+  color: var(--portal-sidebar-meta);
+  font-family: var(--portal-sidebar-meta-font);
+  font-size: var(--portal-sidebar-caption);
+  font-weight: var(--portal-weight-regular);
+  letter-spacing: var(--portal-tracking-ui);
+  line-height: var(--portal-sidebar-label-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .portal-session-row[data-archived='true'] .portal-session-title {
   /* An archived chat a search found steps back behind the active matches above it (HADESK-792):
      full ink quieted to the readable floor, never a pale ink faded again (DESIGN.md LB-08). */

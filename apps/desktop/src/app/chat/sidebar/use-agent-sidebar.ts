@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { type ComponentProps, type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react'
 
+import { useChatWorkspaceNames } from '@/app/workspaces/session-workspaces'
 import { type SessionInfo } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { sessionMatchesSearch } from '@/lib/session-search'
@@ -336,11 +337,16 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   ])
   useIaSearchMetrics(trimmedQuery, search.pending, search.failed, rows.length)
   const agents = useSimplifiedAgents(rows)
+  // Workspace lookups use the unfiltered roster: searching or filtering chats must not shrink the
+  // target set and make the shared Workspaces list refetch.
+  const workspaceAgents = useSimplifiedAgents(all)
+  const workspaceNameForRow = useChatWorkspaceNames(workspaceAgents.agents)
   const ambiguousIds = useMemo(() => ambiguousSessionIds([...all, ...rows], ambientOwner), [all, ambientOwner, rows])
   const shared = {
     contextSessions: all,
     searching: Boolean(query.trim()),
     markArchived: !showArchived,
+    workspaceNameForRow,
     pinnedIds,
     pinPending: pinWrites.pending,
     onResumeSession: (id: string, row?: SessionInfo) => {
